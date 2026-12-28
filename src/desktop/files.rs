@@ -2,7 +2,7 @@ use super::{text::Document, window_manager::App};
 use crate::{
     graphics::{
         canvas::{Canvas, Rect},
-        font::{self, Face},
+        font::Face,
     },
     keyboard::Key,
     ui::{
