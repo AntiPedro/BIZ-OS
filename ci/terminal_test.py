@@ -196,6 +196,7 @@ def graphics(vm, log, width, height):
     if stride < width * 4 or stride % 4 or size != stride * height or shifts != {0, 8, 16}:
         raise AssertionError(report)
     mouse = check(vm, log, "mouse", "PS/2 mouse ID")
+    background = pixels(vm, log, width, height, "desktop-edge")(0, 166)
     offset = log.stat().st_size
     enter(vm, "graphics")
     expect(vm, log, offset, "GRAPHICS READY")
@@ -240,8 +241,11 @@ def graphics(vm, log, width, height):
     if pixels(vm, log, width, height, "edge")(0, 166) != "d9dce0":
         raise AssertionError("Pointer did not clamp to the left edge")
     check(vm, log, "exit", "TERMINAL RESTORED")
-    if pixels(vm, log, width, height, "terminal")(0, 166) == "d9dce0":
-        raise AssertionError("Cursor remained on terminal")
+    # The desktop keeps the live cursor after exit. Move it before checking for trails.
+    event("mouse_move 48 0", "DESK 48 166 0\n")
+    restored = pixels(vm, log, width, height, "terminal")
+    if restored(0, 166) != background or restored(48, 166) != "d9dce0":
+        raise AssertionError("Desktop cursor left a trail or failed to move after exit")
     check(vm, log, "version", "Bız OS Kernel v0.5")
     check(vm, log, "memory", f"Frame pool used: {76 + (width * height * 8 + 4095) // 4096 * 4} KiB")
 
