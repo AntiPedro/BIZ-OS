@@ -300,6 +300,14 @@ def pixels(vm, log, width, height, name):
         path.unlink(missing_ok=True)
 
 
+def expected_pool_kib(width, height):
+    # One MiB heap, three page tables and two packed 32-bit canvas images.
+    heap_pages = 256
+    table_pages = 3
+    canvas_pages = (width * height * 4 * 2 + 4095) // 4096
+    return (heap_pages + table_pages + canvas_pages) * 4
+
+
 def graphics(vm, log, width, height):
     report = check(vm, log, "display", f"Display: {width}x{height}x32")
     stride, size = map(int, re.search(r"pitch=(\d+) bytes=(\d+)", report).groups())
@@ -358,7 +366,7 @@ def graphics(vm, log, width, height):
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
     check(vm, log, "version", "Bız OS Kernel v0.6")
-    check(vm, log, "memory", f"Frame pool used: {76 + (width * height * 8 + 4095) // 4096 * 4} KiB")
+    check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
 def main():
@@ -406,9 +414,8 @@ def main():
             if len(values) != 5:
                 raise AssertionError(report)
             ram, usable, used, free, heap = values
-            # Canvas reserves two packed 32-bit images in one pool of 4 KiB frames.
-            canvas_kib = ((width * height * 4 * 2 + 4095) // 4096) * 4
-            if not (ram >= usable == used + free and used == 1036 + canvas_kib
+            if not (ram >= usable == used + free
+                    and used == expected_pool_kib(width, height)
                     and free > 0 and 0 < heap <= 1024):
                 raise AssertionError(report)
             check(vm, log, "time", "RTC:")
