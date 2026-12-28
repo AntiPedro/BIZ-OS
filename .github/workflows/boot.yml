@@ -1,0 +1,46 @@
+name: Bız OS UEFI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install build and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 ovmf
+          rustup target add x86_64-unknown-none --toolchain stable
+      - name: Build Bız OS
+        run: cargo +stable build --release --locked --target x86_64-unknown-none
+      - name: Create UEFI ISO
+        run: |
+          set -euo pipefail
+          mkdir -p build/root/{boot,EFI/BOOT}
+          cp target/x86_64-unknown-none/release/biz-os build/root/boot/
+          cp limine.conf build/root/
+          base=https://raw.githubusercontent.com/limine-bootloader/limine/ee5d29cd0a8034612dcd1df3f00052480db785c5
+          curl -fsSL --retry 3 "$base/BOOTX64.EFI" -o build/root/EFI/BOOT/BOOTX64.EFI
+          curl -fsSL --retry 3 "$base/limine-uefi-cd.bin" -o build/root/boot/limine-uefi-cd.bin
+          xorriso -as mkisofs -R -r -J -V BIZ_OS \
+            --efi-boot boot/limine-uefi-cd.bin -no-emul-boot \
+            -efi-boot-part --efi-boot-image --protective-msdos-label \
+            -o build/biz-os.iso build/root
+      - name: Verify kernel output under QEMU
+        run: bash ci/boot.sh
+      - name: Publish tested ISO
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: biz-os-uefi
+          path: build/biz-os.iso
+          if-no-files-found: error
