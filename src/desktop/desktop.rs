@@ -143,27 +143,25 @@ pub fn run(
                 dirty = Some(bounds);
                 ready = true;
             }
-            Some(Event::Key(key)) => {
-                if d.menu.is_none() && d.wm.active() == Some(App::Terminal) {
-                    if let Some(line) = d.editor.handle(key) {
-                        d.term.commit_line(&line);
-                        if line.split_whitespace().next() == Some("graphics") {
-                            input.mouse.state.x = bounds.w / 2;
-                            input.mouse.state.y = bounds.h / 2;
-                            graphics::test_scene(c, input, sys);
-                            pointer = input.mouse.state;
-                            dirty = Some(bounds);
-                        } else {
-                            commands::run(&mut d.term, &line, sys, frames, input)
-                        }
-                        d.term.prompt();
+            Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Terminal) => {
+                if let Some(line) = d.editor.handle(key) {
+                    d.term.commit_line(&line);
+                    if line.split_whitespace().next() == Some("graphics") {
+                        input.mouse.state.x = bounds.w / 2;
+                        input.mouse.state.y = bounds.h / 2;
+                        graphics::test_scene(c, input, sys);
+                        pointer = input.mouse.state;
+                        dirty = Some(bounds);
+                    } else {
+                        commands::run(&mut d.term, &line, sys, frames, input)
                     }
-                    if dirty.is_none() {
-                        dirty = d.wm.front().map(|w| w.rect)
-                    }
+                    d.term.prompt();
+                }
+                if dirty.is_none() {
+                    dirty = d.wm.front().map(|w| w.rect)
                 }
             }
-            None => {}
+            Some(Event::Key(_)) | None => {}
         }
         if d.recache {
             theme::wallpaper(c, THEMES[d.theme]);
