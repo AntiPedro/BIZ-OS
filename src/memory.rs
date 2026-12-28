@@ -149,7 +149,7 @@ impl Frames {
         Some(Frame(address))
     }
 
-    fn release(&mut self, frame: Frame) {
+    pub(crate) fn release(&mut self, frame: Frame) {
         // Consuming the exclusive token prevents a second release.
         unsafe { ((frame.0 + self.offset) as *mut u64).write(self.recycled) };
         self.recycled = frame.0;

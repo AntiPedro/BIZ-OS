@@ -5,22 +5,54 @@ use crate::{
 };
 use core::fmt::Write;
 
-pub fn run(term: &mut Terminal<'_>, line: &str, sys: &System, frames: &memory::Frames) {
+pub fn run(
+    term: &mut Terminal<'_>,
+    line: &str,
+    sys: &mut System,
+    frames: &mut memory::Frames,
+    input: &mut crate::input::Input,
+) {
     let line = line.trim_start();
     let (cmd, args) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
         "" => {}
         "help" => {
             term.show(SKY, "Available commands\n");
-            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\n");
+            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
+        "graphics" => {
+            if !crate::graphics::run(term.screen, frames, input, sys) {
+                term.show(RED, "Insufficient graphics buffer capacity.\n");
+            }
+        }
+        "display" => {
+            let screen = term.screen;
+            screen.describe(term);
+        }
+        "mouse" => {
+            if let Some(id) = input.mouse.id {
+                let p = input.mouse.state;
+                let _ = writeln!(
+                    term,
+                    "PS/2 mouse ID {id} wheel={}\nX {} Y {} buttons={} scroll={}",
+                    id != 0,
+                    p.x,
+                    p.y,
+                    p.buttons,
+                    p.wheel
+                );
+            } else {
+                term.show(RED, "PS/2 mouse unavailable.\n")
+            }
+        }
+        "exit" => term.show(WHITE, "Already in terminal mode.\n"),
         "clear" => term.clear(),
         "about" => term.show(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.3\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.4\n"),
         "info" => term.show(
             WHITE,
             "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n",

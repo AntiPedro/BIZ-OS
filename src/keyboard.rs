@@ -1,5 +1,3 @@
-use crate::system::{input, out};
-
 pub enum Key {
     Enter,
     Left,
@@ -71,44 +69,4 @@ impl Decoder {
         }
         None
     }
-}
-fn ready() -> bool {
-    (0..100000).any(|_| input(0x64) & 2 == 0)
-}
-pub fn init() -> bool {
-    // Enable the first PS/2 port and translation, keep its IRQ masked.
-    if !ready() {
-        return false;
-    }
-    out(0x64, 0xae);
-    if !ready() {
-        return false;
-    }
-    for _ in 0..64 {
-        if input(0x64) & 1 == 0 {
-            break;
-        }
-        input(0x60);
-    }
-    out(0x64, 0x20);
-    if !(0..100000).any(|_| input(0x64) & 1 != 0) {
-        return false;
-    }
-    let config = input(0x60);
-    if !ready() {
-        return false;
-    }
-    out(0x64, 0x60);
-    if !ready() {
-        return false;
-    }
-    out(0x60, (config | 0x40) & !0x11);
-    if !ready() {
-        return false;
-    }
-    out(0x60, 0xf4);
-    (0..100000).any(|_| input(0x64) & 1 != 0 && input(0x60) == 0xfa)
-}
-pub fn poll(decoder: &mut Decoder) -> Option<Key> {
-    decoder.decode(crate::ps2::keyboard_byte()?)
 }

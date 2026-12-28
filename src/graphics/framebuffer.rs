@@ -19,6 +19,8 @@ impl Screen {
     pub fn valid(&self) -> bool {
         self.bpp == 32
             && self.model == 1
+            && self.width <= i32::MAX as usize
+            && self.height <= i32::MAX as usize
             && self.width >= 640
             && self.height >= 400
             && !self.address.is_null()
@@ -31,11 +33,41 @@ impl Screen {
                 .is_some_and(|n| n <= isize::MAX as usize)
             && [self.red_size, self.green_size, self.blue_size] == [8; 3]
             && [self.red, self.green, self.blue].iter().all(|&s| s <= 24)
+            && self.red.abs_diff(self.green) >= 8
+            && self.red.abs_diff(self.blue) >= 8
+            && self.green.abs_diff(self.blue) >= 8
+    }
+    pub fn describe(&self, out: &mut impl core::fmt::Write) {
+        let _ = writeln!(
+            out,
+            "Display: {}x{}x{} pitch={} bytes={}\nRGB shifts: {}/{}/{} (8 bits each)",
+            self.width,
+            self.height,
+            self.bpp,
+            self.pitch,
+            self.height * self.pitch,
+            self.red,
+            self.green,
+            self.blue
+        );
+    }
+    pub(super) fn raw(&self, x: usize, y: usize) -> u32 {
+        if x >= self.width || y >= self.height {
+            return 0;
+        }
+        // Read one validated visible pixel, excluding scanline padding.
+        unsafe { self.pixel(x, y).read_volatile() }
+    }
+    pub(super) fn write_raw(&self, x: usize, y: usize, value: u32) {
+        if x < self.width && y < self.height {
+            // Restore native pixel bits without translating channels twice.
+            unsafe { self.pixel(x, y).write_volatile(value) }
+        }
     }
     pub fn dimensions(&self) -> (usize, usize) {
         (self.width, self.height)
     }
-    fn color(&self, c: u32) -> u32 {
+    pub(super) fn color(&self, c: u32) -> u32 {
         ((c >> 16 & 255) << self.red) | ((c >> 8 & 255) << self.green) | ((c & 255) << self.blue)
     }
     fn pixel(&self, x: usize, y: usize) -> *mut u32 {

@@ -1,4 +1,4 @@
-use crate::{framebuffer::Screen, serial};
+use crate::{graphics::framebuffer::Screen, serial};
 use core::fmt::Write;
 
 pub const SKY: u32 = 0x78ceff;
@@ -8,7 +8,7 @@ pub const GOLD: u32 = 0xffd37a;
 pub const RED: u32 = 0xff747e;
 
 pub struct Terminal<'a> {
-    screen: &'a Screen,
+    pub screen: &'a Screen,
     x: usize,
     y: usize,
     pub ink: u32,
@@ -57,7 +57,7 @@ impl<'a> Terminal<'a> {
         self.ink = WHITE;
     }
     pub fn banner(&mut self) {
-        self.show(SKY,"  /==\\   Bız OS Kernel v0.3\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
+        self.show(SKY,"  /==\\   Bız OS Kernel v0.4\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
         self.show(MINT, "System initialized successfully.\n");
         self.show(
             WHITE,

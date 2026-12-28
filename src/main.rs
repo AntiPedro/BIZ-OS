@@ -5,23 +5,23 @@ extern crate alloc;
 
 mod commands;
 mod editor;
-mod font;
-mod framebuffer;
+mod graphics;
 mod heap;
+mod input;
 mod interrupts;
 mod keyboard;
 mod memory;
+mod mouse;
 mod paging;
 mod ps2;
 mod serial;
 mod system;
 mod terminal;
-mod text;
 mod timer;
 
 use core::{fmt::Write, panic::PanicInfo, ptr};
-use framebuffer::Screen;
-use keyboard::Decoder;
+use graphics::framebuffer::Screen;
+use input::{Event, Input};
 use terminal::{Terminal, RED};
 
 // Limine v9 protocol, base revision 3. The loader patches writable requests.
@@ -99,19 +99,19 @@ pub extern "C" fn _start() -> ! {
     unsafe { heap::start() };
     timer::start();
     let mut term = Terminal::new(display);
-    assert!(keyboard::init(), "PS/2 keyboard initialization failed");
+    let mut input = Input::new(display.dimensions()).expect("PS/2 keyboard initialization failed");
+    display.describe(&mut serial::Log);
     term.banner();
-    let mut decoder = Decoder::default();
     let mut editor = editor::Editor::default();
     term.prompt();
     serial::send("\nTERMINAL READY\n");
     loop {
         sys.clock.sample();
-        if let Some(key) = keyboard::poll(&mut decoder) {
+        if let Some(Event::Key(key)) = input.poll() {
             if let Some(line) = editor.handle(key) {
                 term.redraw(&line, line.len());
                 term.submit();
-                commands::run(&mut term, &line, &sys, &frames);
+                commands::run(&mut term, &line, &mut sys, &mut frames, &mut input);
                 term.prompt();
             } else {
                 term.redraw(&editor.line, editor.cursor);

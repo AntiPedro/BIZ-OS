@@ -1,4 +1,4 @@
-use crate::{font, framebuffer::Screen};
+use super::{font, framebuffer::Screen};
 
 const W: usize = 12;
 const H: usize = 20;
