@@ -51,6 +51,7 @@ impl Desktop<'_> {
             crate::graphics::font::Face::Bold,
         );
         c.clipped(content, |c| match w.app {
+            App::Files | App::Text => self.files.draw(c, w.app, r),
             App::Folders | App::Launcher => self.library.draw(c, w.app, r),
             App::Clock => {
                 let clock = self.time.map_or_else(
@@ -70,7 +71,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 logo(c, x, y, t.accent);
-                c.text(x + 32, y, "Bız OS  v0.5", t.ink);
+                c.text(x + 32, y, "Bız OS  v0.6", t.ink);
                 label(c, x, y + 46, "Bız Desktop", t.accent);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
@@ -80,7 +81,7 @@ impl Desktop<'_> {
                     format!("Ekran   {} x {}  /  32 bit", self.bounds.w, self.bounds.h),
                     format!("Bellek  {} MiB", self.ram / 1048576),
                     format!("Boş     {} KiB", self.free / 1024),
-                    format!("Heap    {} / 64 KiB", crate::heap::used() / 1024),
+                    format!("Heap    {} / 1024 KiB", crate::heap::used() / 1024),
                     format!(
                         "Giriş   PS/2 US  /  Fare {}",
                         if self.mouse { "var" } else { "yok" }

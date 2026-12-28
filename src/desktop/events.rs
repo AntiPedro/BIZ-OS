@@ -13,6 +13,12 @@ pub fn choices(r: Rect, i: i32) -> Rect {
 }
 
 impl Desktop<'_> {
+    fn window_action(&mut self, index: usize) {
+        if index == 2 && self.wm.active().is_some_and(|a| !self.files.close(a)) {
+            return;
+        }
+        self.wm.action(index, self.bounds)
+    }
     pub fn toggle_search(&mut self) {
         self.menu = None;
         self.search = if self.search.is_some() {
@@ -61,9 +67,14 @@ impl Desktop<'_> {
             }
             if let Some(i) = menu.item(x, y) {
                 match menu {
+                    Menu::File(app, _) => {
+                        if let Some(next) = self.files.action(app, i) {
+                            self.wm.launch(next, b)
+                        }
+                    }
                     Menu::Controls => {}
                     Menu::Apps => self.wm.launch(APPS[i], b),
-                    Menu::Window => self.wm.action(i, b),
+                    Menu::Window => self.window_action(i),
                 }
             }
             return;
@@ -82,9 +93,13 @@ impl Desktop<'_> {
             let (a, r) = (w.app, w.rect);
             self.wm.launch(a, b);
             if let Some(i) = button::controls(r).iter().position(|r| r.contains(x, y)) {
-                self.wm.action([2, 0, 1][i], b)
+                self.window_action([2, 0, 1][i])
             } else if y < r.y + 32 {
                 self.wm.drag = Some((x - r.x, y - r.y))
+            } else if matches!(a, App::Files | App::Text) {
+                if let Some(next) = self.files.click(a, r, x, y) {
+                    self.wm.launch(next, b)
+                }
             } else if matches!(a, App::Folders | App::Launcher) {
                 if let Some(next) = self.library.click(a, r, x, y) {
                     self.wm.launch(next, b)
@@ -97,6 +112,10 @@ impl Desktop<'_> {
                     }
                 }
             }
+            return;
+        }
+        if let Some(app) = self.files.desktop_click(b, x, y) {
+            self.wm.launch(app, b);
             return;
         }
         for (i, a) in [App::Folders, App::Launcher].into_iter().enumerate() {

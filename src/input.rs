@@ -21,6 +21,9 @@ impl Input {
             mouse: Mouse::new(ps2::init()?, size),
         })
     }
+    pub fn text_layout(&mut self, tr: bool) {
+        self.keyboard.turkish = tr;
+    }
     pub fn poll(&mut self) -> Option<Event> {
         match ps2::read()? {
             (Port::Keyboard, b) => self.keyboard.decode(b).map(Event::Key),

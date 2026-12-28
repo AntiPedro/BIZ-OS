@@ -7,7 +7,7 @@ const PRESENT_RW: u64 = 3;
 const SLOT: usize = 384;
 const START: u64 = 0xffff_c000_0000_0000;
 pub const HEAP: usize = (START + PAGE) as usize;
-pub const PAGES: usize = 16;
+pub const PAGES: usize = 256;
 
 // Only construct a new branch. Existing Limine mappings are never replaced.
 pub fn map_heap(frames: &mut Frames) {

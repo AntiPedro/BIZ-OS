@@ -2,11 +2,13 @@ mod apps;
 mod controls;
 mod dock;
 mod events;
+mod files;
 mod library;
 mod menu_bar;
 mod search;
 #[path = "desktop.rs"]
 mod shell;
+mod text;
 pub(crate) mod theme;
 pub mod window_manager;
 pub use shell::run;

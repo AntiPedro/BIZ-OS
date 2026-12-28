@@ -18,7 +18,7 @@ pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
     }
 }
 
-const ATLAS: &[u8; 204800] = include_bytes!("../../build/icons.rgba");
+const ATLAS: &[u8; 256000] = include_bytes!("../../build/icons.rgba");
 
 fn sample(base: usize, x: usize, y: usize) -> u32 {
     let start = base + 4 * (y * 80 + x);
@@ -29,7 +29,8 @@ fn sample(base: usize, x: usize, y: usize) -> u32 {
 // Filter at pixel centers so small scale changes don't make thin details jump.
 pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
     use crate::graphics::color::mix;
-    if r.w <= 0 || r.h <= 0 {
+    let visible = c.visible(Rect::new(r.x - 5, r.y - 5, r.w + 10, r.h + 11));
+    if r.w <= 0 || r.h <= 0 || visible.w == 0 || visible.h == 0 {
         return;
     }
     let base = match app {
@@ -41,6 +42,8 @@ pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
         App::Launcher => 5,
         App::Clock => 6,
         App::Photos => 7,
+        App::Files => 8,
+        App::Text => 9,
     } * 80
         * 80
         * 4;

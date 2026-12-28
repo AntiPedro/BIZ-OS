@@ -49,7 +49,7 @@ impl<'a> Canvas<'a> {
         let (w, h) = screen.dimensions();
         let count = w.checked_mul(h)?;
         let n = count.checked_mul(2)?.div_ceil(PIXELS);
-        // Reserve at most 24 KiB of the 64 KiB heap for page handles.
+        // Reserve at most 24 KiB of the heap for page handles.
         if n > 3072 || frames.usable - frames.used < n as u64 * PAGE {
             return None;
         }

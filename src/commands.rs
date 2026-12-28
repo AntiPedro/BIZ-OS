@@ -52,7 +52,7 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.5\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.6\n"),
         "info" => term.show(
             WHITE,
             "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n",

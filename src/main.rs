@@ -16,10 +16,13 @@ mod mouse;
 mod paging;
 mod ps2;
 mod serial;
+#[cfg(feature = "disk-tests")]
+mod storage;
 mod system;
 mod terminal;
 mod timer;
 mod ui;
+mod vfs;
 
 use core::{fmt::Write, panic::PanicInfo, ptr};
 use graphics::framebuffer::Screen;
@@ -100,6 +103,11 @@ pub extern "C" fn _start() -> ! {
     // All arena pages are now mapped and no previous heap client exists.
     unsafe { heap::start() };
     timer::start();
+    #[cfg(feature = "disk-tests")]
+    {
+        vfs::check();
+        storage::check(&mut frames);
+    }
     let mut term = Terminal::new(display);
     let mut input = Input::new(display.dimensions()).expect("PS/2 keyboard initialization failed");
     display.describe(&mut serial::Log);

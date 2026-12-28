@@ -1,6 +1,13 @@
+#[derive(Clone, Copy)]
 pub enum Key {
     LaunchTerminal,
     Escape,
+    Save,
+    New,
+    Open,
+    Rename,
+    Protect,
+    Layout,
     Search,
     Enter,
     Left,
@@ -21,6 +28,8 @@ pub struct Decoder {
     skip: u8,
     extended: bool,
     caps: bool,
+    ctrl: bool,
+    pub turkish: bool,
 }
 
 impl Decoder {
@@ -45,6 +54,14 @@ impl Decoder {
         }
         match code {
             0xe0 => self.extended = true,
+            0x1d => self.ctrl = true,
+            0x9d => self.ctrl = false,
+            0x1f if self.ctrl => return Some(Key::Save),
+            0x31 if self.ctrl => return Some(Key::New),
+            0x18 if self.ctrl => return Some(Key::Open),
+            0x3e => return Some(Key::Protect),
+            0x3d => return Some(Key::Rename),
+            0x44 => return Some(Key::Layout),
             0x01 => return Some(Key::Escape),
             0x3c => return Some(Key::Search),
             0x3b => return Some(Key::LaunchTerminal),
@@ -59,6 +76,25 @@ impl Decoder {
             0x0e => return Some(Key::Backspace),
             0x39 => return Some(Key::Text(' ')),
             _ => {
+                if self.turkish {
+                    let pair = match code {
+                        23 => Some(('ı', 'I')),
+                        26 => Some(('ğ', 'Ğ')),
+                        27 => Some(('ü', 'Ü')),
+                        39 => Some(('ş', 'Ş')),
+                        40 => Some(('i', 'İ')),
+                        51 => Some(('ö', 'Ö')),
+                        52 => Some(('ç', 'Ç')),
+                        _ => None,
+                    };
+                    if let Some((small, big)) = pair {
+                        return Some(Key::Text(if (self.shift != 0) ^ self.caps {
+                            big
+                        } else {
+                            small
+                        }));
+                    }
+                }
                 let (start, normal, upper) = match code {
                     2..=13 => (2, "1234567890-=", "!@#$%^&*()_+"),
                     16..=27 => (16, "qwertyuiop[]", "QWERTYUIOP{}"),

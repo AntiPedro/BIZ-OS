@@ -45,6 +45,12 @@ jobs:
         run: |
           bash ci/iso.sh build/small.iso 800x600x32
           bash ci/boot.sh build/small.iso
+      - name: Verify isolated virtio block checkpoint across a guest reset
+        run: |
+          cargo +stable clippy --locked --release --features disk-tests -- -D warnings
+          cargo +stable build --locked --release --features disk-tests
+          bash ci/iso.sh build/storage.iso
+          bash ci/boot.sh build/storage.iso
       - name: Build separate fault probe image
         run: |
           cargo +stable clippy --locked --release --features fault-tests -- -D warnings

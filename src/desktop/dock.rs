@@ -10,7 +10,7 @@ use crate::{
     ui::{icon::icon, label::center},
 };
 
-const APPS: [App; 8] = [
+const APPS: [App; 10] = [
     App::Folders,
     App::Launcher,
     App::Terminal,
@@ -19,6 +19,8 @@ const APPS: [App; 8] = [
     App::Info,
     App::Settings,
     App::About,
+    App::Files,
+    App::Text,
 ];
 #[derive(Default)]
 pub struct Dock {

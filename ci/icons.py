@@ -133,6 +133,26 @@ def photos():
     return im
 
 
+def files():
+    im = tile((76, 195, 255), (15, 104, 227))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle(box(13, 18, 83, 78), 9*S, "#fafbff")
+    d.rounded_rectangle(box(13, 18, 34, 78), 7*S, "#bfddff")
+    for y in (32, 46, 60):
+        d.rounded_rectangle(box(41, y, 73, y+4), 2*S, "#3d8ee9")
+    return im
+
+
+def text_editor():
+    im = tile((255, 255, 255), (223, 231, 243))
+    d = ImageDraw.Draw(im)
+    d.rectangle(box(0, 0, 96, 23), "#ffae2a")
+    for y in (36, 49, 62, 75):
+        d.line(box(14, y, 82, y), "#8693a7", 2*S)
+    d.line(box(41, 83, 86, 29), "#294d87", 9*S)
+    return im
+
+
 with Path("build/icons.rgba").open("wb") as atlas:
-    for paint in (terminal, identity, monitor, settings, folders, launcher, clock, photos):
+    for paint in (terminal, identity, monitor, settings, folders, launcher, clock, photos, files, text_editor):
         atlas.write(finish(paint()))

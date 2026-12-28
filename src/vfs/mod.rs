@@ -1,0 +1,108 @@
+//! VFS names and capabilities are independent of the block transport.
+mod ram;
+use alloc::string::String;
+use core::fmt::Write;
+pub use ram::RamFs;
+pub const ROOT: Id = Id(0);
+pub const LIMIT: usize = 4096;
+pub const MAX: usize = 48;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Id(u32);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Missing,
+    Exists,
+    Invalid,
+    Denied,
+    NotEmpty,
+    Full,
+    NotDirectory,
+    NotFile,
+}
+pub type Result<T> = core::result::Result<T, Error>;
+#[derive(Clone, Copy)]
+pub struct Handle {
+    id: Id,
+    writable: bool,
+}
+pub struct Entry {
+    pub id: Id,
+    pub parent: Id,
+    pub name: String,
+    pub directory: bool,
+    pub writable: bool,
+}
+pub trait Vfs {
+    fn stat(&self, id: Id) -> Result<&Entry>;
+    fn list(&self, parent: Id) -> impl Iterator<Item = &Entry>;
+    fn create(&mut self, parent: Id, name: &str, directory: bool) -> Result<Id>;
+    fn rename(&mut self, id: Id, name: &str) -> Result<()>;
+    fn remove(&mut self, id: Id) -> Result<()>;
+    fn protect(&mut self, id: Id, readonly: bool) -> Result<()>;
+    fn open(&self, id: Id, writable: bool) -> Result<Handle> {
+        let e = self.stat(id)?;
+        if e.directory {
+            return Err(Error::NotFile);
+        }
+        if writable && !e.writable {
+            return Err(Error::Denied);
+        }
+        Ok(Handle { id, writable })
+    }
+    fn read(&self, h: Handle) -> Result<&[u8]>;
+    fn write(&mut self, h: Handle, data: &[u8]) -> Result<()>;
+    fn path(&self, mut id: Id) -> Result<String> {
+        let mut path = String::new();
+        while id != ROOT {
+            let e = self.stat(id)?;
+            path.insert_str(0, &e.name);
+            path.insert(0, '/');
+            id = e.parent;
+        }
+        if path.is_empty() {
+            path.push('/')
+        }
+        Ok(path)
+    }
+}
+
+#[cfg(feature = "disk-tests")]
+pub fn check() {
+    let mut fs = RamFs::default();
+    let dir = fs.create(ROOT, "Türkçe", true).unwrap();
+    fs.protect(dir, true).unwrap();
+    assert_eq!(fs.create(dir, "blocked", false), Err(Error::Denied));
+    fs.protect(dir, false).unwrap();
+    let id = fs.create(dir, "a", false).unwrap();
+    let h = fs.open(id, true).unwrap();
+    let ro = fs.open(id, false).unwrap();
+    let data = "Bız OS çğıöşü".as_bytes();
+    fs.write(h, data).unwrap();
+    assert_eq!(fs.write(ro, data), Err(Error::Denied));
+    assert_eq!(fs.create(dir, "a", false), Err(Error::Exists));
+    assert_eq!(fs.create(dir, "../", false), Err(Error::Invalid));
+    assert_eq!(fs.create(id, "x", false), Err(Error::NotDirectory));
+    assert_eq!(fs.remove(dir), Err(Error::NotEmpty));
+    fs.rename(id, "b").unwrap();
+    assert_eq!(fs.path(id).unwrap(), "/Türkçe/b");
+    assert_eq!(fs.write(h, &[0; LIMIT + 1]), Err(Error::Full));
+    fs.protect(id, true).unwrap();
+    assert_eq!(fs.write(h, b"x"), Err(Error::Denied));
+    assert_eq!(fs.read(ro).unwrap(), data);
+    fs.protect(id, false).unwrap();
+    fs.remove(id).unwrap();
+    let next = fs.create(dir, "b", false).unwrap();
+    assert_eq!(fs.read(h), Err(Error::Missing));
+    fs.remove(next).unwrap();
+    fs.remove(dir).unwrap();
+    assert_eq!(fs.list(ROOT).count(), 0);
+    for n in 0..MAX {
+        fs.create(ROOT, &alloc::format!("n{n}"), false).unwrap();
+    }
+    assert_eq!(fs.create(ROOT, "overflow", false), Err(Error::Full));
+    crate::serial::send("VFS OK\n");
+}
+
+fn log(op: &str, id: Id) {
+    let _ = writeln!(crate::serial::Log, "VFS {op} {}", id.0);
+}

@@ -14,6 +14,7 @@ use alloc::format;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Menu {
     Controls,
+    File(App, i32),
     Apps,
     Window,
 }
@@ -26,6 +27,10 @@ impl Menu {
         let (_, window) = positions(active.map_or("Masaüstü", App::title));
         if x < window - 9 {
             Some(Self::Apps)
+        } else if let Some(a @ (App::Files | App::Text)) =
+            active.filter(|_| (window + 62..window + 130).contains(&x))
+        {
+            Some(Self::File(a, window + 62))
         } else if active.is_some() && x < window + 62 {
             Some(Self::Window)
         } else {
@@ -34,6 +39,9 @@ impl Menu {
     }
     pub fn rect(self) -> Rect {
         match self {
+            Self::File(a, x) => {
+                Rect::new(x, 26, 192, super::files::buttons(a).len() as i32 * 28 + 12)
+            }
             Self::Controls => Rect::new(0, 0, 0, 0),
             Self::Apps => Rect::new(6, 26, 204, APPS.len() as i32 * 28 + 12),
             Self::Window => Rect::new(180, 26, 202, 96),
@@ -65,6 +73,8 @@ pub fn draw(
     if let Some(open) = menu {
         let rect = if open == Menu::Controls {
             Rect::new(w - 160, 2, 28, 22)
+        } else if let Menu::File(_, x) = open {
+            Rect::new(x, 2, 60, 22)
         } else if open == Menu::Apps {
             Rect::new(apps - 7, 2, window - apps - 6, 20)
         } else {
@@ -81,6 +91,9 @@ pub fn draw(
     entry(apps, "Uygulamalar", Face::Body);
     if active.is_some() {
         entry(window, "Pencere", Face::Body);
+    }
+    if matches!(active, Some(App::Text | App::Files)) {
+        entry(window + 70, "Dosya", Face::Body);
     }
     let ram = format!("{} MiB boş", free / 1048576);
     entry(w - 174 - font::width(Face::Small, &ram), &ram, Face::Small);
@@ -102,6 +115,11 @@ pub fn draw(
             label(c, r.x + 16, r.y + 12 + i as i32 * 28, s, t.ink)
         };
         match menu {
+            Menu::File(a, _) => {
+                for (i, title) in super::files::buttons(a).iter().enumerate() {
+                    item(c, i, title)
+                }
+            }
             Menu::Controls => {}
             Menu::Apps => {
                 for (i, a) in APPS.iter().enumerate() {

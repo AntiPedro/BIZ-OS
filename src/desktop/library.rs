@@ -42,6 +42,8 @@ impl Library {
                 App::Info,
                 App::Settings,
                 App::About,
+                App::Files,
+                App::Text,
             ];
         }
         match self.section {
@@ -76,7 +78,7 @@ impl Library {
         let i = index as i32;
         if app == App::Launcher {
             let w = (r.w - 48) / 4;
-            Rect::new(r.x + 24 + i % 4 * w, r.y + 76 + i / 4 * 134, w, 112)
+            Rect::new(r.x + 24 + i % 4 * w, r.y + 76 + i / 4 * 116, w, 112)
         } else if self.grid {
             let w = (r.w - 190) / 4;
             Rect::new(r.x + 176 + i % 4 * w, r.y + 90 + i / 4 * 112, w, 98)
