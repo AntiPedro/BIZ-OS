@@ -1,5 +1,3 @@
-use crate::font;
-
 // Prefix of Limine's RGB framebuffer descriptor.
 #[repr(C)]
 pub struct Screen {
@@ -17,8 +15,6 @@ pub struct Screen {
     blue: u8,
 }
 
-pub const W: usize = 12;
-pub const H: usize = 20;
 impl Screen {
     pub fn valid(&self) -> bool {
         self.bpp == 32
@@ -36,11 +32,8 @@ impl Screen {
             && [self.red_size, self.green_size, self.blue_size] == [8; 3]
             && [self.red, self.green, self.blue].iter().all(|&s| s <= 24)
     }
-    pub fn cols(&self) -> usize {
-        (self.width - 32) / W
-    }
-    pub fn rows(&self) -> usize {
-        (self.height - 32) / H
+    pub fn dimensions(&self) -> (usize, usize) {
+        (self.width, self.height)
     }
     fn color(&self, c: u32) -> u32 {
         ((c >> 16 & 255) << self.red) | ((c >> 8 & 255) << self.green) | ((c & 255) << self.blue)
@@ -57,36 +50,30 @@ impl Screen {
             }
         }
     }
-    pub fn scroll(&self) {
-        let end = 16 + self.rows() * H;
-        for y in 16..end {
-            for x in 16..16 + self.cols() * W {
+    pub fn put_pixel(&self, x: usize, y: usize, rgb: u32) {
+        if x < self.width && y < self.height {
+            // Bound checked against the validated mapping.
+            unsafe { self.pixel(x, y).write_volatile(self.color(rgb)) };
+        }
+    }
+
+    pub fn shift_up(
+        &self,
+        x_range: core::ops::Range<usize>,
+        y_range: core::ops::Range<usize>,
+        amount: usize,
+    ) {
+        let end = y_range.end.min(self.height);
+        for y in y_range.start..end {
+            for x in x_range.start..x_range.end.min(self.width) {
                 // Copy top to bottom so overlapping rows remain readable.
                 unsafe {
-                    let value = if y + H < end {
-                        self.pixel(x, y + H).read_volatile()
+                    let value = if amount < end - y {
+                        self.pixel(x, y + amount).read_volatile()
                     } else {
                         0
                     };
                     self.pixel(x, y).write_volatile(value);
-                }
-            }
-        }
-    }
-    pub fn cell(&self, col: usize, row: usize, ch: char, rgb: u32) {
-        if col >= self.cols() || row >= self.rows() {
-            return;
-        }
-        let glyph = font::glyph(ch);
-        let ink = self.color(rgb);
-        for x in 0..W {
-            let bits = glyph.get(x / 2).copied().unwrap_or(0);
-            for y in 0..H {
-                let value = if bits & (1 << (y / 2)) != 0 { ink } else { 0 };
-                // Cell bounds above keep both coordinates in the mapped region.
-                unsafe {
-                    self.pixel(16 + col * W + x, 16 + row * H + y)
-                        .write_volatile(value)
                 }
             }
         }

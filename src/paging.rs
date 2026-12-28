@@ -1,0 +1,61 @@
+use crate::memory::{Frames, PAGE};
+use core::arch::asm;
+
+const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
+const NX: u64 = 1 << 63;
+const PRESENT_RW: u64 = 3;
+const SLOT: usize = 384;
+const START: u64 = 0xffff_c000_0000_0000;
+pub const HEAP: usize = (START + PAGE) as usize;
+pub const PAGES: usize = 16;
+
+// Only construct a new branch. Existing Limine mappings are never replaced.
+pub fn map_heap(frames: &mut Frames) {
+    let (root, cr4, mut cr0): (u64, u64, u64);
+    let efer: u32;
+    // Read the active address space and CPU protection capabilities at CPL0.
+    unsafe {
+        asm!("mov {}, cr3", out(reg) root);
+        asm!("mov {}, cr4", out(reg) cr4);
+        asm!("mov {}, cr0", out(reg) cr0);
+        asm!("rdmsr", in("ecx") 0xc000_0080u32, out("eax") efer, out("edx") _);
+    }
+    assert_eq!(cr4 & (1 << 12), 0, "Only four-level paging is supported");
+    assert_ne!(efer & (1 << 11), 0, "NX disabled");
+    let offset = frames.offset;
+    let table = |physical: u64| (offset + physical) as *mut u64;
+    let slot = table(root & ADDRESS).wrapping_add(SLOT);
+    // The boot CPU alone owns CR3; Limine tables are in the direct map.
+    assert_eq!(unsafe { slot.read_volatile() }, 0, "Heap slot occupied");
+    let mut fresh = || frames.take().expect("Not enough heap frames").address();
+    let pdpt = fresh();
+    let pd = fresh();
+    let pt = fresh();
+    // All child tables are zeroed and still private. Leave a guard on each side.
+    unsafe {
+        table(pdpt).write(pd | PRESENT_RW);
+        table(pd).write(pt | PRESENT_RW);
+        for i in 1..=PAGES {
+            table(pt).add(i).write(fresh() | PRESENT_RW | NX);
+        }
+        assert_eq!(table(pt).read_volatile(), 0);
+        assert_eq!(table(pt).add(PAGES + 1).read_volatile(), 0);
+        // Enforce supervisor write protection, then publish supervisor-only NX pages.
+        cr0 |= 1 << 16;
+        asm!("mov cr0, {}", in(reg) cr0);
+        slot.write_volatile(pdpt | PRESENT_RW | NX);
+        for i in 0..PAGES {
+            let addr = HEAP + i * PAGE as usize;
+            asm!("invlpg [{}]", in(reg) addr);
+            let page = addr as *mut u64;
+            page.write_volatile(i as u64 + 1);
+        }
+        // Detect aliases by checking all sentinels after the last write.
+        for i in 0..PAGES {
+            let page = (HEAP + i * PAGE as usize) as *mut u64;
+            assert_eq!(page.read_volatile(), i as u64 + 1);
+            page.write_volatile(0);
+        }
+    }
+    crate::serial::send("PAGING OK\n");
+}

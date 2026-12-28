@@ -1,18 +1,27 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 mod commands;
+mod editor;
 mod font;
 mod framebuffer;
+mod heap;
+mod interrupts;
 mod keyboard;
 mod memory;
+mod paging;
+mod ps2;
 mod serial;
 mod system;
 mod terminal;
+mod text;
+mod timer;
 
 use core::{fmt::Write, panic::PanicInfo, ptr};
 use framebuffer::Screen;
-use keyboard::{Decoder, Key};
+use keyboard::Decoder;
 use terminal::{Terminal, RED};
 
 // Limine v9 protocol, base revision 3. The loader patches writable requests.
@@ -66,6 +75,8 @@ fn screen() -> Option<&'static Screen> {
 }
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    // Fatal diagnostics never resume; prevent further IRQs on this stack.
+    unsafe { core::arch::asm!("cli") };
     let _ = writeln!(serial::Log, "PANIC: {info}");
     if let Some(display) = screen() {
         let mut t = Terminal::new(display);
@@ -77,36 +88,36 @@ fn panic(info: &PanicInfo) -> ! {
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
     serial::init();
+    interrupts::init();
     let mut sys = system::System::new();
-    let mut term = Terminal::new(screen().expect("No supported framebuffer"));
+    let display = screen().expect("No supported framebuffer");
+    // This is the only allocator initialization, on the boot CPU.
+    let mut frames = unsafe { memory::Frames::init() };
+    frames.check();
+    paging::map_heap(&mut frames);
+    // All arena pages are now mapped and no previous heap client exists.
+    unsafe { heap::start() };
+    timer::start();
+    let mut term = Terminal::new(display);
     assert!(keyboard::init(), "PS/2 keyboard initialization failed");
     term.banner();
     let mut decoder = Decoder::default();
-    // ASCII input only. The buffer fits even the smallest supported screen.
-    let mut bytes = [0u8; 256];
-    let mut len = 0;
+    let mut editor = editor::Editor::default();
     term.prompt();
     serial::send("\nTERMINAL READY\n");
     loop {
-        sys.update();
-        match keyboard::poll(&mut decoder) {
-            Some(Key::Text(ch)) if len < bytes.len() && ch.is_ascii() => {
-                bytes[len] = ch as u8;
-                len += 1;
-                term.edit(ch);
-            }
-            Some(Key::Backspace) if len > 0 => {
-                len -= 1;
-                term.erase();
-            }
-            Some(Key::Enter) => {
+        sys.clock.sample();
+        if let Some(key) = keyboard::poll(&mut decoder) {
+            if let Some(line) = editor.handle(key) {
+                term.redraw(&line, line.len());
                 term.submit();
-                let line = core::str::from_utf8(&bytes[..len]).expect("ASCII input");
-                commands::run(&mut term, line, &sys);
-                len = 0;
+                commands::run(&mut term, &line, &sys, &frames);
                 term.prompt();
+            } else {
+                term.redraw(&editor.line, editor.cursor);
             }
-            _ => core::hint::spin_loop(),
+        } else {
+            core::hint::spin_loop();
         }
     }
 }

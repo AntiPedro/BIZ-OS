@@ -2,6 +2,14 @@ use crate::system::{input, out};
 
 pub enum Key {
     Enter,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    Delete,
+    Tab,
     Backspace,
     Text(char),
 }
@@ -10,6 +18,8 @@ pub enum Key {
 pub struct Decoder {
     shift: u8,
     skip: u8,
+    extended: bool,
+    caps: bool,
 }
 
 impl Decoder {
@@ -19,8 +29,23 @@ impl Decoder {
             self.skip -= 1;
             return None;
         }
+        if core::mem::take(&mut self.extended) {
+            return match code {
+                0x48 => Some(Key::Up),
+                0x50 => Some(Key::Down),
+                0x4b => Some(Key::Left),
+                0x4d => Some(Key::Right),
+                0x47 => Some(Key::Home),
+                0x4f => Some(Key::End),
+                0x53 => Some(Key::Delete),
+                0x1c => Some(Key::Enter),
+                _ => None,
+            };
+        }
         match code {
-            0xe0 => self.skip = 1,
+            0xe0 => self.extended = true,
+            0x0f => return Some(Key::Tab),
+            0x3a => self.caps = !self.caps,
             0xe1 => self.skip = 5,
             0x2a => self.shift |= 1,
             0x36 => self.shift |= 2,
@@ -37,8 +62,11 @@ impl Decoder {
                     43..=53 => (43, "\\zxcvbnm,./", "|ZXCVBNM<>?"),
                     _ => return None,
                 };
-                let row = if self.shift == 0 { normal } else { upper };
-                return Some(Key::Text(row.as_bytes()[(code - start) as usize] as char));
+                let index = (code - start) as usize;
+                let letter = normal.as_bytes()[index].is_ascii_alphabetic();
+                let shifted = (self.shift != 0) ^ (letter && self.caps);
+                let row = if shifted { upper } else { normal };
+                return Some(Key::Text(row.as_bytes()[index] as char));
             }
         }
         None
@@ -82,13 +110,5 @@ pub fn init() -> bool {
     (0..100000).any(|_| input(0x64) & 1 != 0 && input(0x60) == 0xfa)
 }
 pub fn poll(decoder: &mut Decoder) -> Option<Key> {
-    let status = input(0x64);
-    if status & 1 == 0 {
-        return None;
-    }
-    let byte = input(0x60);
-    if status & 0xe0 != 0 {
-        return None;
-    }
-    decoder.decode(byte)
+    decoder.decode(crate::ps2::keyboard_byte()?)
 }

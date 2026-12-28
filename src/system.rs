@@ -11,7 +11,7 @@ pub(crate) fn out(port: u16, value: u8) {
     // Write one byte to the selected device register.
     unsafe { asm!("out dx, al", in("dx") port,in("al") value) }
 }
-fn read32(port: u16) -> u32 {
+pub(crate) fn read32(port: u16) -> u32 {
     let v;
     // PCI data or the ACPI PM timer is a 32-bit register.
     unsafe { asm!("in eax, dx", in("dx") port,out("eax") v) }
@@ -24,8 +24,7 @@ fn lpc(offset: u32) -> u32 {
 }
 pub struct System {
     pm: Option<u16>,
-    last: u32,
-    ticks: u64,
+    pub clock: crate::timer::Clock,
 }
 impl System {
     pub fn new() -> Self {
@@ -38,20 +37,8 @@ impl System {
         };
         Self {
             pm,
-            last: pm.map_or(0, |base| read32(base + 8)),
-            ticks: 0,
+            clock: crate::timer::Clock::new(pm),
         }
-    }
-    pub fn update(&mut self) {
-        if let Some(base) = self.pm {
-            // Poll more often than the 24-bit counter's 4.69 second wrap.
-            let now = read32(base + 8);
-            self.ticks += u64::from(now.wrapping_sub(self.last) & 0xff_ffff);
-            self.last = now;
-        }
-    }
-    pub fn uptime(&self) -> Option<u64> {
-        self.pm.map(|_| self.ticks / 3_579_545)
     }
     pub fn shutdown(&self) {
         if let Some(base) = self.pm {

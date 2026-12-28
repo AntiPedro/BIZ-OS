@@ -12,6 +12,8 @@ pub struct Terminal<'a> {
     x: usize,
     y: usize,
     pub ink: u32,
+    origin: usize,
+    drawn: usize,
 }
 impl<'a> Terminal<'a> {
     pub fn new(screen: &'a Screen) -> Self {
@@ -21,6 +23,8 @@ impl<'a> Terminal<'a> {
             x: 0,
             y: 0,
             ink: WHITE,
+            origin: 0,
+            drawn: 0,
         }
     }
     pub fn clear(&mut self) {
@@ -53,7 +57,7 @@ impl<'a> Terminal<'a> {
         self.ink = WHITE;
     }
     pub fn banner(&mut self) {
-        self.show(SKY,"  /==\\   Bız OS Kernel v0.2\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
+        self.show(SKY,"  /==\\   Bız OS Kernel v0.3\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
         self.show(MINT, "System initialized successfully.\n");
         self.show(
             WHITE,
@@ -64,25 +68,29 @@ impl<'a> Terminal<'a> {
         self.show(MINT, "biz@os");
         self.show(SKY, ":~$ ");
         self.ink = GOLD;
-        self.cursor();
+        self.origin = self.y * self.screen.cols() + self.x;
+        self.drawn = 0;
+        self.redraw("", 0);
     }
-    pub fn cursor(&self) {
-        self.screen.cell(self.x, self.y, '_', SKY)
-    }
-    pub fn edit(&mut self, ch: char) {
-        self.put(ch);
-        self.cursor();
-    }
-    pub fn erase(&mut self) {
-        self.screen.cell(self.x, self.y, ' ', 0);
-        if self.x == 0 {
-            self.x = self.screen.cols() - 1;
-            self.y = self.y.saturating_sub(1);
-        } else {
-            self.x -= 1;
+
+    pub fn redraw(&mut self, line: &str, cursor: usize) {
+        let cols = self.screen.cols();
+        while self.origin + line.len() >= cols * self.screen.rows() {
+            self.screen.scroll();
+            self.origin -= cols;
         }
-        self.cursor();
+        for i in 0..=self.drawn.max(line.len()) {
+            let pos = self.origin + i;
+            let ch = line.as_bytes().get(i).copied().unwrap_or(b' ') as char;
+            let ink = if i == cursor { SKY } else { GOLD };
+            let symbol = if i == cursor && ch == ' ' { '_' } else { ch };
+            self.screen.cell(pos % cols, pos / cols, symbol, ink);
+        }
+        self.drawn = line.len();
+        self.x = (self.origin + line.len()) % cols;
+        self.y = (self.origin + line.len()) / cols;
     }
+
     pub fn submit(&mut self) {
         self.screen.cell(self.x, self.y, ' ', 0);
         self.ink = WHITE;

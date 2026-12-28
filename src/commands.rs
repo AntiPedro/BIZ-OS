@@ -5,7 +5,7 @@ use crate::{
 };
 use core::fmt::Write;
 
-pub fn run(term: &mut Terminal<'_>, line: &str, sys: &System) {
+pub fn run(term: &mut Terminal<'_>, line: &str, sys: &System, frames: &memory::Frames) {
     let line = line.trim_start();
     let (cmd, args) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
@@ -20,23 +20,21 @@ pub fn run(term: &mut Terminal<'_>, line: &str, sys: &System) {
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.2\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.3\n"),
         "info" => term.show(
             WHITE,
             "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n",
         ),
         "memory" => {
-            if let Some((ram, usable)) = memory::totals() {
-                let _ = writeln!(
-                    term,
-                    "Mapped RAM: {} KiB\nUsable at boot: {} KiB",
-                    ram / 1024,
-                    usable / 1024
-                );
-            } else {
-                term.show(RED, "Memory map unavailable.\n")
-            }
+            let _ = writeln!(term,
+                "Mapped RAM: {} KiB\nUsable at boot: {} KiB\nFrame pool used: {} KiB\nFree frames: {} KiB\nHeap blocks used: {} KiB",
+                frames.mapped / 1024, frames.usable / 1024, frames.used / 1024,
+                (frames.usable - frames.used) / 1024, crate::heap::used() / 1024);
         }
+        #[cfg(feature = "fault-tests")]
+        "probe-pf" => crate::interrupts::probe(true),
+        #[cfg(feature = "fault-tests")]
+        "probe-gp" => crate::interrupts::probe(false),
         "echo" => {
             let _ = writeln!(term, "{args}");
         }
@@ -48,8 +46,12 @@ pub fn run(term: &mut Terminal<'_>, line: &str, sys: &System) {
             }
         }
         "uptime" => {
-            if let Some(seconds) = sys.uptime() {
-                let _ = writeln!(term, "Uptime: {seconds} s");
+            if let Some(seconds) = sys.clock.seconds() {
+                let _ = writeln!(
+                    term,
+                    "Uptime: {seconds} s\nPIT ticks: {}",
+                    crate::timer::ticks()
+                );
             } else {
                 term.show(RED, "PM timer unavailable.\n")
             }
