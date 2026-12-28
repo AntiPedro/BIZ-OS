@@ -137,6 +137,14 @@ def desktop(vm, log, width, height):
     tray_y = height - step - 15
     if len({shot(edge_x, tray_y + dy) for dy in (8, 12, 19, 24, 30)}) < 2:
         raise AssertionError("Dock glass lost its tonal variation")
+    move(width // 2, height // 2)
+    time.sleep(0.6)
+    restored = pixels(vm, log, width, height, "dock-restored")
+    for dx in range(-step, 2 * step, 4):
+        for dy in range(-24, step, 4):
+            point = first + dx, tray_y + dy
+            if restored(*point) != shot(*point):
+                raise AssertionError(f"Dock left a trail at {point}")
     left, top, w, h = launch(1, "About")
     move(left + 120, top + 18)
     button(1)

@@ -13,8 +13,31 @@ use crate::{
 #[derive(Default)]
 pub struct Dock {
     growth: [i32; APPS.len()],
+    motion: [Spring; APPS.len()],
+    last_hover: Option<App>,
     last: u64,
     bounce: Option<(App, u64)>,
+}
+
+// Two coupled low-pass stages give a critically damped response.
+// Keep subpixel state when the pointer reverses direction.
+#[derive(Default)]
+struct Spring {
+    lead: i32,
+    position: i32,
+}
+impl Spring {
+    fn advance(&mut self, target: i32, elapsed: u64) -> i32 {
+        fn approach(value: &mut i32, goal: i32) {
+            let delta = goal - *value;
+            *value += delta.signum() * ((delta.abs() + 2) / 3);
+        }
+        for _ in 0..elapsed {
+            approach(&mut self.lead, target * 256);
+            approach(&mut self.position, self.lead);
+        }
+        (self.position + 128) / 256
+    }
 }
 
 pub fn step(b: Rect) -> i32 {
@@ -49,31 +72,32 @@ impl Dock {
         hover: Option<App>,
         ticks: u64,
     ) -> bool {
-        if ticks - self.last < 2 {
+        let elapsed = ticks.saturating_sub(self.last).min(12);
+        if elapsed == 0 {
             return false;
         }
         self.last = ticks;
-        let mut changed = self.bounce.is_some();
-        if self.bounce.is_some_and(|(_, start)| ticks - start >= 32) {
+        let mut changed = self.bounce.is_some() || hover != self.last_hover;
+        self.last_hover = hover;
+        if self
+            .bounce
+            .is_some_and(|(_, start)| ticks.saturating_sub(start) >= 46)
+        {
             self.bounce = None
         }
         let s = step(bounds);
         let first = area(bounds).x + 8 + s / 2;
         for (i, g) in self.growth.iter_mut().enumerate() {
-            // A continuous bell around the pointer avoids a size jump at cell edges.
-            let target = if hover.is_some() {
-                let distance = (pointer_x - first - i as i32 * s).abs().min(2 * s);
-                let u = distance * 256 / (2 * s);
-                let falloff = 256 - u * u / 256;
-                (21 * falloff * falloff * falloff + (1 << 23)) >> 24
+            let distance = (pointer_x - first - i as i32 * s).abs();
+            let u = if hover.is_some() {
+                (256 - distance * 128 / s).max(0)
             } else {
                 0
             };
-            let distance = target - *g;
-            if distance != 0 {
-                *g += distance.signum() * ((distance.abs() + 2) / 3);
-                changed = true;
-            }
+            let weight = (u * u * (768 - 2 * u)) >> 16;
+            let next = self.motion[i].advance((s * weight + 256) / 512, elapsed);
+            changed |= next != *g;
+            *g = next;
         }
         changed
     }
@@ -84,8 +108,26 @@ impl Dock {
         let extra = self.growth.iter().sum::<i32>();
         r.x -= extra / 2;
         r.w += extra;
-        c.shadow(r, 16, 6);
-        c.glass(r, 16, t.glass);
+        let radius = r.h / 3;
+        c.shadow(r, radius, 7);
+        // Interpolate the glass crest between moving slot centres.
+        c.lens(r, radius, t.glass, |x| {
+            let mut prev = r.x;
+            let mut height = 0;
+            let mut edge = r.x + 8;
+            for growth in self.growth {
+                let mid = edge + (s + growth) / 2;
+                if x <= mid {
+                    let u = (x - prev) * 256 / (mid - prev);
+                    let blend = (u * u * (768 - 2 * u)) >> 16;
+                    return (height * (256 - blend) + growth * blend) / 4;
+                }
+                prev = mid;
+                height = growth;
+                edge += s + growth;
+            }
+            height * 64 * (r.right() - x) / (r.right() - prev)
+        });
         let mut left = r.x + 8;
         for (i, &app) in APPS.iter().enumerate() {
             let slot = s + self.growth[i];
@@ -94,8 +136,12 @@ impl Dock {
             let w = slot - 13;
             let lift = match self.bounce {
                 Some((a, start)) if a == app => {
-                    let dt = self.last.saturating_sub(start).min(32) as i32;
-                    dt * (32 - dt) / 18
+                    let dt = self.last.saturating_sub(start).min(46) as i32;
+                    if dt < 32 {
+                        s * dt * (32 - dt) / 512
+                    } else {
+                        s * (dt - 32) * (46 - dt) / 560
+                    }
                 }
                 _ => 0,
             };
@@ -117,13 +163,8 @@ impl Dock {
                 let width = font::width(Face::Small, app.title()) + 20;
                 let tip = Rect::new(x - width / 2, top - 34, width, 24);
                 c.shadow(tip, 8, 4);
-                c.round(tip, 8, t.ink, 105);
-                c.round(
-                    Rect::new(tip.x + 1, tip.y + 1, tip.w - 2, tip.h - 2),
-                    7,
-                    t.glass,
-                    220,
-                );
+                c.lens(tip, 8, t.glass, |_| 0);
+                c.round(tip, 8, t.glass, 120);
                 center(c, x, tip.y + 5, app.title(), t.ink, Face::Small);
             }
         }

@@ -87,14 +87,8 @@ pub fn draw(
     if let Some(menu) = menu {
         let r = menu.rect();
         c.shadow(r, 11, 11);
-        panel(c, r, 11, t.ink, 85);
-        panel(
-            c,
-            Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2),
-            10,
-            t.glass,
-            239,
-        );
+        c.lens(r, 11, t.glass, |_| 0);
+        panel(c, r, 11, t.glass, 135);
         let item = |c: &mut Canvas<'_>, i: usize, s: &str| {
             label(c, r.x + 16, r.y + 12 + i as i32 * 28, s, t.ink)
         };

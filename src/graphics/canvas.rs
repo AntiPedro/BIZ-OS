@@ -203,29 +203,42 @@ impl Canvas<'_> {
 
     // Sample the immutable native-color wallpaper, never an already composited
     // frame. Edge normals displace the samples towards the lens interior.
-    pub fn glass(&mut self, r: Rect, radius: i32, tint: u32) {
-        let area = self.clip.intersect(r);
+    // The caller supplies the local rise in sixteenths of a pixel.
+    pub fn lens(&mut self, r: Rect, radius: i32, tint: u32, rise: impl Fn(i32) -> i32) {
+        let radius = radius.min((r.w - 1) / 2).min((r.h - 1) / 2);
+        if radius < 1 {
+            return;
+        }
+        let area = self.clip.intersect(Rect::new(r.x, r.y - 8, r.w, r.h + 8));
         let tint = self.screen.color(tint);
         let light = self.screen.color(0xffffff);
+        let red = self.screen.color(0xff0000);
+        let blue = self.screen.color(0x0000ff);
         let mix = super::color::mix;
-        for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
-                let dx = x - x.clamp(r.x + radius, r.right() - radius - 1);
-                let dy = y - y.clamp(r.y + radius, r.bottom() - radius - 1);
-                let distance = ((dx * dx + dy * dy) * 256).isqrt();
+        let sample = |canvas: &Self, x: i32, y: i32| {
+            let xx = x.clamp(0, canvas.bounds.w - 1);
+            let yy = y.clamp(0, canvas.bounds.h - 1);
+            canvas.load(canvas.count + (yy * canvas.bounds.w + xx) as usize)
+        };
+        for x in area.x..area.right() {
+            let crest = rise(x).clamp(0, 128);
+            let dx = 16 * (x - x.clamp(r.x + radius, r.right() - radius - 1));
+            let top = (r.y + radius) * 16 - crest;
+            let bottom = (r.bottom() - radius - 1) * 16;
+            for y in area.y..area.bottom() {
+                let dy = y * 16 - (y * 16).clamp(top, bottom);
+                let distance = (dx * dx + dy * dy).isqrt();
                 let inset = radius * 16 - distance;
                 if inset < 0 {
                     continue;
                 }
-                let bend = (112 - inset).max(0);
-                let sx = x - dx * bend * bend / (radius * 2000);
-                let sy = y - dy * bend * bend / (radius * 2000);
+                let bend = (144 - inset).max(0);
+                let sx = x - dx * bend * bend / (radius * 32768);
+                let sy = y - dy * bend * bend / (radius * 32768);
                 let mut sum = [0u32; 4];
                 for j in [-7, 0, 7] {
                     for i in [-7, 0, 7] {
-                        let xx = (sx + i).clamp(0, self.bounds.w - 1);
-                        let yy = (sy + j).clamp(0, self.bounds.h - 1);
-                        let source = self.load(self.count + (yy * self.bounds.w + xx) as usize);
+                        let source = sample(self, sx + i, sy + j);
                         let weight = (if i == 0 { 2 } else { 1 }) * (if j == 0 { 2 } else { 1 });
                         for (acc, byte) in sum.iter_mut().zip(source.to_le_bytes()) {
                             *acc += u32::from(byte) * weight;
@@ -235,18 +248,20 @@ impl Canvas<'_> {
                 let blurred = u32::from_le_bytes(sum.map(|v| (v / 16) as u8));
                 let index = (y * self.bounds.w + x) as usize;
                 let back = self.load(index);
-                let frosted = mix(mix(blurred, back, 32), tint, 52);
-                let highlight = if inset < 19 {
-                    if dy < 0 {
-                        143
-                    } else {
-                        78
-                    }
-                } else if inset < 43 {
-                    38
-                } else {
-                    12 + (r.bottom() - y) * 15 / r.h
-                };
+                // Separate the two outer colour bands only on the bevel.
+                let mut refracted = blurred;
+                if inset < 96 {
+                    let ox = dx * 3 / (16 * radius);
+                    let oy = dy * 3 / (16 * radius);
+                    let split = (sample(self, sx - ox, sy - oy) & red)
+                        | (blurred & !(red | blue))
+                        | (sample(self, sx + ox, sy + oy) & blue);
+                    refracted = mix(blurred, split, (96 - inset) as u8);
+                }
+                let frosted = mix(mix(refracted, back, 30), tint, 60);
+                let rim = (24 - inset).max(0);
+                let sheen = (64 - inset).max(0);
+                let highlight = 7 + rim * 5 + sheen * sheen / 128 + (-dy).max(0) / 12;
                 let glass = mix(frosted, light, highlight as u8);
                 self.store(index, mix(back, glass, ((inset + 6) * 16).min(255) as u8));
             }
