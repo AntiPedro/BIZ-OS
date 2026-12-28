@@ -89,7 +89,7 @@ def hotkey(vm, log):
 
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
-    step = min(56, max(46, width // 18))
+    step = min(54, max(46, width // 18))
     first = (width - step * 4 - 16) // 2 + 8 + step // 2
     dock_y = height - 16 - step // 2
     shot = pixels(vm, log, width, height, "desktop")
@@ -132,6 +132,11 @@ def desktop(vm, log, width, height):
     px, py = first + step, height - step - 20
     if hover(px, py) == shot(px, py):
         raise AssertionError("Dock did not expand on pointer hover")
+    # The rounded tray has a bright upper rim and a distinct frosted interior.
+    edge_x = first - step // 2 + 1
+    tray_y = height - step - 15
+    if len({shot(edge_x, tray_y + dy) for dy in (8, 12, 19, 24, 30)}) < 2:
+        raise AssertionError("Dock glass lost its tonal variation")
     left, top, w, h = launch(1, "About")
     move(left + 120, top + 18)
     button(1)

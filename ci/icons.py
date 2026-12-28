@@ -1,0 +1,94 @@
+"""Original Bız artwork, drawn on a 96-unit grid at four times resolution."""
+from math import sin, cos, pi
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFilter
+
+S = 4
+N = 96 * S
+
+
+def box(*args):
+    return tuple(round(x * S) for x in args)
+
+
+def tile(top, bottom):
+    image = Image.new("RGBA", (N, N))
+    draw = ImageDraw.Draw(image)
+    for y in range(N):
+        t = y / (N - 1)
+        color = tuple(round(a + (b - a) * t) for a, b in zip(top, bottom))
+        draw.line((0, y, N, y), color)
+    return image
+
+
+def finish(image):
+    mask = Image.new("L", image.size)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, N-1, N-1), 23*S, 255)
+    rim = Image.new("RGBA", image.size)
+    draw = ImageDraw.Draw(rim)
+    draw.rounded_rectangle((1, 1, N-2, N-2), 23*S, outline=(255, 255, 255, 115), width=S)
+    draw.arc(box(3, 2, 93, 30), 203, 334, (255, 255, 255, 45), S)
+    image = Image.alpha_composite(image, rim)
+    image.putalpha(mask)
+    return image.resize((80, 80), Image.Resampling.LANCZOS).tobytes()
+
+
+def terminal():
+    im = tile((102, 107, 119), (28, 29, 35))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle(box(4, 4, 92, 92), 20*S, "#15171c")
+    d.rounded_rectangle(box(7, 7, 89, 89), 18*S, "#202227")
+    d.line(box(22, 27, 42, 45, 22, 63), "white", 6*S, joint="curve")
+    d.rounded_rectangle(box(45, 61, 73, 67), 2*S, "white")
+    return im
+
+
+def identity():
+    im = tile((70, 210, 255), (22, 69, 226))
+    d = ImageDraw.Draw(im)
+    d.polygon(box(0, 70, 96, 16, 96, 96, 0, 96), "#255ee5")
+    d.polygon(box(0, 93, 96, 45, 96, 96, 0, 96), "#2949c6")
+    d.line(box(25, 76, 25, 20, 55, 20, 69, 34, 55, 47, 39, 47), "white", 8*S, joint="curve")
+    d.line(box(39, 47, 59, 47, 73, 61, 59, 76, 21, 76), "white", 8*S, joint="curve")
+    return im
+
+
+def monitor():
+    im = tile((82, 90, 105), (28, 35, 50))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle(box(5, 5, 91, 91), 19*S, "#0d1924")
+    for i in range(18, 86, 12):
+        d.line(box(11, i, 85, i), "#263741", 2)
+        d.line(box(i, 11, i, 85), "#263741", 2)
+    line = box(9, 56, 24, 56, 32, 40, 40, 69, 51, 22, 62, 56, 71, 46, 78, 51, 87, 51)
+    glow = Image.new("RGBA", im.size)
+    ImageDraw.Draw(glow).line(line, (26, 238, 174, 185), 6*S)
+    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(4*S)))
+    ImageDraw.Draw(im).line(line, "#65ffca", 3*S, joint="curve")
+    return im
+
+
+def settings():
+    im = tile((231, 235, 242), (130, 138, 151))
+    d = ImageDraw.Draw(im)
+    def ring(radius, color):
+        d.ellipse(box(48-radius, 48-radius, 48+radius, 48+radius), color)
+    for r, color in [(41, "#eef1f6"), (39, "#555d6c"), (37, "#353b46")]:
+        ring(r, color)
+    for i in range(24):
+        a = i*pi/12
+        d.line(box(48+25*cos(a), 48+25*sin(a), 48+36*cos(a), 48+36*sin(a)), "#d7dde4", 4*S)
+    for r, color in [(29, "#f5f6fa"), (26, "#929dae"), (23, "#454e5d")]:
+        ring(r, color)
+    for i in range(6):
+        a = i*pi/3
+        d.line(box(48, 48, 48+24*cos(a), 48+24*sin(a)), "#c2cad5", 6*S)
+    ring(13, "#f2f4f9")
+    ring(10, "#687382")
+    ring(7, "#333945")
+    return im
+
+
+with Path("build/icons.rgba").open("wb") as atlas:
+    for paint in (terminal, identity, monitor, settings):
+        atlas.write(finish(paint()))

@@ -201,6 +201,58 @@ impl Canvas<'_> {
         }
     }
 
+    // Sample the immutable native-color wallpaper, never an already composited
+    // frame. Edge normals displace the samples towards the lens interior.
+    pub fn glass(&mut self, r: Rect, radius: i32, tint: u32) {
+        let area = self.clip.intersect(r);
+        let tint = self.screen.color(tint);
+        let light = self.screen.color(0xffffff);
+        let mix = super::color::mix;
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                let dx = x - x.clamp(r.x + radius, r.right() - radius - 1);
+                let dy = y - y.clamp(r.y + radius, r.bottom() - radius - 1);
+                let distance = ((dx * dx + dy * dy) * 256).isqrt();
+                let inset = radius * 16 - distance;
+                if inset < 0 {
+                    continue;
+                }
+                let bend = (112 - inset).max(0);
+                let sx = x - dx * bend * bend / (radius * 2000);
+                let sy = y - dy * bend * bend / (radius * 2000);
+                let mut sum = [0u32; 4];
+                for j in [-7, 0, 7] {
+                    for i in [-7, 0, 7] {
+                        let xx = (sx + i).clamp(0, self.bounds.w - 1);
+                        let yy = (sy + j).clamp(0, self.bounds.h - 1);
+                        let source = self.load(self.count + (yy * self.bounds.w + xx) as usize);
+                        let weight = (if i == 0 { 2 } else { 1 }) * (if j == 0 { 2 } else { 1 });
+                        for (acc, byte) in sum.iter_mut().zip(source.to_le_bytes()) {
+                            *acc += u32::from(byte) * weight;
+                        }
+                    }
+                }
+                let blurred = u32::from_le_bytes(sum.map(|v| (v / 16) as u8));
+                let index = (y * self.bounds.w + x) as usize;
+                let back = self.load(index);
+                let frosted = mix(mix(blurred, back, 32), tint, 52);
+                let highlight = if inset < 19 {
+                    if dy < 0 {
+                        143
+                    } else {
+                        78
+                    }
+                } else if inset < 43 {
+                    38
+                } else {
+                    12 + (r.bottom() - y) * 15 / r.h
+                };
+                let glass = mix(frosted, light, highlight as u8);
+                self.store(index, mix(back, glass, ((inset + 6) * 16).min(255) as u8));
+            }
+        }
+    }
+
     pub fn round(&mut self, r: Rect, radius: i32, color: u32, alpha: u8) {
         let radius = radius.min(r.w / 2).min(r.h / 2).clamp(0, 2048);
         let area = self.clip.intersect(r);

@@ -105,7 +105,6 @@ pub fn wallpaper(c: &mut Canvas<'_>, t: Theme) {
     }
     bridge(c, w, h, water);
     c.cache_background();
-    c.soften_background(super::dock::area(c.bounds));
     c.soften_background(Rect::new(0, 0, w, 24));
 }
 

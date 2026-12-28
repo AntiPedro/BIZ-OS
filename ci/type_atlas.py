@@ -7,12 +7,14 @@ root = Path("/usr/share/fonts/truetype/dejavu")
 out = Path("build")
 out.mkdir(exist_ok=True)
 with (out / "type.bin").open("wb") as atlas:
-    for face, size, baseline in [
-        ("DejaVuSans", 13, 12), ("DejaVuSans-Bold", 13, 12),
-        ("DejaVuSansMono", 13, 12), ("DejaVuSans-Bold", 18, 17),
-        ("DejaVuSans", 12, 11),
+    for weight, size, baseline in [
+        (490, 13, 12), (660, 13, 12),
+        (0, 13, 12), (650, 18, 17), (520, 12, 11),
     ]:
-        font = ImageFont.truetype(str(root / (face + ".ttf")), size * 4)
+        path = out / "Inter.ttf" if weight else root / "DejaVuSansMono.ttf"
+        font = ImageFont.truetype(str(path), size * 4)
+        if weight:
+            font.set_variation_by_axes([max(14, size), weight])
         for ch in symbols:
             tile = Image.new("L", (96, 104))
             ImageDraw.Draw(tile).text((8, baseline * 4 + 8), ch, font=font, anchor="ls", fill=255)

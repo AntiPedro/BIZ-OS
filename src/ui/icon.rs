@@ -18,49 +18,40 @@ pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
     }
 }
 
+const ATLAS: &[u8; 102400] = include_bytes!("../../build/icons.rgba");
+
+fn sample(base: usize, x: usize, y: usize) -> u32 {
+    let start = base + 4 * (y * 80 + x);
+    let p = &ATLAS[start..start + 4];
+    u32::from_be_bytes([p[3], p[0], p[1], p[2]])
+}
+
+// Filter at pixel centers so small scale changes don't make thin details jump.
 pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
-    let (top, base) = match app {
-        App::Terminal => (0x586473, 0x101620),
-        App::About => (0x66d3e8, 0x2758c1),
-        App::Info => (0x40565e, 0x142831),
-        App::Settings => (0xd9e0ec, 0x687688),
-    };
-    let radius = r.w * 24 / 100;
-    c.shadow(r, radius, 4);
-    c.round(r, radius, 0xf4fbff, 225);
-    let body = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-    for row in 0..body.h {
-        let color = crate::desktop::theme::mix(top, base, (row * 255 / body.h) as u32);
-        c.clipped(Rect::new(body.x, body.y + row, body.w, 1), |c| {
-            c.round(body, radius - 1, color, 255)
-        });
+    use crate::graphics::color::mix;
+    if r.w <= 0 || r.h <= 0 {
+        return;
     }
-    let x = r.x + r.w / 2;
-    let y = r.y + r.h / 2;
-    let u = r.w / 4;
-    let weight = (r.w / 16).max(2);
-    let white = 0xfafbff;
-    match app {
-        App::Terminal => {
-            c.stroke((x - u, y - u / 2), (x - u / 3, y), weight, white);
-            c.stroke((x - u / 3, y), (x - u, y + u / 2), weight, white);
-            c.stroke((x, y + u / 2), (x + u, y + u / 2), weight, white);
-        }
-        App::About => logo(c, x - 8, y - 8, white),
-        App::Info => {
-            for (i, col) in [0x79d8ff, 0x73edc2, 0xffbc72].into_iter().enumerate() {
-                let xx = x - u + i as i32 * u;
-                c.stroke((xx, y + u - 2), (xx, y - i as i32 * u / 2), weight + 2, col);
-            }
-        }
-        App::Settings => {
-            for (i, off) in [-1, 1, 0].into_iter().enumerate() {
-                let yy = y + (i as i32 - 1) * u * 3 / 4;
-                c.stroke((x - u, yy), (x + u, yy), weight, 0x354255);
-                let xx = x + off * u / 2;
-                c.round(Rect::new(xx - 4, yy - 3, 8, 8), 4, 0x3c4756, 160);
-                c.round(Rect::new(xx - 3, yy - 3, 6, 6), 3, white, 255);
-            }
+    let base = match app {
+        App::Terminal => 0,
+        App::About => 1,
+        App::Info => 2,
+        App::Settings => 3,
+    } * 80
+        * 80
+        * 4;
+    c.shadow(r, r.w / 4, 4);
+    let uv = |p: i32, size: i32| {
+        let v = (((2 * p + 1) * 80 * 128 / size) - 128).clamp(0, 79 * 256);
+        ((v >> 8) as usize, (v & 255) as u8)
+    };
+    for y in 0..r.h {
+        let (v, fy) = uv(y, r.h);
+        for x in 0..r.w {
+            let (u, fx) = uv(x, r.w);
+            let row = |j| mix(sample(base, u, j), sample(base, (u + 1).min(79), j), fx);
+            let pixel = mix(row(v), row((v + 1).min(79)), fy);
+            c.blend(r.x + x, r.y + y, pixel & 0xffffff, (pixel >> 24) as u8);
         }
     }
 }

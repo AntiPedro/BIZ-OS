@@ -18,12 +18,12 @@ pub struct Dock {
 }
 
 pub fn step(b: Rect) -> i32 {
-    (b.w / 18).clamp(46, 56)
+    (b.w / 18).clamp(46, 54)
 }
 pub fn area(b: Rect) -> Rect {
     let s = step(b);
     let w = s * APPS.len() as i32 + 16;
-    Rect::new((b.w - w) / 2, b.h - s - 16, w, s + 10)
+    Rect::new((b.w - w) / 2, b.h - s - 15, w, s + 11)
 }
 impl Dock {
     pub fn hit(&self, b: Rect, x: i32, y: i32) -> Option<App> {
@@ -42,7 +42,13 @@ impl Dock {
     pub fn launch(&mut self, app: App) {
         self.bounce = Some((app, crate::timer::ticks()))
     }
-    pub fn animate(&mut self, hover: Option<App>, ticks: u64) -> bool {
+    pub fn animate(
+        &mut self,
+        bounds: Rect,
+        pointer_x: i32,
+        hover: Option<App>,
+        ticks: u64,
+    ) -> bool {
         if ticks - self.last < 2 {
             return false;
         }
@@ -51,12 +57,17 @@ impl Dock {
         if self.bounce.is_some_and(|(_, start)| ticks - start >= 32) {
             self.bounce = None
         }
-        let focus = APPS.iter().position(|a| Some(*a) == hover);
+        let s = step(bounds);
+        let first = area(bounds).x + 8 + s / 2;
         for (i, g) in self.growth.iter_mut().enumerate() {
-            let target = match focus.map(|j| j.abs_diff(i)) {
-                Some(0) => 20,
-                Some(1) => 7,
-                _ => 0,
+            // A continuous bell around the pointer avoids a size jump at cell edges.
+            let target = if hover.is_some() {
+                let distance = (pointer_x - first - i as i32 * s).abs().min(2 * s);
+                let u = distance * 256 / (2 * s);
+                let falloff = 256 - u * u / 256;
+                (21 * falloff * falloff * falloff + (1 << 23)) >> 24
+            } else {
+                0
             };
             let distance = target - *g;
             if distance != 0 {
@@ -73,23 +84,14 @@ impl Dock {
         let extra = self.growth.iter().sum::<i32>();
         r.x -= extra / 2;
         r.w += extra;
-        c.shadow(r, 18, 6);
-        c.round(r, 18, 0xffffff, 110);
-        c.round(
-            Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2),
-            17,
-            t.glass,
-            135,
-        );
-        c.clipped(Rect::new(r.x, r.y, r.w, 3), |c| {
-            c.round(r, 18, 0xffffff, 65)
-        });
+        c.shadow(r, 16, 6);
+        c.glass(r, 16, t.glass);
         let mut left = r.x + 8;
         for (i, &app) in APPS.iter().enumerate() {
             let slot = s + self.growth[i];
             let x = left + slot / 2;
             left += slot;
-            let w = slot - 8;
+            let w = slot - 13;
             let lift = match self.bounce {
                 Some((a, start)) if a == app => {
                     let dt = self.last.saturating_sub(start).min(32) as i32;
@@ -115,7 +117,13 @@ impl Dock {
                 let width = font::width(Face::Small, app.title()) + 20;
                 let tip = Rect::new(x - width / 2, top - 34, width, 24);
                 c.shadow(tip, 8, 4);
-                c.round(tip, 8, t.glass, 232);
+                c.round(tip, 8, t.ink, 105);
+                c.round(
+                    Rect::new(tip.x + 1, tip.y + 1, tip.w - 2, tip.h - 2),
+                    7,
+                    t.glass,
+                    220,
+                );
                 center(c, x, tip.y + 5, app.title(), t.ink, Face::Small);
             }
         }

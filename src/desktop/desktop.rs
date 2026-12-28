@@ -183,7 +183,7 @@ pub fn run(
                 }
             }
         }
-        if d.dock.animate(d.hover, now) {
+        if d.dock.animate(bounds, pointer.x, d.hover, now) {
             let r = dock::area(bounds);
             d.paint(c, Rect::new(0, r.y - 82, bounds.w, r.h + 94));
             cursor::draw(c, pointer);

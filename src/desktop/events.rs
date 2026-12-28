@@ -16,13 +16,7 @@ impl Desktop<'_> {
     pub fn click(&mut self, p: Pointer) {
         let (x, y, b) = (p.x, p.y, self.bounds);
         if y < 24 {
-            let next = if x < 92 {
-                Some(Menu::Apps)
-            } else if (92..277).contains(&x) && self.wm.active().is_some() {
-                Some(Menu::Window)
-            } else {
-                None
-            };
+            let next = Menu::hit(x, self.wm.active());
             self.menu = if next == self.menu { None } else { next };
             return;
         }

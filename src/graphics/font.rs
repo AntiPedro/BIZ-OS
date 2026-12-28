@@ -1,6 +1,6 @@
 use super::canvas::Canvas;
 
-// CI rasterizes licensed DejaVu outlines at 4x. No font parser or floating
+// CI rasterizes Inter and DejaVu Mono at 4x. No font parser or floating
 // point is needed at runtime. Advances are stored in quarter pixels.
 const DATA: &[u8; 337500] = include_bytes!("../../build/type.bin");
 const EXT: &str = "ÇçĞğİıÖöŞşÜü©";

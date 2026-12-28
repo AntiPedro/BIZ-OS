@@ -22,8 +22,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 ovmf python3-pil fonts-dejavu-core
           rustup target add x86_64-unknown-none --toolchain stable
           rustup component add rustfmt clippy --toolchain stable
-      - name: Rasterize DejaVu outlines
-        run: /usr/bin/python3 ci/type_atlas.py
+      - name: Prepare licensed fonts and original Bız icons
+        run: |
+          mkdir -p build
+          base=https://raw.githubusercontent.com/google/fonts/dbfdcd6cf817c18d0ea706577a40d9c490f2d821/ofl/inter
+          curl -fsSL --retry 3 "$base/Inter%5Bopsz,wght%5D.ttf" -o build/Inter.ttf
+          curl -fsSL --retry 3 "$base/OFL.txt" -o build/Inter-OFL.txt
+          /usr/bin/python3 ci/type_atlas.py
+          /usr/bin/python3 ci/icons.py
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
       - name: Lint release kernel

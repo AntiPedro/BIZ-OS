@@ -1,5 +1,12 @@
 # Bız OS geliştirme notları
 
+## Golden Gate yerleşim çalışması
+
+- Son doğrulanan temel a21575b. Yeni kodun test durumunu GitHub Actions üzerinde commit kimliğiyle kontrol et.
+- Arayüz Inter, terminal DejaVu Sans Mono kullanır. CI sabitlenmiş Google Fonts sürümünü indirir ve lisansları ISO içine koyar. ci/icons.py dört özgün simgeyi üretir. Çekirdek bunları çift doğrusal filtreyle ölçekler.
+- Dock 1024×768 kipinde 65 piksel yüksekliğinde, simge boyu 41 piksel ve adım 54 pikseldir. Dar kipte ölçek küçülür. Kenar kırılması ve bulanıklık yalnız duvar kâğıdı örneklerinden hesaplanır. Menü ve simge yerleşiminde WacOS görselleri yalnız referanstır.
+- Bu sürümde de yerel derleme ve otomatik test yok. Her push öncesi kullanıcı onayı gerekir.
+
 ## v0.5 görünüm güncellemesi
 
 - Çalışan temel sürüm 2e6439b, yerel v0.5 etiketi. Önceki testler [Actions 52360433294](https://github.com/AntiPedro/BIZ-OS/actions/runs/52360433294) üzerinde geçti. Bu yeni arayüz değişikliklerinin durumunu son commit üzerinden ayrıca kontrol et.

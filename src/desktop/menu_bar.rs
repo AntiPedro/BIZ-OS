@@ -16,7 +16,21 @@ pub enum Menu {
     Apps,
     Window,
 }
+fn positions(title: &str) -> (i32, i32) {
+    let apps = 48 + font::width(Face::Bold, title);
+    (apps, apps + font::width(Face::Body, "Uygulamalar") + 20)
+}
 impl Menu {
+    pub fn hit(x: i32, active: Option<App>) -> Option<Self> {
+        let (_, window) = positions(active.map_or("Masaüstü", App::title));
+        if x < window - 9 {
+            Some(Self::Apps)
+        } else if active.is_some() && x < window + 62 {
+            Some(Self::Window)
+        } else {
+            None
+        }
+    }
     pub fn rect(self) -> Rect {
         match self {
             Self::Apps => Rect::new(6, 26, 204, APPS.len() as i32 * 28 + 12),
@@ -40,48 +54,35 @@ pub fn draw(
     free: u64,
 ) {
     let w = c.bounds.w;
-    panel(c, Rect::new(0, 0, w, 24), 0, t.glass, 116);
-    c.round(Rect::new(0, 23, w, 1), 0, 0xffffff, 36);
+    // Tint the cached, blurred sky lightly. Text contrast comes from a
+    // narrow shadow rather than a solid strip across the wallpaper.
+    panel(c, Rect::new(0, 0, w, 24), 0, t.glass, 46);
+    let active = wm.active();
+    let title = active.map_or("Masaüstü", App::title);
+    let (apps, window) = positions(title);
     if let Some(open) = menu {
         let rect = if open == Menu::Apps {
-            Rect::new(5, 2, 87, 20)
+            Rect::new(apps - 7, 2, window - apps - 6, 20)
         } else {
-            Rect::new(205, 2, 72, 20)
+            Rect::new(window - 7, 2, 69, 20)
         };
         c.round(rect, 5, 0xffffff, 55)
     }
-    logo(c, 12, 4, t.ink);
-    font::draw(c, 36, 4, "Bız OS", t.ink, Face::Bold);
-    let active = wm.active();
-    font::draw(
-        c,
-        98,
-        4,
-        active.map_or("Masaüstü", App::title),
-        t.ink,
-        Face::Bold,
-    );
+    logo(c, 10, 4, t.ink);
+    let mut entry = |x, s: &str, face| {
+        font::draw(c, x, 5, s, 0x44546a, face);
+        font::draw(c, x, 4, s, t.ink, face);
+    };
+    entry(32, title, Face::Bold);
+    entry(apps, "Uygulamalar", Face::Body);
     if active.is_some() {
-        label(c, 215, 4, "Pencere", t.ink)
+        entry(window, "Pencere", Face::Body);
     }
     let ram = format!("{} MiB boş", free / 1048576);
-    font::draw(
-        c,
-        w - 102 - font::width(Face::Small, &ram),
-        5,
-        &ram,
-        t.ink,
-        Face::Small,
-    );
+    entry(w - 96 - font::width(Face::Small, &ram), &ram, Face::Small);
     if let Some((h, m, s)) = time {
         let clock = format!("{h:02}:{m:02}:{s:02}");
-        label(
-            c,
-            w - 14 - font::width(Face::Body, &clock),
-            4,
-            &clock,
-            t.ink,
-        )
+        entry(w - 14 - font::width(Face::Body, &clock), &clock, Face::Body)
     }
     if let Some(menu) = menu {
         let r = menu.rect();
