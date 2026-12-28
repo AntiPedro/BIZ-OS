@@ -23,6 +23,7 @@ fn lpc(offset: u32) -> u32 {
     read32(0xcfc)
 }
 pub struct System {
+    pub scheduler: crate::scheduler::Scheduler,
     pm: Option<u16>,
     pub clock: crate::timer::Clock,
 }
@@ -37,8 +38,13 @@ impl System {
         };
         Self {
             pm,
+            scheduler: crate::scheduler::Scheduler::new(),
             clock: crate::timer::Clock::new(pm),
         }
+    }
+    pub fn service(&mut self) {
+        self.clock.sample();
+        self.scheduler.run_one();
     }
     pub fn shutdown(&self) {
         if let Some(base) = self.pm {

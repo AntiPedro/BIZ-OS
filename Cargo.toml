@@ -1,6 +1,6 @@
 [package]
 name = "biz-os"
-version = "0.6.0"
+version = "0.7.0-alpha.1"
 edition = "2021"
 publish = false
 
@@ -10,3 +10,4 @@ panic = "abort"
 [features]
 fault-tests = []
 disk-tests = []
+scheduler-tests = []

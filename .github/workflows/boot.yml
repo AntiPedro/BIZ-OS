@@ -35,6 +35,12 @@ jobs:
         run: cargo +stable fmt --all -- --check
       - name: Lint release kernel
         run: cargo +stable clippy --locked --release --target x86_64-unknown-none -- -D warnings
+      - name: Test cooperative kernel threads on a separate UEFI image
+        run: |
+          cargo +stable clippy --locked --release --features scheduler-tests -- -D warnings
+          cargo +stable build --locked --release --features scheduler-tests
+          bash ci/iso.sh build/scheduler.iso
+          bash ci/boot.sh build/scheduler.iso
       - name: Build Bız OS
         run: cargo +stable build --release --locked --target x86_64-unknown-none
       - name: Create release UEFI ISO

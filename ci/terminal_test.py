@@ -38,7 +38,8 @@ def check(vm, log, keys, expected):
 
 
 def probe_faults(vm, log):
-    for suffix, message in [("pf", "FAULT 14 PAGE FAULT"), ("gp", "FAULT 13 GENERAL PROTECTION")]:
+    for suffix, message in [("pf", "FAULT 14 PAGE FAULT"), ("gp", "FAULT 13 GENERAL PROTECTION"),
+                            ("stack", "FAULT 14 PAGE FAULT")]:
         offset = log.stat().st_size
         enter(vm, [*"probe", "minus", *suffix])
         report = expect(vm, log, offset, "CPU halted.")
@@ -46,6 +47,8 @@ def probe_faults(vm, log):
             raise AssertionError(report)
         if suffix == "pf" and "CR2=0xffffc00000000000" not in report:
             raise AssertionError("Wrong guard address")
+        if suffix == "stack" and "CR2=0xffffc00000101ff8" not in report:
+            raise AssertionError("Wrong kernel stack guard address")
         offset = log.stat().st_size
         vm.stdin.write(b"system_reset\n")
         vm.stdin.flush()
@@ -261,7 +264,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.6")
+    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.1")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -301,11 +304,12 @@ def pixels(vm, log, width, height, name):
 
 
 def expected_pool_kib(width, height):
-    # One MiB heap, three page tables and two packed 32-bit canvas images.
+    # One MiB heap, three tables, four guarded stacks and two canvas images.
+    stack_pages = 4 * 8
     heap_pages = 256
     table_pages = 3
     canvas_pages = (width * height * 4 * 2 + 4095) // 4096
-    return (heap_pages + table_pages + canvas_pages) * 4
+    return (heap_pages + table_pages + stack_pages + canvas_pages) * 4
 
 
 def graphics(vm, log, width, height):
@@ -365,7 +369,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.6")
+    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.1")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -376,9 +380,26 @@ def main():
                           stdout=subprocess.DEVNULL) as vm:
         try:
             boot = expect(vm, log, 0, READY, 90)
-            for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP OK"):
+            for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP OK", "SCHEDULER READY"):
                 if marker not in boot:
                     raise AssertionError(marker)
+            if sys.argv[-1].endswith("file=build/scheduler.iso"):
+                for marker in ("SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
+                               "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK"):
+                    if marker not in boot:
+                        raise AssertionError(marker)
+                hotkey(vm, log)
+                def dispatches():
+                    report = check(vm, log, "tasks", "TID  Kernel thread")
+                    row = re.search(r"\d+  rtc  (?:Sleeping\(\d+\)|Ready)  32 KiB  (\d+)", report)
+                    if not row:
+                        raise AssertionError(report)
+                    return int(row[1])
+                first = dispatches()
+                time.sleep(0.65)
+                if dispatches() <= first:
+                    raise AssertionError("RTC worker stalled")
+                return
             if sys.argv[-1].endswith("file=build/storage.iso"):
                 if "VFS OK" not in boot or "DISK COMMIT OK" not in boot or "VIRTIO OK" not in boot:
                     raise AssertionError(boot)
@@ -399,12 +420,13 @@ def main():
             width, height = 1280, 720
             desktop(vm, log, width, height)
             graphics(vm, log, width, height)
+            check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.6\n")
+            check(vm, log, "version", "Bız OS Kernel v0.7-alpha.1\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.6")
-            check(vm, log, ["up"], "Bız OS Kernel v0.6")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7-alpha.1")
+            check(vm, log, ["up"], "Bız OS Kernel v0.7-alpha.1")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

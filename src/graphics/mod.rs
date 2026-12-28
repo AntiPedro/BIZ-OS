@@ -105,7 +105,7 @@ pub fn test_scene(c: &mut Canvas<'_>, input: &mut Input, sys: &mut System) {
     cursor::draw(c, previous);
     serial::send("GRAPHICS READY\n");
     loop {
-        sys.clock.sample();
+        sys.service();
         match input.poll() {
             Some(Event::Pointer(p)) => {
                 cursor::erase(c, previous);

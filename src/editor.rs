@@ -1,9 +1,9 @@
 use crate::keyboard::Key;
 use alloc::{collections::VecDeque, string::String};
 
-const COMMANDS: [&str; 17] = [
+const COMMANDS: [&str; 18] = [
     "help", "clear", "about", "version", "info", "memory", "echo", "time", "uptime", "colors",
-    "reboot", "shutdown", "panic", "graphics", "display", "mouse", "exit",
+    "reboot", "shutdown", "panic", "graphics", "display", "mouse", "exit", "tasks",
 ];
 const LIMIT: usize = 512;
 const HISTORY: usize = 12;

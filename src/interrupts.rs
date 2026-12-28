@@ -72,6 +72,17 @@ extern "C" fn report_fault(vector: u64, error: u64, rip: u64, cr2: u64) -> ! {
 }
 
 #[cfg(feature = "fault-tests")]
+pub fn stack_probe() -> ! {
+    let guard = crate::paging::stack_top(0) - crate::paging::STACK_BYTES - 8;
+    // Deliberately read the lower guard from the known-good boot stack, never
+    // by exhausting a live stack. Only present in the CI fault probe image.
+    unsafe {
+        asm!("mov rax, [{}]",in(reg) guard,out("rax") _);
+    }
+    panic!("Stack guard was mapped")
+}
+
+#[cfg(feature = "fault-tests")]
 pub fn probe(page: bool) -> ! {
     // Only the separate CI image can request these deliberate exceptions.
     unsafe {

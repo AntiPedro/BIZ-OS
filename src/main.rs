@@ -15,6 +15,7 @@ mod memory;
 mod mouse;
 mod paging;
 mod ps2;
+mod scheduler;
 mod serial;
 #[cfg(feature = "disk-tests")]
 mod storage;
@@ -103,6 +104,7 @@ pub extern "C" fn _start() -> ! {
     // All arena pages are now mapped and no previous heap client exists.
     unsafe { heap::start() };
     timer::start();
+    sys.scheduler.start();
     #[cfg(feature = "disk-tests")]
     {
         vfs::check();
@@ -120,7 +122,7 @@ pub extern "C" fn _start() -> ! {
     term.prompt();
     serial::send("\nTERMINAL READY\n");
     loop {
-        sys.clock.sample();
+        sys.service();
         if let Some(Event::Key(key)) = input.poll() {
             if let Some(line) = editor.handle(key) {
                 term.redraw(&line, line.len());

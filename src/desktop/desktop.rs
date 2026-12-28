@@ -17,7 +17,7 @@ use crate::{
     memory::Frames,
     mouse::Pointer,
     serial,
-    system::{self, System},
+    system::System,
     terminal::Terminal,
     timer,
     ui::{icon::icon, label::center},
@@ -143,7 +143,7 @@ pub fn run(
         mouse: input.mouse.id.is_some(),
         dock: Dock::default(),
         hover: None,
-        time: system::time(),
+        time: crate::scheduler::time(),
     };
     let mut pointer = input.mouse.state;
     theme::wallpaper(c, THEMES[0]);
@@ -152,7 +152,7 @@ pub fn run(
     serial::send("DESKTOP READY\n");
     let mut last_tick = timer::ticks();
     loop {
-        sys.clock.sample();
+        sys.service();
         let mut dirty = None;
         let mut moved = false;
         let mut ready = false;
@@ -270,7 +270,7 @@ pub fn run(
         let now = timer::ticks();
         if now - last_tick >= 25 {
             last_tick = now;
-            let time = system::time();
+            let time = crate::scheduler::time();
             if d.time != time {
                 d.time = time;
                 if let Some(clock) =

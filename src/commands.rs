@@ -18,7 +18,7 @@ pub fn run(
         "" => {}
         "help" => {
             term.show(SKY, "Available commands\n");
-            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit\n");
+            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
         "graphics" => {
@@ -52,7 +52,7 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.6\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.7-alpha.1\n"),
         "info" => term.show(
             WHITE,
             "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n",
@@ -67,6 +67,8 @@ pub fn run(
         "probe-pf" => crate::interrupts::probe(true),
         #[cfg(feature = "fault-tests")]
         "probe-gp" => crate::interrupts::probe(false),
+        #[cfg(feature = "fault-tests")]
+        "probe-stack" => crate::interrupts::stack_probe(),
         "echo" => {
             let _ = writeln!(term, "{args}");
         }
@@ -77,6 +79,7 @@ pub fn run(
                 term.show(RED, "RTC unavailable.\n")
             }
         }
+        "tasks" => sys.scheduler.report(term),
         "uptime" => {
             if let Some(seconds) = sys.clock.seconds() {
                 let _ = writeln!(

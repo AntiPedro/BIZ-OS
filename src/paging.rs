@@ -8,6 +8,17 @@ const SLOT: usize = 384;
 const START: u64 = 0xffff_c000_0000_0000;
 pub const HEAP: usize = (START + PAGE) as usize;
 pub const PAGES: usize = 256;
+pub const STACK_COUNT: usize = 4;
+const STACK_PAGES: usize = 8;
+pub const STACK_BYTES: usize = STACK_PAGES * PAGE as usize;
+// Page 257 guards the heap and the first stack. Consecutive stacks
+// share an unmapped boundary page. Everything fits in the same PT.
+const STACK_BASE: usize = PAGES + 2;
+const _: () = assert!(STACK_BASE + STACK_COUNT * (STACK_PAGES + 1) <= 512);
+pub fn stack_top(slot: usize) -> usize {
+    assert!(slot < STACK_COUNT);
+    START as usize + (STACK_BASE + slot * (STACK_PAGES + 1) + STACK_PAGES) * PAGE as usize
+}
 
 // Only construct a new branch. Existing Limine mappings are never replaced.
 pub fn map_heap(frames: &mut Frames) {
@@ -40,6 +51,14 @@ pub fn map_heap(frames: &mut Frames) {
         }
         assert_eq!(table(pt).read_volatile(), 0);
         assert_eq!(table(pt).add(PAGES + 1).read_volatile(), 0);
+        for slot in 0..STACK_COUNT {
+            let first = STACK_BASE + slot * (STACK_PAGES + 1);
+            assert_eq!(table(pt).add(first - 1).read_volatile(), 0);
+            for i in first..first + STACK_PAGES {
+                table(pt).add(i).write(fresh() | PRESENT_RW | NX);
+            }
+            assert_eq!(table(pt).add(first + STACK_PAGES).read_volatile(), 0);
+        }
         // Enforce supervisor write protection, then publish supervisor-only NX pages.
         cr0 |= 1 << 16;
         asm!("mov cr0, {}", in(reg) cr0);
