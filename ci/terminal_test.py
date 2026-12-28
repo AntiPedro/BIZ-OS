@@ -307,8 +307,9 @@ def main():
                 desktop(vm, log, 800, 600)
                 graphics(vm, log, 800, 600)
                 return
-            desktop(vm, log, 1280, 720)
-            graphics(vm, log, 1280, 720)
+            width, height = 1280, 720
+            desktop(vm, log, width, height)
+            graphics(vm, log, width, height)
             check(vm, log, "help", "Available commands\n")
             check(vm, log, "version", "Bız OS Kernel v0.5\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
@@ -324,7 +325,10 @@ def main():
             if len(values) != 5:
                 raise AssertionError(report)
             ram, usable, used, free, heap = values
-            if not (ram >= usable == used + free and used == 76 + 6144 and free > 0 and 0 < heap <= 64):
+            # Canvas reserves two packed 32-bit images in one pool of 4 KiB frames.
+            canvas_kib = ((width * height * 4 * 2 + 4095) // 4096) * 4
+            if not (ram >= usable == used + free and used == 76 + canvas_kib
+                    and free > 0 and 0 < heap <= 64):
                 raise AssertionError(report)
             check(vm, log, "time", "RTC:")
             seconds, ticks = measure(vm, log)
