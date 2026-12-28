@@ -1,5 +1,5 @@
 pub mod canvas;
-mod color;
+pub(crate) mod color;
 pub mod cursor;
 pub mod font;
 pub mod framebuffer;
