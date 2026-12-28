@@ -182,14 +182,65 @@ fault_table:
     .quad fault_31
 
 .section .text
+# Long mode aligns RSP before saving SS:RSP, flags and CS:RIP.
+# 15 GPRs + 5 hardware words preserve SysV alignment for the call.
+# x86_64-unknown-none uses neither a red zone nor SIMD registers.
+.macro save_gprs
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rbp
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    push r14
+    push r15
+    cld
+.endm
 .global timer_irq
 timer_irq:
-    push rax
+    save_gprs
     lock inc qword ptr [rip + PIT_TICKS]
     mov al, 0x20
     out 0x20, al
+    xor esi, esi
+    jmp .Lpick
+
+.global job_trap
+job_trap:
+    save_gprs
+    mov rsi, rax
+.Lpick:
+    mov rdi, rsp
+    call biz_schedule
+    mov rsp, rax
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rbp
+    pop rdx
+    pop rcx
+    pop rbx
     pop rax
     iretq
+
+.global job_start
+job_start:
+    call biz_job
+    ud2
 
 .global spurious_irq
 spurious_irq:

@@ -19,6 +19,7 @@ static mut IDT: [u128; 256] = [0; 256];
 extern "C" {
     static fault_table: [usize; 32];
     fn timer_irq();
+    fn job_trap();
     fn spurious_irq();
     fn install_segments(gdtr: *const Descriptor);
 }
@@ -47,6 +48,7 @@ pub fn init() {
             gate(i, address);
         }
         gate(32, timer_irq as *const () as usize);
+        gate(0x81, job_trap as *const () as usize);
         gate(39, spurious_irq as *const () as usize);
         asm!("lidt [{}]", in(reg) &idtr, options(nostack));
     }

@@ -264,7 +264,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.1")
+    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.2")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -305,7 +305,7 @@ def pixels(vm, log, width, height, name):
 
 def expected_pool_kib(width, height):
     # One MiB heap, three tables, four guarded stacks and two canvas images.
-    stack_pages = 4 * 8
+    stack_pages = (4 + 3) * 8
     heap_pages = 256
     table_pages = 3
     canvas_pages = (width * height * 4 * 2 + 4095) // 4096
@@ -369,7 +369,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.1")
+    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.2")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -385,7 +385,8 @@ def main():
                     raise AssertionError(marker)
             if sys.argv[-1].endswith("file=build/scheduler.iso"):
                 for marker in ("SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
-                               "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK"):
+                               "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK",
+                               "PREEMPT IRQ OK", "PID LIFECYCLE OK"):
                     if marker not in boot:
                         raise AssertionError(marker)
                 hotkey(vm, log)
@@ -395,10 +396,18 @@ def main():
                     if not row:
                         raise AssertionError(report)
                     return int(row[1])
+                check(vm, log, [*"kill", "spc", "1"], "Protected PID")
+                reply = check(vm, log, [*"run", "spc", *"counter"], "Started PID ")
+                pid = re.search(r"Started PID ([0-9]+)", reply)[1]
+                check(vm, log, "ps", f"{pid} Counter Ready")
                 first = dispatches()
                 time.sleep(0.65)
                 if dispatches() <= first:
                     raise AssertionError("RTC worker stalled")
+                stop = [*"kill", "spc", *pid]
+                check(vm, log, stop, f"Stopped PID {pid}")
+                check(vm, log, stop, "No such live PID")
+                check(vm, log, "ps", f"{pid} Counter Exited")
                 return
             if sys.argv[-1].endswith("file=build/storage.iso"):
                 if "VFS OK" not in boot or "DISK COMMIT OK" not in boot or "VIRTIO OK" not in boot:
@@ -422,11 +431,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.7-alpha.1\n")
+            check(vm, log, "version", "Bız OS Kernel v0.7-alpha.2\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7-alpha.1")
-            check(vm, log, ["up"], "Bız OS Kernel v0.7-alpha.1")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7-alpha.2")
+            check(vm, log, ["up"], "Bız OS Kernel v0.7-alpha.2")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

@@ -9,14 +9,16 @@ const START: u64 = 0xffff_c000_0000_0000;
 pub const HEAP: usize = (START + PAGE) as usize;
 pub const PAGES: usize = 256;
 pub const STACK_COUNT: usize = 4;
+pub const PROCESS_STACKS: usize = 3;
+const TOTAL_STACKS: usize = STACK_COUNT + PROCESS_STACKS;
 const STACK_PAGES: usize = 8;
 pub const STACK_BYTES: usize = STACK_PAGES * PAGE as usize;
 // Page 257 guards the heap and the first stack. Consecutive stacks
 // share an unmapped boundary page. Everything fits in the same PT.
 const STACK_BASE: usize = PAGES + 2;
-const _: () = assert!(STACK_BASE + STACK_COUNT * (STACK_PAGES + 1) <= 512);
+const _: () = assert!(STACK_BASE + TOTAL_STACKS * (STACK_PAGES + 1) <= 512);
 pub fn stack_top(slot: usize) -> usize {
-    assert!(slot < STACK_COUNT);
+    assert!(slot < TOTAL_STACKS);
     START as usize + (STACK_BASE + slot * (STACK_PAGES + 1) + STACK_PAGES) * PAGE as usize
 }
 
@@ -51,7 +53,7 @@ pub fn map_heap(frames: &mut Frames) {
         }
         assert_eq!(table(pt).read_volatile(), 0);
         assert_eq!(table(pt).add(PAGES + 1).read_volatile(), 0);
-        for slot in 0..STACK_COUNT {
+        for slot in 0..TOTAL_STACKS {
             let first = STACK_BASE + slot * (STACK_PAGES + 1);
             assert_eq!(table(pt).add(first - 1).read_volatile(), 0);
             for i in first..first + STACK_PAGES {

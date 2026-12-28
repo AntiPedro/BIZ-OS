@@ -14,6 +14,7 @@ mod keyboard;
 mod memory;
 mod mouse;
 mod paging;
+mod process;
 mod ps2;
 mod scheduler;
 mod serial;
@@ -105,6 +106,8 @@ pub extern "C" fn _start() -> ! {
     unsafe { heap::start() };
     timer::start();
     sys.scheduler.start();
+    #[cfg(feature = "scheduler-tests")]
+    process::check();
     #[cfg(feature = "disk-tests")]
     {
         vfs::check();

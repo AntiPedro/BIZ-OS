@@ -18,9 +18,10 @@ pub fn run(
         "" => {}
         "help" => {
             term.show(SKY, "Available commands\n");
-            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks\n");
+            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
+        "ps" | "run" | "kill" => crate::process::command(cmd, args, term),
         "graphics" => {
             if !crate::graphics::run(term.screen, frames, input, sys) {
                 term.show(RED, "Insufficient graphics buffer capacity.\n");
@@ -52,7 +53,7 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.7-alpha.1\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.7-alpha.2\n"),
         "info" => term.show(
             WHITE,
             "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n",

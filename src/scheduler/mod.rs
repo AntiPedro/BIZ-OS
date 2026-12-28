@@ -1,5 +1,5 @@
 //! Cooperative, single-CPU Ring 0 threads. The boot stack is the dispatcher.
-//! Only explicit call boundaries switch stacks. IRQ0 only advances the PIT.
+//! Cooperative threads share PID 1. IRQ0 can suspend the entire group.
 use crate::{paging, serial, timer};
 use alloc::rc::Rc;
 use core::{
