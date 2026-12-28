@@ -21,6 +21,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 ovmf
           rustup target add x86_64-unknown-none --toolchain stable
+          rustup component add rustfmt clippy --toolchain stable
+      - name: Check formatting
+        run: cargo +stable fmt --all -- --check
+      - name: Lint release kernel
+        run: cargo +stable clippy --locked --release --target x86_64-unknown-none -- -D warnings
       - name: Build Bız OS
         run: cargo +stable build --release --locked --target x86_64-unknown-none
       - name: Create UEFI ISO
@@ -36,7 +41,7 @@ jobs:
             --efi-boot boot/limine-uefi-cd.bin -no-emul-boot \
             -efi-boot-part --efi-boot-image --protective-msdos-label \
             -o build/biz-os.iso build/root
-      - name: Verify kernel output under QEMU
+      - name: Test Bız Terminal via PS/2 and COM1
         run: bash ci/boot.sh
       - name: Publish tested ISO
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

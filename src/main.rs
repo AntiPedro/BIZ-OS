@@ -1,9 +1,19 @@
 #![no_std]
 #![no_main]
 
-use core::{arch::asm, panic::PanicInfo, ptr};
+mod commands;
+mod font;
+mod framebuffer;
+mod keyboard;
+mod memory;
+mod serial;
+mod system;
+mod terminal;
 
-const MESSAGE: &str = "Bız OS Kernel v0.1 - Hello World";
+use core::{fmt::Write, panic::PanicInfo, ptr};
+use framebuffer::Screen;
+use keyboard::{Decoder, Key};
+use terminal::{Terminal, RED};
 
 // Limine v9 protocol, base revision 3. The loader patches writable requests.
 #[used]
@@ -41,103 +51,62 @@ struct Response {
     buffers: *const *const Screen,
 }
 
-// Only the prefix of the bootloader's framebuffer descriptor is used.
-#[repr(C)]
-struct Screen {
-    address: *mut u8,
-    width: usize,
-    height: usize,
-    pitch: usize,
-    bpp: u16,
-    model: u8,
-}
-
-fn debug(line: &str) {
-    for byte in line.bytes().chain([b'\n']) {
-        unsafe { asm!("out dx, al", in("dx") 0xe9u16, in("al") byte) }
+fn screen() -> Option<&'static Screen> {
+    // Limine writes these fields before entry. Keep its mappings for the kernel lifetime.
+    unsafe {
+        if ptr::addr_of!(BASE[2]).read_volatile() != 0 {
+            return None;
+        }
+        let video = (ptr::addr_of!(VIDEO[5]).read_volatile() as *const Response).as_ref()?;
+        if video.count == 0 || video.buffers.is_null() {
+            return None;
+        }
+        (*video.buffers).as_ref().filter(|s| s.valid())
     }
 }
-
-fn halt(line: &str) -> ! {
-    debug(line);
-    loop {
-        unsafe { asm!("cli", "hlt") }
-    }
-}
-
 #[panic_handler]
-fn panic(_: &PanicInfo) -> ! {
-    halt("PANIC")
+fn panic(info: &PanicInfo) -> ! {
+    let _ = writeln!(serial::Log, "PANIC: {info}");
+    if let Some(display) = screen() {
+        let mut t = Terminal::new(display);
+        t.show(RED, "Bız OS / KERNEL PANIC\n\n");
+        let _ = writeln!(t, "{info}\n\nCPU halted. Reset the virtual machine.");
+    }
+    system::halt()
 }
-
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
-    // Limine supplies the response pointer in the final request word before entry.
-    let screen = unsafe {
-        if ptr::addr_of!(BASE[2]).read_volatile() != 0 {
-            halt("Unsupported Limine revision");
-        }
-        let response = ptr::addr_of!(VIDEO[5]).read_volatile() as *const Response;
-        if response.is_null() || (*response).count == 0 || (*response).buffers.is_null() {
-            halt("No framebuffer");
-        }
-        (*(*response).buffers).as_ref().unwrap()
-    };
-    if screen.bpp != 32
-        || screen.model != 1
-        || screen.address.is_null()
-        || screen.width < MESSAGE.chars().count() * 18 + 32
-        || screen.height < 48
-        || screen.pitch < screen.width * 4
-    {
-        halt("Unsupported framebuffer");
-    }
-    for (index, ch) in MESSAGE.chars().enumerate() {
-        for (column, bits) in glyph(ch).into_iter().enumerate() {
-            for row in 0..7 {
-                if bits & (1 << row) == 0 {
-                    continue;
-                }
-                for dy in 0..3 {
-                    for dx in 0..3 {
-                        let x = 16 + index * 18 + column * 3 + dx;
-                        let y = 16 + row * 3 + dy;
-                        let offset = y * screen.pitch + x * 4;
-                        // White pixels in the mapped 32-bit RGB framebuffer.
-                        for channel in 0..3 {
-                            unsafe { screen.address.add(offset + channel).write_volatile(255) }
-                        }
-                    }
-                }
+    serial::init();
+    let mut sys = system::System::new();
+    let mut term = Terminal::new(screen().expect("No supported framebuffer"));
+    assert!(keyboard::init(), "PS/2 keyboard initialization failed");
+    term.banner();
+    let mut decoder = Decoder::default();
+    // ASCII input only. The buffer fits even the smallest supported screen.
+    let mut bytes = [0u8; 256];
+    let mut len = 0;
+    term.prompt();
+    serial::send("\nTERMINAL READY\n");
+    loop {
+        sys.update();
+        match keyboard::poll(&mut decoder) {
+            Some(Key::Text(ch)) if len < bytes.len() && ch.is_ascii() => {
+                bytes[len] = ch as u8;
+                len += 1;
+                term.edit(ch);
             }
+            Some(Key::Backspace) if len > 0 => {
+                len -= 1;
+                term.erase();
+            }
+            Some(Key::Enter) => {
+                term.submit();
+                let line = core::str::from_utf8(&bytes[..len]).expect("ASCII input");
+                commands::run(&mut term, line, &sys);
+                len = 0;
+                term.prompt();
+            }
+            _ => core::hint::spin_loop(),
         }
-    }
-    halt(MESSAGE)
-}
-
-// Five columns, least significant bit at the top.
-fn glyph(ch: char) -> [u8; 5] {
-    match ch {
-        'B' => [127, 73, 73, 73, 54],
-        'ı' => [0, 68, 124, 64, 0],
-        'z' => [68, 100, 84, 76, 68],
-        'O' => [62, 65, 65, 65, 62],
-        'S' => [38, 73, 73, 73, 50],
-        'K' => [127, 8, 20, 34, 65],
-        'e' => [56, 84, 84, 84, 24],
-        'r' => [124, 8, 4, 4, 8],
-        'n' => [124, 8, 4, 4, 120],
-        'l' => [0, 65, 127, 64, 0],
-        'v' => [28, 32, 64, 32, 28],
-        '0' => [62, 81, 73, 69, 62],
-        '.' => [0, 96, 96, 0, 0],
-        '1' => [0, 66, 127, 64, 0],
-        '-' => [8; 5],
-        'H' => [127, 8, 8, 8, 127],
-        'o' => [56, 68, 68, 68, 56],
-        'W' => [63, 64, 56, 64, 63],
-        'd' => [56, 68, 68, 72, 127],
-        ' ' => [0; 5],
-        _ => halt("Missing glyph"),
     }
 }
