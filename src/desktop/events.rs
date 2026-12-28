@@ -15,7 +15,7 @@ pub fn choices(r: Rect, i: i32) -> Rect {
 impl Desktop<'_> {
     pub fn click(&mut self, p: Pointer) {
         let (x, y, b) = (p.x, p.y, self.bounds);
-        if y < 24 {
+        if y < 26 {
             let next = Menu::hit(x, self.wm.active());
             self.menu = if next == self.menu { None } else { next };
             return;
@@ -47,6 +47,10 @@ impl Desktop<'_> {
                 self.wm.action([2, 0, 1][i], b)
             } else if y < r.y + 32 {
                 self.wm.drag = Some((x - r.x, y - r.y))
+            } else if matches!(a, App::Folders | App::Launcher) {
+                if let Some(next) = self.library.click(a, r, x, y) {
+                    self.wm.launch(next, b)
+                }
             } else if a == App::Settings {
                 for i in 0..2 {
                     if choices(r, i).contains(x, y) {
@@ -57,7 +61,7 @@ impl Desktop<'_> {
             }
             return;
         }
-        for (i, a) in [App::Terminal, App::Settings].into_iter().enumerate() {
+        for (i, a) in [App::Folders, App::Launcher].into_iter().enumerate() {
             if shortcut(b, i as i32).contains(x, y) {
                 self.wm.launch(a, b)
             }

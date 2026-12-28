@@ -7,7 +7,7 @@ use crate::{
         canvas::{Canvas, Rect},
         font::{self, Face},
     },
-    ui::{icon::logo, label::label, panel::panel},
+    ui::{label::label, panel::panel},
 };
 use alloc::format;
 
@@ -56,7 +56,7 @@ pub fn draw(
     let w = c.bounds.w;
     // Tint the cached, blurred sky lightly. Text contrast comes from a
     // narrow shadow rather than a solid strip across the wallpaper.
-    panel(c, Rect::new(0, 0, w, 24), 0, t.glass, 46);
+    panel(c, Rect::new(0, 0, w, 26), 0, t.glass, 18);
     let active = wm.active();
     let title = active.map_or("Masaüstü", App::title);
     let (apps, window) = positions(title);
@@ -68,10 +68,12 @@ pub fn draw(
         };
         c.round(rect, 5, 0xffffff, 55)
     }
-    logo(c, 10, 4, t.ink);
+    for (dx, dy) in [(0, 0), (7, 0), (0, 7), (7, 7)] {
+        c.round(Rect::new(10 + dx, 7 + dy, 5, 5), 2, t.ink, 255);
+    }
     let mut entry = |x, s: &str, face| {
-        font::draw(c, x, 5, s, 0x44546a, face);
-        font::draw(c, x, 4, s, t.ink, face);
+        font::draw(c, x, 6, s, 0x55525a, face);
+        font::draw(c, x, 5, s, t.ink, face);
     };
     entry(32, title, Face::Bold);
     entry(apps, "Uygulamalar", Face::Body);
@@ -81,7 +83,7 @@ pub fn draw(
     let ram = format!("{} MiB boş", free / 1048576);
     entry(w - 96 - font::width(Face::Small, &ram), &ram, Face::Small);
     if let Some((h, m, s)) = time {
-        let clock = format!("{h:02}:{m:02}:{s:02}");
+        let clock = format!("{:02}:{m:02}:{s:02}", (h + 3) % 24);
         entry(w - 14 - font::width(Face::Body, &clock), &clock, Face::Body)
     }
     if let Some(menu) = menu {

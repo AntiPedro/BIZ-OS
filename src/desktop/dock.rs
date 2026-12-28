@@ -1,6 +1,6 @@
 use super::{
     theme::Theme,
-    window_manager::{App, Manager, APPS},
+    window_manager::{App, Manager},
 };
 use crate::{
     graphics::{
@@ -10,6 +10,16 @@ use crate::{
     ui::{icon::icon, label::center},
 };
 
+const APPS: [App; 8] = [
+    App::Folders,
+    App::Launcher,
+    App::Terminal,
+    App::Clock,
+    App::Photos,
+    App::Info,
+    App::Settings,
+    App::About,
+];
 #[derive(Default)]
 pub struct Dock {
     growth: [i32; APPS.len()],
@@ -108,7 +118,7 @@ impl Dock {
         let extra = self.growth.iter().sum::<i32>();
         r.x -= extra / 2;
         r.w += extra;
-        let radius = r.h / 3;
+        let radius = r.h * 3 / 10;
         c.shadow(r, radius, 7);
         // Interpolate the glass crest between moving slot centres.
         c.lens(r, radius, t.glass, |x| {
@@ -130,10 +140,13 @@ impl Dock {
         });
         let mut left = r.x + 8;
         for (i, &app) in APPS.iter().enumerate() {
+            if app == App::About {
+                c.round(Rect::new(left, r.y + 10, 1, r.h - 20), 0, 0xffffff, 95);
+            }
             let slot = s + self.growth[i];
             let x = left + slot / 2;
             left += slot;
-            let w = slot - 13;
+            let w = slot - 12;
             let lift = match self.bounce {
                 Some((a, start)) if a == app => {
                     let dt = self.last.saturating_sub(start).min(46) as i32;

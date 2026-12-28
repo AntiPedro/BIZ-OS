@@ -89,6 +89,50 @@ def settings():
     return im
 
 
+def folders():
+    im = tile((102, 203, 255), (14, 100, 220))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle(box(11, 22, 45, 56), 7*S, "#ddf6ff")
+    d.rounded_rectangle(box(11, 29, 85, 75), 7*S, "#ebfaff")
+    d.rounded_rectangle(box(11, 39, 85, 76), 7*S, "#83daff")
+    d.line(box(17, 39, 79, 39), "white", S)
+    return im
+
+
+def launcher():
+    im = tile((255, 255, 255), (223, 225, 234))
+    d = ImageDraw.Draw(im)
+    for i, color in enumerate(["#24acfa", "#fa5449", "#ffbd14", "#27c56a", "#9163f4",
+                               "#3796ff", "#fb9833", "#fb4573", "#455269"]):
+        x, y = 15 + i % 3 * 24, 15 + i // 3 * 24
+        d.rounded_rectangle(box(x, y, x+18, y+18), 5*S, color)
+    return im
+
+
+def clock():
+    im = tile((65, 66, 70), (10, 10, 11))
+    d = ImageDraw.Draw(im)
+    d.ellipse(box(5, 5, 91, 91), "#fafafc")
+    for i in range(60):
+        a = i*pi/30
+        r = 33 if i % 5 == 0 else 37
+        d.line(box(48+r*cos(a), 48+r*sin(a), 48+40*cos(a), 48+40*sin(a)), "#28282a", S)
+    d.line(box(30, 35, 48, 48, 72, 30), "#141414", 4*S)
+    d.line(box(46, 42, 60, 81), "#ff6927", 2*S)
+    d.ellipse(box(44, 44, 52, 52), "#ff6927")
+    return im
+
+
+def photos():
+    im = tile((255, 255, 255), (237, 238, 242))
+    for i, color in enumerate(["#ffa800", "#ff5722", "#eb3178", "#8c47cb",
+                               "#377cff", "#00bfde", "#59c650", "#ffdc00"]):
+        petal = Image.new("RGBA", im.size)
+        ImageDraw.Draw(petal).ellipse(box(36, 7, 60, 48), color+"cf")
+        im = Image.alpha_composite(im, petal.rotate(-45*i))
+    return im
+
+
 with Path("build/icons.rgba").open("wb") as atlas:
-    for paint in (terminal, identity, monitor, settings):
+    for paint in (terminal, identity, monitor, settings, folders, launcher, clock, photos):
         atlas.write(finish(paint()))

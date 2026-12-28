@@ -9,11 +9,28 @@ pub enum App {
     About,
     Info,
     Settings,
+    Folders,
+    Launcher,
+    Clock,
+    Photos,
 }
-pub const APPS: [App; 4] = [App::Terminal, App::About, App::Info, App::Settings];
+pub const APPS: [App; 8] = [
+    App::Terminal,
+    App::About,
+    App::Info,
+    App::Settings,
+    App::Folders,
+    App::Launcher,
+    App::Clock,
+    App::Photos,
+];
 impl App {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Folders => "Klasörler",
+            Self::Launcher => "Uygulamalar",
+            Self::Clock => "Saat",
+            Self::Photos => "Fotoğraflar",
             Self::Terminal => "Bız Terminal",
             Self::About => "Sistem Hakkında",
             Self::Info => "Sistem Bilgileri",
@@ -50,7 +67,9 @@ impl Manager {
         let mut w = if let Some(i) = self.windows.iter().position(|w| w.app == a) {
             self.windows.remove(i)
         } else {
-            let (width, height) = if a == App::Terminal {
+            let (width, height) = if matches!(a, App::Folders | App::Photos | App::Launcher) {
+                (760, 460)
+            } else if a == App::Terminal {
                 (680, 420)
             } else {
                 (430, 266)

@@ -101,6 +101,9 @@ impl<'a> Canvas<'a> {
             );
         }
     }
+    pub(crate) fn visible(&self, area: Rect) -> Rect {
+        area.intersect(self.clip)
+    }
     pub fn clipped(&mut self, area: Rect, paint: impl FnOnce(&mut Self)) {
         let old = self.clip;
         self.clip = old.intersect(area);

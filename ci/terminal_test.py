@@ -90,7 +90,7 @@ def hotkey(vm, log):
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
     step = min(54, max(46, width // 18))
-    first = (width - step * 4 - 16) // 2 + 8 + step // 2
+    first = (width - step * 8 - 16) // 2 + 8 + step // 2
     dock_y = height - 16 - step // 2
     shot = pixels(vm, log, width, height, "desktop")
     if shot(first, dock_y) == shot(0, dock_y):
@@ -145,7 +145,26 @@ def desktop(vm, log, width, height):
             point = first + dx, tray_y + dy
             if restored(*point) != shot(*point):
                 raise AssertionError(f"Dock left a trail at {point}")
-    left, top, w, h = launch(1, "About")
+    left, top, w, h = launch(0, "Folders")
+    pixels(vm, log, width, height, "folders")
+    click(left + 58, top + 150)
+    click(left + w - 32, top + 52)
+    result = click(left + 245, top + 114)
+    photo = re.search(r"FOCUS Photos (\d+) (\d+)", result)
+    if not photo:
+        raise AssertionError(result)
+    pixels(vm, log, width, height, "photos")
+    click(int(photo[1]) + 17, int(photo[2]) + 16)
+    click(left + 17, top + 16)
+    left, top, w, h = launch(1, "Launcher")
+    pixels(vm, log, width, height, "launcher")
+    result = click(left + 24 + 5 * ((w - 48) // 4) // 2, top + 108)
+    clock = re.search(r"FOCUS Clock (\d+) (\d+)", result)
+    if not clock:
+        raise AssertionError(result)
+    click(int(clock[1]) + 17, int(clock[2]) + 16)
+    click(left + 17, top + 16)
+    left, top, w, h = launch(7, "About")
     move(left + 120, top + 18)
     button(1)
     move(x + 36, y + 24)
@@ -157,15 +176,15 @@ def desktop(vm, log, width, height):
         raise AssertionError("Moved window is missing its close button")
     if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Close failed")
-    left, top, _, _ = launch(2, "Info")
+    left, top, _, _ = launch(5, "Info")
     if "MINIMIZED" not in click(left + 36, top + 16):
         raise AssertionError("Minimize failed")
-    left, top, _, _ = launch(3, "Settings")
+    left, top, _, _ = launch(6, "Settings")
     pixels(vm, log, width, height, "settings")
     click(left + 290, top + 125)
     if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Settings close failed")
-    left, top, _, _ = launch(0, "Terminal")
+    left, top, _, _ = launch(2, "Terminal")
     if "RESIZED" not in click(left + 55, top + 17):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
@@ -182,7 +201,7 @@ def desktop(vm, log, width, height):
     click(238, 12)
     if "MINIMIZED" not in click(200, 50):
         raise AssertionError("Active window menu failed")
-    launch(0, "Terminal")
+    launch(2, "Terminal")
 
 
 def pixels(vm, log, width, height, name):
@@ -198,7 +217,7 @@ def pixels(vm, log, width, height, name):
                 continue
             if parts[:3] != [b"P6", f"{width} {height}".encode(), b"255"]:
                 raise AssertionError("Unexpected QEMU display mode")
-            if name in ("desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name in ("folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -288,8 +307,8 @@ def main():
                 desktop(vm, log, 800, 600)
                 graphics(vm, log, 800, 600)
                 return
-            desktop(vm, log, 1024, 768)
-            graphics(vm, log, 1024, 768)
+            desktop(vm, log, 1280, 720)
+            graphics(vm, log, 1280, 720)
             check(vm, log, "help", "Available commands\n")
             check(vm, log, "version", "Bız OS Kernel v0.5\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",

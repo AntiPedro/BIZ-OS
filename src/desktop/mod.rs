@@ -1,6 +1,7 @@
 mod apps;
 mod dock;
 mod events;
+mod library;
 mod menu_bar;
 #[path = "desktop.rs"]
 mod shell;

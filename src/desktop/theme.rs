@@ -1,6 +1,7 @@
 use crate::graphics::canvas::{Canvas, Rect};
 #[derive(Clone, Copy)]
 pub struct Theme {
+    photo: bool,
     pub sky: u32,
     pub horizon: u32,
     pub sea: u32,
@@ -12,6 +13,7 @@ pub struct Theme {
 }
 pub const THEMES: [Theme; 2] = [
     Theme {
+        photo: true,
         sky: 0x677c9a,
         horizon: 0xf8b86e,
         sea: 0x223954,
@@ -22,6 +24,7 @@ pub const THEMES: [Theme; 2] = [
         sun: 0xffefbf,
     },
     Theme {
+        photo: false,
         sky: 0x111c38,
         horizon: 0x967897,
         sea: 0x0a1b32,
@@ -50,9 +53,33 @@ fn ridge(x: i32, k: i32) -> i32 {
     h
 }
 
-// A procedural Bosphorus panorama. The three shorelines, haze and broken
-// reflections are evaluated once per theme change, never during dragging.
+// Cache the selected scene once per theme change.
 pub fn wallpaper(c: &mut Canvas<'_>, t: Theme) {
+    let (w, h) = (c.bounds.w, c.bounds.h);
+    if t.photo {
+        let scale = (1672 * 1024 / w).min(941 * 1024 / h);
+        let offset = (1672 * 1024 - w * scale) / 2;
+        for y in 0..h {
+            let row = (y * scale / 1024) * 1672;
+            for x in 0..w {
+                let col = (offset + x * scale) / 1024;
+                c.pixel(x, y, photo((row + col) as usize));
+            }
+        }
+    } else {
+        panorama(c, t);
+    }
+    c.cache_background();
+    c.soften_background(Rect::new(0, 0, w, 26));
+}
+
+pub fn photo(pixel: usize) -> u32 {
+    static RGB: &[u8; 1672 * 941 * 3] = include_bytes!("../../build/strait.rgb");
+    let i = pixel * 3;
+    u32::from_be_bytes([0, RGB[i], RGB[i + 1], RGB[i + 2]])
+}
+
+fn panorama(c: &mut Canvas<'_>, t: Theme) {
     let (w, h) = (c.bounds.w, c.bounds.h);
     let water = h * 59 / 100;
     let sx = w * 27 / 100;
@@ -104,8 +131,6 @@ pub fn wallpaper(c: &mut Canvas<'_>, t: Theme) {
         }
     }
     bridge(c, w, h, water);
-    c.cache_background();
-    c.soften_background(Rect::new(0, 0, w, 24));
 }
 
 fn bridge(c: &mut Canvas<'_>, w: i32, h: i32, water: i32) {

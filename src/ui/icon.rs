@@ -18,7 +18,7 @@ pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
     }
 }
 
-const ATLAS: &[u8; 102400] = include_bytes!("../../build/icons.rgba");
+const ATLAS: &[u8; 204800] = include_bytes!("../../build/icons.rgba");
 
 fn sample(base: usize, x: usize, y: usize) -> u32 {
     let start = base + 4 * (y * 80 + x);
@@ -37,6 +37,10 @@ pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
         App::About => 1,
         App::Info => 2,
         App::Settings => 3,
+        App::Folders => 4,
+        App::Launcher => 5,
+        App::Clock => 6,
+        App::Photos => 7,
     } * 80
         * 80
         * 4;

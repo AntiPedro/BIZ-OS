@@ -20,20 +20,20 @@ impl Desktop<'_> {
         c.shadow(r, 12, if active { 15 } else { 9 });
         c.round(r, 12, t.ink, if active { 110 } else { 60 });
         let inner = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-        c.round(inner, 11, 0x333439, 249);
+        c.round(inner, 11, 0x262527, 248);
         c.clipped(content, |c| {
             c.round(
                 inner,
                 11,
                 if w.app == App::Terminal {
-                    0x151619
+                    0x18181a
                 } else {
                     t.glass
                 },
                 255,
             )
         });
-        c.round(Rect::new(r.x + 1, r.y + 31, r.w - 2, 1), 0, 0x070810, 145);
+        c.round(Rect::new(r.x + 1, r.y + 31, r.w - 2, 1), 0, 0x494749, 90);
         button::draw(c, r, active);
         crate::ui::label::center(
             c,
@@ -44,6 +44,22 @@ impl Desktop<'_> {
             crate::graphics::font::Face::Bold,
         );
         c.clipped(content, |c| match w.app {
+            App::Folders | App::Launcher => self.library.draw(c, w.app, r),
+            App::Clock => {
+                let clock = self.time.map_or_else(
+                    || "Saat okunamadı".into(),
+                    |(h, m, s)| format!("{:02}:{m:02}:{s:02}", (h + 3) % 24),
+                );
+                crate::ui::label::center(
+                    c,
+                    r.x + r.w / 2,
+                    r.y + r.h / 2 - 12,
+                    &clock,
+                    t.ink,
+                    crate::graphics::font::Face::Title,
+                );
+            }
+            App::Photos => super::library::picture(c, content),
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 logo(c, x, y, t.accent);
@@ -73,7 +89,7 @@ impl Desktop<'_> {
                 use crate::graphics::font::{draw, Face};
                 use crate::ui::label::center;
                 draw(c, x, y, "Görünüm", t.ink, Face::Bold);
-                for (i, name) in ["Gün batımı", "Gece"].iter().enumerate() {
+                for (i, name) in ["Golden Gate", "Gece"].iter().enumerate() {
                     let b = choices(r, i as i32);
                     let preview = super::theme::THEMES[i];
                     c.round(
@@ -84,21 +100,38 @@ impl Desktop<'_> {
                     );
                     let card = Rect::new(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
                     c.round(card, 9, 0x303136, 255);
-                    for row in 0..68 {
-                        let ink = if row < 46 {
-                            super::theme::mix(preview.sky, preview.horizon, (row * 255 / 46) as u32)
-                        } else {
-                            super::theme::mix(
-                                preview.horizon,
-                                preview.sea,
-                                ((row - 46) * 11) as u32,
-                            )
-                        };
-                        c.clipped(Rect::new(card.x, card.y + row, card.w, 1), |c| {
-                            c.round(card, 9, ink, 255)
-                        });
+                    if i == 0 {
+                        for row in 0..68 {
+                            for col in 0..card.w {
+                                let pixel = (row * 941 / 68) * 1672 + col * 1672 / card.w;
+                                c.pixel(
+                                    card.x + col,
+                                    card.y + row,
+                                    super::theme::photo(pixel as usize),
+                                );
+                            }
+                        }
+                    } else {
+                        for row in 0..68 {
+                            let ink = if row < 46 {
+                                super::theme::mix(
+                                    preview.sky,
+                                    preview.horizon,
+                                    (row * 255 / 46) as u32,
+                                )
+                            } else {
+                                super::theme::mix(
+                                    preview.horizon,
+                                    preview.sea,
+                                    ((row - 46) * 11) as u32,
+                                )
+                            };
+                            c.clipped(Rect::new(card.x, card.y + row, card.w, 1), |c| {
+                                c.round(card, 9, ink, 255)
+                            });
+                        }
+                        c.round(Rect::new(b.x + 38, b.y + 22, 17, 17), 8, preview.sun, 255);
                     }
-                    c.round(Rect::new(b.x + 38, b.y + 22, 17, 17), 8, preview.sun, 255);
                     c.round(Rect::new(b.x + 76, b.y + 13, 84, 46), 6, preview.glass, 230);
                     for n in 0..3 {
                         c.round(

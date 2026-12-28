@@ -30,6 +30,7 @@ jobs:
           curl -fsSL --retry 3 "$base/OFL.txt" -o build/Inter-OFL.txt
           /usr/bin/python3 ci/type_atlas.py
           /usr/bin/python3 ci/icons.py
+          /usr/bin/python3 ci/wallpaper.py
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
       - name: Lint release kernel
@@ -38,7 +39,7 @@ jobs:
         run: cargo +stable build --release --locked --target x86_64-unknown-none
       - name: Create release UEFI ISO
         run: bash ci/iso.sh build/biz-os.iso
-      - name: Test 1024x768 graphics, PS/2, memory, timer and Bız Terminal
+      - name: Test 1280x720 graphics, PS/2, memory, timer and Bız Terminal
         run: bash ci/boot.sh build/biz-os.iso
       - name: Test 800x600 framebuffer and mouse
         run: |

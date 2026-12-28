@@ -25,6 +25,7 @@ use crate::{
 use core::fmt::Write;
 
 pub(super) struct Desktop<'a> {
+    pub(super) library: super::library::Library,
     pub(super) bounds: Rect,
     pub(super) wm: Manager,
     pub(super) menu: Option<Menu>,
@@ -37,14 +38,14 @@ pub(super) struct Desktop<'a> {
     pub(super) mouse: bool,
     pub(super) dock: Dock,
     hover: Option<App>,
-    time: Option<(u8, u8, u8)>,
+    pub(super) time: Option<(u8, u8, u8)>,
 }
 impl Desktop<'_> {
     fn paint(&self, c: &mut Canvas<'_>, dirty: Rect) {
         let t = THEMES[self.theme];
         c.clipped(dirty, |c| {
             c.restore(dirty);
-            for (i, app) in [App::Terminal, App::Settings].into_iter().enumerate() {
+            for (i, app) in [App::Folders, App::Launcher].into_iter().enumerate() {
                 let r = shortcut(self.bounds, i as i32);
                 let x = r.x + r.w / 2;
                 let side = (self.bounds.w / 22).clamp(36, 48);
@@ -109,6 +110,7 @@ pub fn run(
     let mut d = Desktop {
         bounds,
         wm: Manager::default(),
+        library: Default::default(),
         menu: None,
         theme: 0,
         recache: false,
@@ -176,6 +178,17 @@ pub fn run(
             let time = system::time();
             if d.time != time {
                 d.time = time;
+                if let Some(clock) =
+                    d.wm.windows
+                        .iter()
+                        .find(|w| w.app == App::Clock && !w.hidden)
+                {
+                    let r = clock.rect;
+                    d.paint(
+                        c,
+                        Rect::new(r.x + r.w / 2 - 110, r.y + r.h / 2 - 18, 220, 40),
+                    );
+                }
                 if dirty.is_none() {
                     dirty = Some(Rect::new(bounds.w - 100, 0, 100, 32))
                 } else {
