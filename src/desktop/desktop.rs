@@ -233,7 +233,17 @@ pub fn run(
                 }
             }
             Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Terminal) => {
-                if let Some(line) = d.editor.handle(key) {
+                let mut line = d.editor.handle(key);
+                for _ in 0..31 {
+                    if line.is_some() {
+                        break;
+                    }
+                    let Some(next) = input.terminal_key() else {
+                        break;
+                    };
+                    line = d.editor.handle(next);
+                }
+                if let Some(line) = line {
                     d.term.commit_line(&line);
                     if line.split_whitespace().next() == Some("graphics") {
                         input.mouse.state.x = bounds.w / 2;
