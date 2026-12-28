@@ -5,7 +5,7 @@ use super::{
 
 impl Canvas<'_> {
     pub fn fill(&mut self, area: Rect, color: u32) {
-        let r = self.bounds.intersect(area);
+        let r = self.clip.intersect(area);
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
                 self.pixel(x, y, color)

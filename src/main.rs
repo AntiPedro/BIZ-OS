@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod commands;
+mod desktop;
 mod editor;
 mod graphics;
 mod heap;
@@ -18,6 +19,7 @@ mod serial;
 mod system;
 mod terminal;
 mod timer;
+mod ui;
 
 use core::{fmt::Write, panic::PanicInfo, ptr};
 use graphics::framebuffer::Screen;
@@ -101,6 +103,10 @@ pub extern "C" fn _start() -> ! {
     let mut term = Terminal::new(display);
     let mut input = Input::new(display.dimensions()).expect("PS/2 keyboard initialization failed");
     display.describe(&mut serial::Log);
+    if let Some(mut canvas) = graphics::canvas::Canvas::capture(display, &mut frames) {
+        desktop::run(&mut canvas, term, &mut input, &mut sys, &mut frames)
+    }
+    serial::send("Desktop buffers unavailable, using text mode\n");
     term.banner();
     let mut editor = editor::Editor::default();
     term.prompt();

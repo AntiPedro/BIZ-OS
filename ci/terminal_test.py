@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 PROMPT = "biz@os:~$ "
-READY = PROMPT + "\nTERMINAL READY\n"
+READY = "DESKTOP READY\n"
 
 
 def expect(vm, log, offset, marker, timeout=12):
@@ -50,6 +50,7 @@ def probe_faults(vm, log):
         vm.stdin.write(b"system_reset\n")
         vm.stdin.flush()
         expect(vm, log, offset, READY, 90)
+        hotkey(vm, log)
 
 
 def measure(vm, log):
@@ -65,6 +66,105 @@ def monitor(vm, command):
     vm.stdin.flush()
 
 
+def save_png(path, width, height, rgb):
+    import struct
+    import zlib
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data)))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    stride = width * 3
+    rows = b"".join(b"\0" + rgb[i:i + stride] for i in range(0, len(rgb), stride))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def hotkey(vm, log):
+    offset = log.stat().st_size
+    monitor(vm, "sendkey f1 30")
+    expect(vm, log, offset, "TERMINAL READY\n")
+
+
+def desktop(vm, log, width, height):
+    x, y, buttons = width // 2, height // 2, 0
+    step = min(76, max(52, width // 14))
+    first = (width - step * 4 - 20) // 2 + 10 + step // 2
+    dock_y = height - 22 - step // 2
+    shot = pixels(vm, log, width, height, "desktop")
+    if shot(first, dock_y) == shot(0, dock_y):
+        raise AssertionError("Missing Dock icon")
+
+    def move(tx, ty):
+        nonlocal x, y
+        while (x, y) != (tx, ty):
+            dx = max(-96, min(96, tx - x))
+            dy = max(-96, min(96, ty - y))
+            x, y = x + dx, y + dy
+            offset = log.stat().st_size
+            monitor(vm, f"mouse_move {dx} {dy}")
+            expect(vm, log, offset, f"DESK {x} {y} {buttons}\n")
+
+    def button(state):
+        nonlocal buttons
+        buttons = state
+        offset = log.stat().st_size
+        monitor(vm, f"mouse_button {state}")
+        return expect(vm, log, offset, f"DESK {x} {y} {state}\n")
+
+    def click(tx, ty):
+        move(tx, ty)
+        result = button(1)
+        button(0)
+        return result
+
+    def launch(index, name):
+        status = click(first + index * step, dock_y)
+        match = re.search(rf"FOCUS {name} (\d+) (\d+) (\d+) (\d+)", status)
+        if not match:
+            raise AssertionError(status)
+        return tuple(map(int, match.groups()))
+
+    left, top, w, h = launch(1, "About")
+    move(left + 120, top + 18)
+    button(1)
+    move(x + 36, y + 24)
+    dropped = button(0)
+    if f"DROPPED {left + 36} {top + 24}" not in dropped:
+        raise AssertionError(dropped)
+    left, top = left + 36, top + 24
+    if pixels(vm, log, width, height, "window")(left + 19, top + 13) != "e08078":
+        raise AssertionError("Moved window is missing its close button")
+    if "CLOSED" not in click(left + 19, top + 17):
+        raise AssertionError("Close failed")
+    left, top, _, _ = launch(2, "Info")
+    if "MINIMIZED" not in click(left + 42, top + 17):
+        raise AssertionError("Minimize failed")
+    left, top, _, _ = launch(3, "Settings")
+    click(left + 190, top + 125)
+    if "CLOSED" not in click(left + 19, top + 17):
+        raise AssertionError("Settings close failed")
+    left, top, _, _ = launch(0, "Terminal")
+    if "RESIZED" not in click(left + 65, top + 17):
+        raise AssertionError("Maximize failed")
+    if "RESIZED" not in click(6 + 65, 38 + 17):
+        raise AssertionError("Restore failed")
+    check(vm, log, "version", "Bız OS Kernel v0.5")
+    pixels(vm, log, width, height, "terminal-window")
+    # Open an overlapping window from the system menu, then focus the
+    # exposed terminal edge. The current app's menu should target Terminal.
+    click(40, 16)
+    if "FOCUS About" not in click(64, 83):
+        raise AssertionError("System menu did not launch About")
+    if "FOCUS Terminal" not in click(left + 12, top + 55):
+        raise AssertionError("Terminal did not come to front")
+    click(293, 16)
+    if "MINIMIZED" not in click(200, 50):
+        raise AssertionError("Active window menu failed")
+    launch(0, "Terminal")
+
+
 def pixels(vm, log, width, height, name):
     path = log.parent / (name + ".ppm")
     try:
@@ -78,6 +178,8 @@ def pixels(vm, log, width, height, name):
                 continue
             if parts[:3] != [b"P6", f"{width} {height}".encode(), b"255"]:
                 raise AssertionError("Unexpected QEMU display mode")
+            if name in ("desktop", "terminal-window"):
+                save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
                 return parts[-1][start:start + 3].hex()
@@ -138,10 +240,10 @@ def graphics(vm, log, width, height):
     if pixels(vm, log, width, height, "edge")(0, 166) != "d9dce0":
         raise AssertionError("Pointer did not clamp to the left edge")
     check(vm, log, "exit", "TERMINAL RESTORED")
-    if pixels(vm, log, width, height, "terminal")(0, 166) != "000000":
+    if pixels(vm, log, width, height, "terminal")(0, 166) == "d9dce0":
         raise AssertionError("Cursor remained on terminal")
-    check(vm, log, "version", "Bız OS Kernel v0.4")
-    check(vm, log, "memory", "Frame pool used: 76 KiB")
+    check(vm, log, "version", "Bız OS Kernel v0.5")
+    check(vm, log, "memory", f"Frame pool used: {76 + (width * height * 8 + 4095) // 4096 * 4} KiB")
 
 
 def main():
@@ -155,18 +257,21 @@ def main():
                 if marker not in boot:
                     raise AssertionError(marker)
             if sys.argv[-1].endswith("file=build/probes.iso"):
+                hotkey(vm, log)
                 probe_faults(vm, log)
                 return
             if sys.argv[-1].endswith("file=build/small.iso"):
+                desktop(vm, log, 800, 600)
                 graphics(vm, log, 800, 600)
                 return
+            desktop(vm, log, 1024, 768)
             graphics(vm, log, 1024, 768)
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.4\n")
+            check(vm, log, "version", "Bız OS Kernel v0.5\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.4")
-            check(vm, log, ["up"], "Bız OS Kernel v0.4")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.5")
+            check(vm, log, ["up"], "Bız OS Kernel v0.5")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],
@@ -176,7 +281,7 @@ def main():
             if len(values) != 5:
                 raise AssertionError(report)
             ram, usable, used, free, heap = values
-            if not (ram >= usable == used + free and used == 19 * 4 and free > 0 and 0 < heap <= 64):
+            if not (ram >= usable == used + free and used == 76 + 6144 and free > 0 and 0 < heap <= 64):
                 raise AssertionError(report)
             check(vm, log, "time", "RTC:")
             seconds, ticks = measure(vm, log)
@@ -194,6 +299,7 @@ def main():
             offset = log.stat().st_size
             enter(vm, "reboot")
             expect(vm, log, offset, READY, 90)
+            hotkey(vm, log)
             offset = log.stat().st_size
             enter(vm, "panic")
             panic = expect(vm, log, offset, "CPU halted.")
@@ -203,6 +309,7 @@ def main():
             vm.stdin.write(b"system_reset\n")
             vm.stdin.flush()
             expect(vm, log, offset, READY, 90)
+            hotkey(vm, log)
             enter(vm, "shutdown")
             if vm.wait(timeout=10) != 0:
                 raise RuntimeError("QEMU shutdown failed")

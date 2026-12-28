@@ -1,4 +1,5 @@
 use crate::{graphics::framebuffer::Screen, serial};
+use alloc::collections::VecDeque;
 use core::fmt::Write;
 
 pub const SKY: u32 = 0x78ceff;
@@ -14,6 +15,7 @@ pub struct Terminal<'a> {
     pub ink: u32,
     origin: usize,
     drawn: usize,
+    history: Option<VecDeque<u32>>,
 }
 impl<'a> Terminal<'a> {
     pub fn new(screen: &'a Screen) -> Self {
@@ -25,10 +27,15 @@ impl<'a> Terminal<'a> {
             ink: WHITE,
             origin: 0,
             drawn: 0,
+            history: None,
         }
     }
     pub fn clear(&mut self) {
-        self.screen.clear();
+        if let Some(h) = &mut self.history {
+            h.clear()
+        } else {
+            self.screen.clear();
+        }
         self.x = 0;
         self.y = 0;
     }
@@ -57,7 +64,7 @@ impl<'a> Terminal<'a> {
         self.ink = WHITE;
     }
     pub fn banner(&mut self) {
-        self.show(SKY,"  /==\\   Bız OS Kernel v0.4\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
+        self.show(SKY,"  /==\\   Bız OS Kernel v0.5\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
         self.show(MINT, "System initialized successfully.\n");
         self.show(
             WHITE,
@@ -68,6 +75,9 @@ impl<'a> Terminal<'a> {
         self.show(MINT, "biz@os");
         self.show(SKY, ":~$ ");
         self.ink = GOLD;
+        if self.history.is_some() {
+            return;
+        }
         self.origin = self.y * self.screen.cols() + self.x;
         self.drawn = 0;
         self.redraw("", 0);
@@ -92,6 +102,10 @@ impl<'a> Terminal<'a> {
     }
 
     pub fn submit(&mut self) {
+        if self.history.is_some() {
+            self.ink = WHITE;
+            return;
+        }
         self.screen.cell(self.x, self.y, ' ', 0);
         self.ink = WHITE;
         self.newline();
@@ -102,8 +116,95 @@ impl Write for Terminal<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
         serial::send(text);
         for ch in text.chars() {
-            self.put(ch)
+            if self.history.is_some() {
+                self.record(ch)
+            } else {
+                self.put(ch)
+            }
         }
         Ok(())
+    }
+}
+impl Terminal<'_> {
+    pub fn windowed(&mut self) {
+        self.history = Some(VecDeque::with_capacity(2048));
+        self.show(SKY, "Bız Terminal  /  v0.5\n");
+        self.show(WHITE, "Komut listesi için help yazın.  US klavye\n\n");
+        self.prompt();
+    }
+    fn record(&mut self, ch: char) {
+        let palette = [SKY, WHITE, MINT, GOLD, RED];
+        let index = palette.iter().position(|&ink| ink == self.ink).unwrap_or(1);
+        if let Some(h) = &mut self.history {
+            if h.len() == 2048 {
+                h.pop_front();
+            }
+            h.push_back((index as u32) << 24 | ch as u32)
+        }
+    }
+    pub fn commit_line(&mut self, line: &str) {
+        for ch in line.chars() {
+            self.record(ch)
+        }
+        self.record('\n');
+        self.submit();
+        serial::send("\n");
+    }
+    pub fn paint(
+        &self,
+        c: &mut crate::graphics::canvas::Canvas<'_>,
+        r: crate::graphics::canvas::Rect,
+        e: &crate::editor::Editor,
+    ) {
+        let Some(h) = &self.history else { return };
+        let width = ((r.w - 20) / 8).max(1) as usize;
+        let rows = ((r.h - 14) / 17).max(1) as usize;
+        let data = || {
+            h.iter()
+                .copied()
+                .chain(e.line.bytes().map(|b| (3 << 24) | u32::from(b)))
+                .chain(core::iter::once(32))
+        };
+        let mut row = 0usize;
+        let mut col = 0;
+        let mut cursor_row = 0;
+        for (i, v) in data().enumerate() {
+            if i == h.len() + e.cursor {
+                cursor_row = row
+            }
+            col += 1;
+            if v & 0xffffff == 10 || col == width {
+                row += 1;
+                col = 0
+            }
+        }
+        let top = (cursor_row + 1).saturating_sub(rows);
+        row = 0;
+        col = 0;
+        for (i, v) in data().enumerate() {
+            if row >= top + rows {
+                break;
+            }
+            let ch = char::from_u32(v & 0xffffff).unwrap_or('?');
+            if ch == '\n' {
+                col = 0;
+                row += 1;
+                continue;
+            }
+            if row >= top {
+                let x = r.x + 10 + col as i32 * 8;
+                let y = r.y + 6 + (row - top) as i32 * 17;
+                let ink = [SKY, WHITE, MINT, GOLD, RED][(v >> 24) as usize];
+                crate::ui::label::label(c, x, y, ch.encode_utf8(&mut [0; 4]), ink);
+                if i == h.len() + e.cursor {
+                    c.fill(crate::graphics::canvas::Rect::new(x, y + 14, 7, 2), SKY)
+                }
+            }
+            col += 1;
+            if col == width {
+                col = 0;
+                row += 1
+            }
+        }
     }
 }

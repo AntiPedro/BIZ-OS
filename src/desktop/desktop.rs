@@ -1,0 +1,215 @@
+use super::{
+    dock::{self, Dock},
+    events::shortcut,
+    menu_bar::{self, Menu},
+    theme::{self, THEMES},
+    window_manager::{App, Manager},
+};
+use crate::{
+    commands,
+    editor::Editor,
+    graphics::{
+        self,
+        canvas::{Canvas, Rect},
+        cursor,
+    },
+    input::{Event, Input},
+    memory::Frames,
+    mouse::Pointer,
+    serial,
+    system::{self, System},
+    terminal::Terminal,
+    timer,
+    ui::{icon::icon, label::label},
+};
+use core::fmt::Write;
+
+pub(super) struct Desktop<'a> {
+    pub(super) bounds: Rect,
+    pub(super) wm: Manager,
+    pub(super) menu: Option<Menu>,
+    pub(super) theme: usize,
+    pub(super) recache: bool,
+    pub(super) term: Terminal<'a>,
+    pub(super) editor: Editor,
+    pub(super) ram: u64,
+    pub(super) free: u64,
+    pub(super) mouse: bool,
+    dock: Dock,
+    hover: Option<App>,
+    time: Option<(u8, u8, u8)>,
+}
+impl Desktop<'_> {
+    fn paint(&self, c: &mut Canvas<'_>, dirty: Rect) {
+        let t = THEMES[self.theme];
+        c.clipped(dirty, |c| {
+            c.restore(dirty);
+            for (i, app) in [App::Terminal, App::Settings].into_iter().enumerate() {
+                let r = shortcut(self.bounds, i as i32);
+                icon(c, app, Rect::new(r.x + 50, r.y, 44, 44));
+                let x = r.x + 72 - app.title().chars().count() as i32 * 4;
+                label(c, x + 1, r.y + 51, app.title(), t.glass);
+                label(c, x, r.y + 50, app.title(), t.ink);
+            }
+            for w in &self.wm.windows {
+                if !w.hidden
+                    && w.rect.x - 4 < dirty.right()
+                    && w.rect.right() + 4 > dirty.x
+                    && w.rect.y < dirty.bottom()
+                    && w.rect.bottom() + 8 > dirty.y
+                {
+                    self.window(c, w, t);
+                }
+            }
+            self.dock.draw(c, &self.wm, t, self.hover);
+            menu_bar::draw(c, &self.wm, t, self.menu, self.time, self.free);
+        });
+        c.present(dirty);
+    }
+    fn pointer(&mut self, p: Pointer, last: Pointer) -> Option<Rect> {
+        self.hover = dock::hit(self.bounds, p.x, p.y);
+        if p.buttons & 1 != 0 && last.buttons & 1 == 0 {
+            self.click(p);
+            return Some(self.bounds);
+        }
+        if p.buttons & 1 == 0 {
+            if self.wm.drag.take().is_some() {
+                if let Some(w) = self.wm.front() {
+                    let _ = writeln!(serial::Log, "DROPPED {} {}", w.rect.x, w.rect.y);
+                }
+            }
+        } else if self.wm.drag.is_some() {
+            let old = self.wm.front()?.rect;
+            self.wm.move_to(p.x, p.y, self.bounds);
+            let new = self.wm.front()?.rect;
+            let x = old.x.min(new.x) - 5;
+            let y = old.y.min(new.y);
+            return Some(Rect::new(
+                x,
+                y,
+                old.right().max(new.right()) - x + 6,
+                old.bottom().max(new.bottom()) - y + 9,
+            ));
+        }
+        None
+    }
+}
+
+pub fn run(
+    c: &mut Canvas<'_>,
+    mut term: Terminal<'_>,
+    input: &mut Input,
+    sys: &mut System,
+    frames: &mut Frames,
+) -> ! {
+    let bounds = c.bounds;
+    term.windowed();
+    let mut d = Desktop {
+        bounds,
+        wm: Manager::default(),
+        menu: None,
+        theme: 0,
+        recache: false,
+        term,
+        editor: Editor::default(),
+        ram: frames.mapped,
+        free: frames.usable - frames.used,
+        mouse: input.mouse.id.is_some(),
+        dock: Dock::default(),
+        hover: None,
+        time: system::time(),
+    };
+    let mut pointer = input.mouse.state;
+    theme::wallpaper(c, THEMES[0]);
+    d.paint(c, bounds);
+    cursor::draw(c, pointer);
+    serial::send("DESKTOP READY\n");
+    let mut last_tick = timer::ticks();
+    loop {
+        sys.clock.sample();
+        let mut dirty = None;
+        let mut moved = false;
+        let mut ready = false;
+        match input.poll() {
+            Some(Event::Pointer(p)) => {
+                cursor::erase(c, pointer);
+                dirty = d.pointer(p, pointer);
+                pointer = p;
+                moved = true;
+            }
+            Some(Event::Key(crate::keyboard::Key::LaunchTerminal)) => {
+                d.menu = None;
+                d.wm.launch(App::Terminal, bounds);
+                dirty = Some(bounds);
+                ready = true;
+            }
+            Some(Event::Key(key)) => {
+                if d.menu.is_none() && d.wm.active() == Some(App::Terminal) {
+                    if let Some(line) = d.editor.handle(key) {
+                        d.term.commit_line(&line);
+                        if line.split_whitespace().next() == Some("graphics") {
+                            input.mouse.state.x = bounds.w / 2;
+                            input.mouse.state.y = bounds.h / 2;
+                            graphics::test_scene(c, input, sys);
+                            pointer = input.mouse.state;
+                            dirty = Some(bounds);
+                        } else {
+                            commands::run(&mut d.term, &line, sys, frames, input)
+                        }
+                        d.term.prompt();
+                    }
+                    if dirty.is_none() {
+                        dirty = d.wm.front().map(|w| w.rect)
+                    }
+                }
+            }
+            None => {}
+        }
+        if d.recache {
+            theme::wallpaper(c, THEMES[d.theme]);
+            d.recache = false;
+            dirty = Some(bounds)
+        }
+        let now = timer::ticks();
+        if now - last_tick >= 25 {
+            last_tick = now;
+            let time = system::time();
+            if d.time != time {
+                d.time = time;
+                if dirty.is_none() {
+                    dirty = Some(Rect::new(bounds.w - 100, 0, 100, 32))
+                } else {
+                    d.paint(c, Rect::new(bounds.w - 100, 0, 100, 32))
+                }
+            }
+        }
+        if d.dock.animate(d.hover, now) {
+            let r = dock::area(bounds);
+            d.paint(c, Rect::new(0, r.y - 42, bounds.w, r.h + 44));
+            cursor::draw(c, pointer);
+        }
+        if let Some(r) = dirty {
+            d.paint(c, r);
+            if moved && d.wm.active() == Some(App::Terminal) && pointer.buttons & 1 != 0 {
+                ready = true
+            }
+        }
+        if moved || dirty.is_some() {
+            cursor::draw(c, pointer);
+            if moved {
+                let _ = writeln!(
+                    serial::Log,
+                    "DESK {} {} {}",
+                    pointer.x,
+                    pointer.y,
+                    pointer.buttons
+                );
+            }
+            if ready {
+                serial::send("TERMINAL READY\n")
+            }
+        } else {
+            core::hint::spin_loop()
+        }
+    }
+}

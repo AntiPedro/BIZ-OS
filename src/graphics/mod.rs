@@ -1,7 +1,7 @@
-mod canvas;
+pub mod canvas;
 mod color;
-mod cursor;
-mod font;
+pub mod cursor;
+pub mod font;
 pub mod framebuffer;
 mod primitives;
 mod text;
@@ -89,20 +89,26 @@ pub fn run(screen: &Screen, frames: &mut Frames, input: &mut Input, sys: &mut Sy
     let Some(mut c) = Canvas::capture(screen, frames) else {
         return false;
     };
+    test_scene(&mut c, input, sys);
+    c.finish(frames);
+    true
+}
+
+pub fn test_scene(c: &mut Canvas<'_>, input: &mut Input, sys: &mut System) {
     let mut previous = input.mouse.state;
     let mut focus = None;
     let mut counts = [0u32; 3];
     let mut command = String::new();
-    scene(&mut c);
-    panel(&mut c, previous, focus, counts);
+    scene(c);
+    panel(c, previous, focus, counts);
     c.present(c.bounds);
-    cursor::draw(&c, previous);
+    cursor::draw(c, previous);
     serial::send("GRAPHICS READY\n");
     loop {
         sys.clock.sample();
         match input.poll() {
             Some(Event::Pointer(p)) => {
-                cursor::erase(&c, previous);
+                cursor::erase(c, previous);
                 let pressed = p.buttons & !previous.buttons;
                 if pressed != 0 {
                     focus = LAYERS.iter().rposition(|l| l.area.contains(p.x, p.y));
@@ -112,9 +118,9 @@ pub fn run(screen: &Screen, frames: &mut Frames, input: &mut Input, sys: &mut Sy
                         }
                     }
                 }
-                panel(&mut c, p, focus, counts);
+                panel(c, p, focus, counts);
                 c.present(PANEL);
-                cursor::draw(&c, p);
+                cursor::draw(c, p);
                 if p.buttons != previous.buttons || p.wheel != previous.wheel {
                     let _ = writeln!(
                         serial::Log,
@@ -141,7 +147,7 @@ pub fn run(screen: &Screen, frames: &mut Frames, input: &mut Input, sys: &mut Sy
                 c.fill(ENTRY, BACKGROUND);
                 c.text(32, 332, &command, TEXT);
                 c.present(ENTRY);
-                cursor::draw(&c, previous);
+                cursor::draw(c, previous);
             }
             None => {
                 core::hint::spin_loop();
@@ -149,7 +155,5 @@ pub fn run(screen: &Screen, frames: &mut Frames, input: &mut Input, sys: &mut Sy
             }
         }
     }
-    c.finish(frames);
     serial::send("TERMINAL RESTORED\n");
-    true
 }

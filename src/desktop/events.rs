@@ -1,0 +1,72 @@
+use super::{
+    dock,
+    menu_bar::Menu,
+    window_manager::{App, APPS},
+    Desktop,
+};
+use crate::{graphics::canvas::Rect, mouse::Pointer, ui::button};
+
+pub fn shortcut(b: Rect, i: i32) -> Rect {
+    Rect::new(b.w - 148, 48 + i * 84, 144, 78)
+}
+pub fn choices(r: Rect, i: i32) -> Rect {
+    Rect::new(r.x + 24 + i * 148, r.y + 108, 136, 44)
+}
+
+impl Desktop {
+    pub fn click(&mut self, p: Pointer) {
+        let (x, y, b) = (p.x, p.y, self.bounds);
+        if y < 32 {
+            let next = if x < 100 {
+                Some(Menu::Apps)
+            } else if (100..370).contains(&x) && self.wm.active().is_some() {
+                Some(Menu::Window)
+            } else {
+                None
+            };
+            self.menu = if next == self.menu { None } else { next };
+            return;
+        }
+        if let Some(menu) = self.menu.take() {
+            if let Some(i) = menu.item(x, y) {
+                match menu {
+                    Menu::Apps => self.wm.launch(APPS[i], b),
+                    Menu::Window => self.wm.action(i, b),
+                }
+            }
+            return;
+        }
+        if let Some(a) = dock::hit(b, x, y) {
+            self.wm.launch(a, b);
+            return;
+        }
+        if let Some(w) = self
+            .wm
+            .windows
+            .iter()
+            .rev()
+            .find(|w| !w.hidden && w.rect.contains(x, y))
+        {
+            let (a, r) = (w.app, w.rect);
+            self.wm.launch(a, b);
+            if let Some(i) = button::controls(r).iter().position(|r| r.contains(x, y)) {
+                self.wm.action([2, 0, 1][i], b)
+            } else if y < r.y + 36 {
+                self.wm.drag = Some((x - r.x, y - r.y))
+            } else if a == App::Settings {
+                for i in 0..2 {
+                    if choices(r, i).contains(x, y) {
+                        self.theme = i as usize;
+                        self.recache = true;
+                    }
+                }
+            }
+            return;
+        }
+        for (i, a) in [App::Terminal, App::Settings].into_iter().enumerate() {
+            if shortcut(b, i as i32).contains(x, y) {
+                self.wm.launch(a, b)
+            }
+        }
+    }
+}

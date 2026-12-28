@@ -1,4 +1,5 @@
 pub enum Key {
+    LaunchTerminal,
     Enter,
     Left,
     Right,
@@ -42,6 +43,7 @@ impl Decoder {
         }
         match code {
             0xe0 => self.extended = true,
+            0x3b => return Some(Key::LaunchTerminal),
             0x0f => return Some(Key::Tab),
             0x3a => self.caps = !self.caps,
             0xe1 => self.skip = 5,

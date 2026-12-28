@@ -41,7 +41,7 @@ pub struct Canvas<'a> {
     offset: u64,
     count: usize,
     pub bounds: Rect,
-    clip: Rect,
+    pub(super) clip: Rect,
 }
 
 impl<'a> Canvas<'a> {
@@ -126,6 +126,73 @@ impl<'a> Canvas<'a> {
         }
         for page in self.pages {
             frames.release(page)
+        }
+    }
+}
+
+impl Canvas<'_> {
+    // Reuse the second half of the frame pool as an immutable wallpaper cache.
+    pub fn cache_background(&mut self) {
+        for i in 0..self.count {
+            self.store(i + self.count, self.load(i))
+        }
+    }
+    // A nine-tap box filter, computed only on theme changes. Read the
+    // original scene and write the cached plane so samples never feed back.
+    pub fn soften_background(&mut self, area: Rect) {
+        let r = self.bounds.intersect(area);
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let mut sums = [0u32; 4];
+                for dy in [-5, 0, 5] {
+                    for dx in [-5, 0, 5] {
+                        let sx = (x + dx).clamp(0, self.bounds.w - 1);
+                        let sy = (y + dy).clamp(0, self.bounds.h - 1);
+                        let p = self.load((sy * self.bounds.w + sx) as usize);
+                        for (sum, byte) in sums.iter_mut().zip(p.to_le_bytes()) {
+                            *sum += u32::from(byte);
+                        }
+                    }
+                }
+                let pixel = u32::from_le_bytes(sums.map(|v| (v / 9) as u8));
+                self.store(self.count + (y * self.bounds.w + x) as usize, pixel);
+            }
+        }
+    }
+    pub fn restore(&mut self, r: Rect) {
+        let r = self.clip.intersect(r);
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let i = (y * self.bounds.w + x) as usize;
+                self.store(i, self.load(i + self.count));
+            }
+        }
+    }
+    pub fn round(&mut self, r: Rect, radius: i32, color: u32, alpha: u8) {
+        let radius = radius.min(r.w / 2).min(r.h / 2).max(0);
+        let area = self.clip.intersect(r);
+        let fg = self.screen.color(color);
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                let dx = (radius - (x - r.x).min(r.right() - 1 - x)).max(0);
+                let dy = (radius - (y - r.y).min(r.bottom() - 1 - y)).max(0);
+                if dx * dx + dy * dy > radius * radius {
+                    continue;
+                }
+                let i = (y * self.bounds.w + x) as usize;
+                let value = if alpha == 255 {
+                    fg
+                } else {
+                    let bg = self.load(i);
+                    let a = u32::from(alpha);
+                    let mut v = 0;
+                    for s in [0, 8, 16, 24] {
+                        v |= ((((bg >> s) & 255) * (255 - a) + ((fg >> s) & 255) * a) / 255) << s
+                    }
+                    v
+                };
+                self.store(i, value);
+            }
         }
     }
 }

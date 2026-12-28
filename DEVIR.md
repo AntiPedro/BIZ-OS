@@ -1,5 +1,16 @@
 # Bız OS geliştirme notları
 
+## v0.5 masaüstü adayı
+
+- Son doğrulanmış sürüm [v0.4, 57892bc](https://github.com/AntiPedro/BIZ-OS/commit/57892bc). [GitHub Actions](https://github.com/AntiPedro/BIZ-OS/actions/runs/52355265089) ve yerel QEMU açılışı başarılı. v0.4 etiketi yerelde oluşturuldu.
+- v0.5 hazırlanırken yerel derleme veya test yapılmadı. Yeni sohbette git status, git log, uzak etiketler ve aynı commit'in Actions sonuçlarını denetle. Onay gelmeden push yapma. Onaylı ilk push sonrasında CI hatası olursa düzelt ve yeni push için yeniden onay al.
+- Bağımsız Rust çekirdeği grafik masaüstüne açılır. Dock veya sol üst menüden uygulama başlatılır. F1 terminali öne getirir. Sol üst pencere düğmeleri kapatır, küçültür ve büyütür. Grafik testinden exit ve Enter ile dönülür.
+- src/desktop içinde olay döngüsü, pencere sırası, Dock, temalar, açılır menüler ve uygulamalar var. src/ui bileşenleri mevcut bitmap font ve çizim yordamlarını kullanıyor. Referans olarak yalnız WacOS genel yerleşimi incelendi. Lisans nedeniyle kod, simge, font ve görsel alma.
+- Tamponun ikinci yarısı masaüstünde duvar kâğıdı önbelleği. Üst çubuk ve Dock altında tema değişiminde dokuz örnekli yumuşatma yapılıyor. Donanım hızlandırma veya cam kırılması yok. Tampon yetmezse metin kipine dönülüyor.
+- Uygulamalar aynı çekirdek adres alanında, uygulama başına tek pencere. Terminalin 2048 karakterlik kayıt alanı oturum boyunca korunur. Gün batımı ve Gece temaları kalıcı değil. US klavye, Türkçe arayüz. Dosya yöneticisi, ağ ve ses yok.
+- CI iki çözünürlükte masaüstü ve terminal penceresi PNG dosyalarını biz-desktop-screenshots paketine, ISO dosyasını biz-os-uefi paketine yükler. İndirme sırasında artifact adına göre seç ve SHA-256 doğrula. Ayrı hata testi ISO'su yayımlanmaz.
+
+## Önceki sürümlerin notları
 ## v0.4 adayının başlangıç noktası
 
 - Depo [AntiPedro/BIZ-OS](https://github.com/AntiPedro/BIZ-OS), dal `main`.
@@ -20,9 +31,3 @@
 - primitives.rs sınırlandırılmış şekiller ve metin, cursor.rs imleç katmanı, mod.rs geçici test sahnesi. Katmanlar dizi sırasıyla çiziliyor, tıklama sondan başa aranıyor. Odak testi var. Pencere yöneticisi veya masaüstü yok.
 - src/ps2.rs iki portu başlatıyor. input.rs klavye ve işaretçi olaylarını yönlendiriyor. mouse.rs standart 3 bayt ve ID 3/4 için 4 bayt paketleri çözüyor. Klavye US, Türkçe glifler görüntülenebiliyor. İmleç yalnız grafik modunda.
 - Terminalde `display` ve `mouse` bilgileri gösterir. `graphics` ile test ekranına geçilir. `exit` yazıp Enter ile terminal kopyası geri yüklenir ve grafik çerçeveleri iade edilir.
-
-## Sonraki adımlar
-
-1. Onaylı push sonrasında aynı commit'in Actions loglarını takip et. Hataları yerelde düzelt, tekrar göndermeden onay al.
-2. .github/workflows/boot.yml içinde 1024×768 yayın adayı, 800×600 geçici ISO ve ayrı hata testi ISO'su var. ci/terminal_test.py seri çıktı, QEMU monitör girişi ve PPM piksellerini kontrol ediyor. Yalnız başarılı yayın ISO'su artifact olarak yükleniyor.
-3. v0.5 için masaüstü referans projesini kullanıcı sağlayacak. Görünüm kararı vermeden önce referansı incele. Şimdilik görev çubuğu, başlat menüsü ve masaüstü ekleme.
