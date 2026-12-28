@@ -13,7 +13,7 @@ pub fn choices(r: Rect, i: i32) -> Rect {
     Rect::new(r.x + 24 + i * 148, r.y + 108, 136, 44)
 }
 
-impl Desktop {
+impl Desktop<'_> {
     pub fn click(&mut self, p: Pointer) {
         let (x, y, b) = (p.x, p.y, self.bounds);
         if y < 32 {

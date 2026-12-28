@@ -10,7 +10,7 @@ use crate::{
 };
 use alloc::format;
 
-impl Desktop {
+impl Desktop<'_> {
     pub fn window(&self, c: &mut Canvas<'_>, w: &Window, t: Theme) {
         let r = w.rect;
         let active = self.wm.active() == Some(w.app);
