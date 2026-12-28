@@ -13,6 +13,7 @@ use alloc::format;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Menu {
+    Controls,
     Apps,
     Window,
 }
@@ -33,6 +34,7 @@ impl Menu {
     }
     pub fn rect(self) -> Rect {
         match self {
+            Self::Controls => Rect::new(0, 0, 0, 0),
             Self::Apps => Rect::new(6, 26, 204, APPS.len() as i32 * 28 + 12),
             Self::Window => Rect::new(180, 26, 202, 96),
         }
@@ -61,16 +63,16 @@ pub fn draw(
     let title = active.map_or("Masaüstü", App::title);
     let (apps, window) = positions(title);
     if let Some(open) = menu {
-        let rect = if open == Menu::Apps {
+        let rect = if open == Menu::Controls {
+            Rect::new(w - 160, 2, 28, 22)
+        } else if open == Menu::Apps {
             Rect::new(apps - 7, 2, window - apps - 6, 20)
         } else {
             Rect::new(window - 7, 2, 69, 20)
         };
         c.round(rect, 5, 0xffffff, 55)
     }
-    for (dx, dy) in [(0, 0), (7, 0), (0, 7), (7, 7)] {
-        c.round(Rect::new(10 + dx, 7 + dy, 5, 5), 2, t.ink, 255);
-    }
+    crate::ui::icon::logo(c, 9, 5, t.ink);
     let mut entry = |x, s: &str, face| {
         font::draw(c, x, 6, s, 0x55525a, face);
         font::draw(c, x, 5, s, t.ink, face);
@@ -81,12 +83,17 @@ pub fn draw(
         entry(window, "Pencere", Face::Body);
     }
     let ram = format!("{} MiB boş", free / 1048576);
-    entry(w - 96 - font::width(Face::Small, &ram), &ram, Face::Small);
+    entry(w - 174 - font::width(Face::Small, &ram), &ram, Face::Small);
     if let Some((h, m, s)) = time {
         let clock = format!("{:02}:{m:02}:{s:02}", (h + 3) % 24);
         entry(w - 14 - font::width(Face::Body, &clock), &clock, Face::Body)
     }
-    if let Some(menu) = menu {
+    super::search::magnifier(c, w - 117, 11);
+    for (dy, dx) in [(7, 3), (14, 10)] {
+        c.round(Rect::new(w - 154, dy, 17, 5), 2, t.ink, 240);
+        c.round(Rect::new(w - 154 + dx, dy + 1, 3, 3), 1, 0x4d535e, 255);
+    }
+    if let Some(menu) = menu.filter(|m| *m != Menu::Controls) {
         let r = menu.rect();
         c.shadow(r, 11, 11);
         c.lens(r, 11, t.glass, |_| 0);
@@ -95,6 +102,7 @@ pub fn draw(
             label(c, r.x + 16, r.y + 12 + i as i32 * 28, s, t.ink)
         };
         match menu {
+            Menu::Controls => {}
             Menu::Apps => {
                 for (i, a) in APPS.iter().enumerate() {
                     item(c, i, a.title())

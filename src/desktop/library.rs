@@ -17,6 +17,7 @@ use crate::{
 pub struct Library {
     section: usize,
     grid: bool,
+    selection: [usize; 2],
 }
 const SECTIONS: [&str; 3] = ["Uygulamalar", "Masaüstü", "Resimler"];
 const TEXT: u32 = 0xf5f5f7;
@@ -49,6 +50,28 @@ impl Library {
             _ => &APPS,
         }
     }
+    pub fn key(&mut self, app: App, key: crate::keyboard::Key) -> Option<App> {
+        use crate::keyboard::Key;
+        let entries = self.entries(app);
+        let stride = if app == App::Launcher || self.grid {
+            4
+        } else {
+            1
+        };
+        let current = &mut self.selection[usize::from(app == App::Launcher)];
+        let last = entries.len().saturating_sub(1);
+        match key {
+            Key::Left => *current = current.saturating_sub(1),
+            Key::Up => *current = current.saturating_sub(stride),
+            Key::Right | Key::Tab => *current = (*current + 1).min(last),
+            Key::Down => *current = (*current + stride).min(last),
+            Key::Home => *current = 0,
+            Key::End => *current = last,
+            Key::Enter => return entries.get(*current).copied(),
+            _ => {}
+        }
+        None
+    }
     fn cell(&self, app: App, r: Rect, index: usize) -> Rect {
         let i = index as i32;
         if app == App::Launcher {
@@ -66,6 +89,7 @@ impl Library {
             for i in 0..SECTIONS.len() {
                 if sidebar(r, i).contains(x, y) {
                     self.section = i;
+                    self.selection[0] = 0;
                     return None;
                 }
             }
@@ -76,10 +100,10 @@ impl Library {
                 }
             }
         }
-        self.entries(app)
-            .iter()
-            .enumerate()
-            .find_map(|(i, &a)| self.cell(app, r, i).contains(x, y).then_some(a))
+        let entries = self.entries(app);
+        let index = (0..entries.len()).find(|&i| self.cell(app, r, i).contains(x, y))?;
+        self.selection[usize::from(app == App::Launcher)] = index;
+        Some(entries[index])
     }
     pub fn draw(&self, c: &mut Canvas<'_>, app: App, r: Rect) {
         let folders = app == App::Folders;
@@ -155,7 +179,9 @@ impl Library {
             let image = folders && self.section == 2;
             let name = if image { "Golden Gate" } else { a.title() };
             if folders && !self.grid {
-                if i % 2 == 1 {
+                if self.selection[0] == i {
+                    c.round(b, 6, 0x087cff, 255)
+                } else if i % 2 == 1 {
                     c.round(b, 6, 0xffffff, 10)
                 }
                 if image {
@@ -169,12 +195,21 @@ impl Library {
                     b.right() - 126,
                     b.y + 10,
                     if image { "Görsel" } else { "Uygulama" },
-                    MUTED,
+                    if self.selection[0] == i { TEXT } else { MUTED },
                 );
             } else {
                 let side = if folders { 54 } else { 72 };
                 let x = b.x + b.w / 2;
                 let tile = Rect::new(x - side / 2, b.y + 4, side, side);
+                if self.selection[usize::from(!folders)] == i {
+                    let width = font::width(Face::Small, name) + 16;
+                    c.round(
+                        Rect::new(x - width / 2, b.y + side + 10, width, 22),
+                        7,
+                        0x087cff,
+                        255,
+                    );
+                }
                 if image {
                     picture(c, tile)
                 } else {

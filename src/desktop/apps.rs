@@ -21,6 +21,11 @@ impl Desktop<'_> {
         c.round(r, 12, t.ink, if active { 110 } else { 60 });
         let inner = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
         c.round(inner, 11, 0x262527, 248);
+        if w.app == App::Folders {
+            c.clipped(Rect::new(r.x + 1, r.y + 1, 162, r.h - 2), |c| {
+                c.round(inner, 11, 0x2d2b2c, 255)
+            });
+        }
         c.clipped(content, |c| {
             c.round(
                 inner,
@@ -33,7 +38,9 @@ impl Desktop<'_> {
                 255,
             )
         });
-        c.round(Rect::new(r.x + 1, r.y + 31, r.w - 2, 1), 0, 0x494749, 90);
+        if w.app != App::Folders {
+            c.round(Rect::new(r.x + 1, r.y + 31, r.w - 2, 1), 0, 0x494749, 90);
+        }
         button::draw(c, r, active);
         crate::ui::label::center(
             c,

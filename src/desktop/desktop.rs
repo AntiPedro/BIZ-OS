@@ -28,6 +28,7 @@ pub(super) struct Desktop<'a> {
     pub(super) library: super::library::Library,
     pub(super) bounds: Rect,
     pub(super) wm: Manager,
+    pub(super) search: Option<super::search::Search>,
     pub(super) menu: Option<Menu>,
     pub(super) theme: usize,
     pub(super) recache: bool,
@@ -64,13 +65,28 @@ impl Desktop<'_> {
                     self.window(c, w, t);
                 }
             }
+            if let Some(search) = &self.search {
+                search.draw(c);
+            }
             self.dock.draw(c, &self.wm, t, self.hover);
             menu_bar::draw(c, &self.wm, t, self.menu, self.time, self.free);
+            if self.menu == Some(Menu::Controls) {
+                self.controls(c, t)
+            }
         });
         c.present(dirty);
     }
     fn pointer(&mut self, p: Pointer, last: Pointer) -> Option<Rect> {
         self.hover = self.dock.hit(self.bounds, p.x, p.y);
+        if let Some(launch) = self.dock.gesture(self.bounds, p) {
+            self.hover = self.dock.hit(self.bounds, p.x, p.y);
+            if let Some(app) = launch {
+                self.wm.launch(app, self.bounds);
+                return Some(self.bounds);
+            }
+            let tray = dock::area(self.bounds);
+            return Some(Rect::new(0, tray.y - 90, self.bounds.w, tray.h + 100));
+        }
         if p.buttons & 1 != 0 && last.buttons & 1 == 0 {
             self.click(p);
             return Some(self.bounds);
@@ -112,6 +128,7 @@ pub fn run(
         wm: Manager::default(),
         library: Default::default(),
         menu: None,
+        search: None,
         theme: 0,
         recache: false,
         term,
@@ -141,11 +158,39 @@ pub fn run(
                 pointer = p;
                 moved = true;
             }
+            Some(Event::Key(crate::keyboard::Key::Search)) => {
+                d.toggle_search();
+                dirty = Some(bounds);
+            }
+            Some(Event::Key(crate::keyboard::Key::Escape)) => {
+                d.menu = None;
+                d.search = None;
+                dirty = Some(bounds);
+            }
             Some(Event::Key(crate::keyboard::Key::LaunchTerminal)) => {
+                d.search = None;
                 d.menu = None;
                 d.wm.launch(App::Terminal, bounds);
                 dirty = Some(bounds);
                 ready = true;
+            }
+            Some(Event::Key(key)) if d.search.is_some() => {
+                if let Some(app) = d.search.as_mut().and_then(|s| s.key(key)) {
+                    d.search = None;
+                    d.wm.launch(app, bounds);
+                }
+                dirty = Some(bounds);
+            }
+            Some(Event::Key(key))
+                if d.menu.is_none()
+                    && matches!(d.wm.active(), Some(App::Launcher | App::Folders)) =>
+            {
+                if let Some(active) = d.wm.active() {
+                    if let Some(app) = d.library.key(active, key) {
+                        d.wm.launch(app, bounds);
+                    }
+                    dirty = Some(bounds);
+                }
             }
             Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Terminal) => {
                 if let Some(line) = d.editor.handle(key) {

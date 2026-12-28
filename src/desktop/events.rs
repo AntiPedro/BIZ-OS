@@ -13,16 +13,55 @@ pub fn choices(r: Rect, i: i32) -> Rect {
 }
 
 impl Desktop<'_> {
+    pub fn toggle_search(&mut self) {
+        self.menu = None;
+        self.search = if self.search.is_some() {
+            None
+        } else {
+            Some(Default::default())
+        };
+    }
     pub fn click(&mut self, p: Pointer) {
         let (x, y, b) = (p.x, p.y, self.bounds);
         if y < 26 {
+            if (b.w - 130..b.w - 100).contains(&x) {
+                self.toggle_search();
+                return;
+            }
+            self.search = None;
+            if x >= b.w - 100 {
+                self.wm.launch(App::Clock, b);
+                self.menu = None;
+                return;
+            }
+            if (b.w - 162..b.w - 130).contains(&x) {
+                self.menu = if self.menu == Some(Menu::Controls) {
+                    None
+                } else {
+                    Some(Menu::Controls)
+                };
+                return;
+            }
             let next = Menu::hit(x, self.wm.active());
             self.menu = if next == self.menu { None } else { next };
             return;
         }
+        if let Some(search) = self.search.take() {
+            if let Some(app) = search.hit(b, x, y) {
+                self.wm.launch(app, b)
+            } else if super::search::Search::bar(b).contains(x, y) {
+                self.search = Some(search)
+            }
+            return;
+        }
         if let Some(menu) = self.menu.take() {
+            if menu == Menu::Controls {
+                self.control_click(x, y);
+                return;
+            }
             if let Some(i) = menu.item(x, y) {
                 match menu {
+                    Menu::Controls => {}
                     Menu::Apps => self.wm.launch(APPS[i], b),
                     Menu::Window => self.wm.action(i, b),
                 }
@@ -30,8 +69,7 @@ impl Desktop<'_> {
             return;
         }
         if let Some(a) = self.dock.hit(b, x, y) {
-            self.dock.launch(a);
-            self.wm.launch(a, b);
+            self.dock.press(a, x, y);
             return;
         }
         if let Some(w) = self

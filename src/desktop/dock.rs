@@ -22,6 +22,9 @@ const APPS: [App; 8] = [
 ];
 #[derive(Default)]
 pub struct Dock {
+    order: Option<[App; APPS.len()]>,
+    press: Option<(App, i32, i32)>,
+    moving: bool,
     growth: [i32; APPS.len()],
     motion: [Spring; APPS.len()],
     last_hover: Option<App>,
@@ -62,7 +65,7 @@ impl Dock {
     pub fn hit(&self, b: Rect, x: i32, y: i32) -> Option<App> {
         let r = area(b);
         let mut left = r.x + 8 - self.growth.iter().sum::<i32>() / 2;
-        for (i, app) in APPS.iter().enumerate() {
+        for (i, app) in self.order.as_ref().unwrap_or(&APPS).iter().enumerate() {
             let width = step(b) + self.growth[i];
             if (left..left + width).contains(&x) && (r.y - self.growth[i]..r.bottom()).contains(&y)
             {
@@ -72,7 +75,39 @@ impl Dock {
         }
         None
     }
-    pub fn launch(&mut self, app: App) {
+    pub fn press(&mut self, app: App, x: i32, y: i32) {
+        self.press = Some((app, x, y));
+        self.moving = false;
+    }
+
+    // Resolve a gesture against fixed slot centres, so magnification can't
+    // reorder neighbouring icons while the pointer is stationary.
+    pub fn gesture(&mut self, b: Rect, p: crate::mouse::Pointer) -> Option<Option<App>> {
+        let (app, x, y) = self.press?;
+        self.moving |= (p.x - x).abs().max((p.y - y).abs()) > 5;
+        if self.moving && (p.y - area(b).y).abs() < step(b) * 2 {
+            let order = self.order.get_or_insert(APPS);
+            let dest = ((p.x - area(b).x - 8) / step(b)).clamp(0, order.len() as i32 - 1) as usize;
+            if let Some(src) = order.iter().position(|a| *a == app) {
+                if src < dest {
+                    order[src..=dest].rotate_left(1)
+                }
+                if src > dest {
+                    order[dest..=src].rotate_right(1)
+                }
+            }
+        }
+        let launch = p.buttons & 1 == 0 && !self.moving;
+        if p.buttons & 1 == 0 {
+            self.press = None;
+            self.moving = false;
+        }
+        if launch {
+            self.launch(app)
+        }
+        Some(launch.then_some(app))
+    }
+    fn launch(&mut self, app: App) {
         self.bounce = Some((app, crate::timer::ticks()))
     }
     pub fn animate(
@@ -139,8 +174,8 @@ impl Dock {
             height * 64 * (r.right() - x) / (r.right() - prev)
         });
         let mut left = r.x + 8;
-        for (i, &app) in APPS.iter().enumerate() {
-            if app == App::About {
+        for (i, &app) in self.order.as_ref().unwrap_or(&APPS).iter().enumerate() {
+            if i == APPS.len() - 1 {
                 c.round(Rect::new(left, r.y + 10, 1, r.h - 20), 0, 0xffffff, 95);
             }
             let slot = s + self.growth[i];
@@ -158,8 +193,12 @@ impl Dock {
                 }
                 _ => 0,
             };
-            let top = r.bottom() - 12 - w - lift;
+            let held = self.press.is_some_and(|(a, _, _)| a == app);
+            let top = r.bottom() - 12 - w - lift - if held && self.moving { 9 } else { 0 };
             icon(c, app, Rect::new(x - w / 2, top, w, w));
+            if held {
+                c.round(Rect::new(x - w / 2, top, w, w), w / 4, 0x111117, 60);
+            }
             if wm.open(app) {
                 c.round(
                     Rect::new(x - 2, r.bottom() - 8, 4, 4),
@@ -172,7 +211,7 @@ impl Dock {
                     255,
                 )
             }
-            if hover == Some(app) {
+            if self.press.is_none() && hover == Some(app) {
                 let width = font::width(Face::Small, app.title()) + 20;
                 let tip = Rect::new(x - width / 2, top - 34, width, 24);
                 c.shadow(tip, 8, 4);

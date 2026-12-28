@@ -115,9 +115,7 @@ def desktop(vm, log, width, height):
 
     def click(tx, ty):
         move(tx, ty)
-        result = button(1)
-        button(0)
-        return result
+        return button(1) + button(0)
 
     def launch(index, name):
         status = click(first + index * step, dock_y)
@@ -145,8 +143,39 @@ def desktop(vm, log, width, height):
             point = first + dx, tray_y + dy
             if restored(*point) != shot(*point):
                 raise AssertionError(f"Dock left a trail at {point}")
+    # Reorder without opening, check the new slot, then restore it.
+    for src, dest in [(2, 3), (3, 2)]:
+        move(first + src * step, dock_y)
+        down = button(1)
+        move(first + dest * step, dock_y)
+        if "FOCUS" in down + button(0):
+            raise AssertionError("Dragging a Dock icon launched it")
+        if src == 2:
+            tx, ty, _, _ = launch(dest, "Terminal")
+            if "CLOSED" not in click(tx + 17, ty + 16):
+                raise AssertionError("Moved Dock icon did not launch Terminal")
+    click(width - 146, 12)
+    pixels(vm, log, width, height, "controls")
+    result = click(width - 290, 150)
+    tile = re.search(r"FOCUS Clock (\d+) (\d+)", result)
+    if not tile or "CLOSED" not in click(int(tile[1])+17, int(tile[2])+16):
+        raise AssertionError(result)
+    click(width - 117, 12)
+    pixels(vm, log, width, height, "search")
+    offset = log.stat().st_size
+    enter(vm, "klasor")
+    result = expect(vm, log, offset, "FOCUS Folders ")
+    found = re.search(r"FOCUS Folders (\d+) (\d+)", result)
+    if not found or "CLOSED" not in click(int(found[1])+17, int(found[2])+16):
+        raise AssertionError(result)
     left, top, w, h = launch(0, "Folders")
     pixels(vm, log, width, height, "folders")
+    offset = log.stat().st_size
+    enter(vm, ["home", "down"])
+    selected = expect(vm, log, offset, "FOCUS About ")
+    child = re.search(r"FOCUS About (\d+) (\d+)", selected)
+    if not child or "CLOSED" not in click(int(child[1])+17, int(child[2])+16):
+        raise AssertionError(selected)
     click(left + 58, top + 150)
     click(left + w - 32, top + 52)
     result = click(left + 245, top + 114)
@@ -217,7 +246,7 @@ def pixels(vm, log, width, height, name):
                 continue
             if parts[:3] != [b"P6", f"{width} {height}".encode(), b"255"]:
                 raise AssertionError("Unexpected QEMU display mode")
-            if name in ("folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name in ("controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
