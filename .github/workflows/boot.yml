@@ -19,9 +19,11 @@ jobs:
       - name: Install build and test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 ovmf
+          sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 ovmf python3-pil fonts-dejavu-core
           rustup target add x86_64-unknown-none --toolchain stable
           rustup component add rustfmt clippy --toolchain stable
+      - name: Rasterize DejaVu outlines
+        run: /usr/bin/python3 ci/type_atlas.py
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
       - name: Lint release kernel

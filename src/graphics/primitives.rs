@@ -72,27 +72,7 @@ impl Canvas<'_> {
         }
     }
 
-    pub fn text(&mut self, mut x: i32, y: i32, text: &str, color: u32) {
-        for ch in text.chars() {
-            if x >= self.bounds.w {
-                break;
-            }
-            for (column, bits) in font::glyph(ch).into_iter().enumerate() {
-                for row in 0..10 {
-                    if bits & (1 << row) != 0 {
-                        self.fill(
-                            Rect::new(
-                                x.saturating_add(column as i32 * 2),
-                                y.saturating_add(row * 2),
-                                2,
-                                2,
-                            ),
-                            color,
-                        );
-                    }
-                }
-            }
-            x = x.saturating_add(12);
-        }
+    pub fn text(&mut self, x: i32, y: i32, text: &str, color: u32) {
+        font::draw(self, x, y, text, color, font::Face::Title)
     }
 }

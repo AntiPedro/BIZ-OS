@@ -137,28 +137,60 @@ impl Canvas<'_> {
             self.store(i + self.count, self.load(i))
         }
     }
-    // A nine-tap box filter, computed only on theme changes. Read the
-    // original scene and write the cached plane so samples never feed back.
+    pub fn blend(&mut self, x: i32, y: i32, rgb: u32, alpha: u8) {
+        if !self.clip.contains(x, y) || alpha == 0 {
+            return;
+        }
+        let i = (y * self.bounds.w + x) as usize;
+        let fg = self.screen.color(rgb);
+        self.store(
+            i,
+            if alpha == 255 {
+                fg
+            } else {
+                super::color::mix(self.load(i), fg, alpha)
+            },
+        );
+    }
+
+    // Separable 17-tap blur. The back plane remains the source for both
+    // passes; the working plane holds just the intermediate horizontal pass.
     pub fn soften_background(&mut self, area: Rect) {
         let r = self.bounds.intersect(area);
+        for y in (r.y - 8).max(0)..(r.bottom() + 8).min(self.bounds.h) {
+            for x in r.x..r.right() {
+                let mut sums = [0u32; 4];
+                for d in -8i32..=8 {
+                    let sx = (x + d).clamp(0, self.bounds.w - 1);
+                    let p = self.load(self.count + (y * self.bounds.w + sx) as usize);
+                    for (v, b) in sums.iter_mut().zip(p.to_le_bytes()) {
+                        *v += u32::from(b) * (9 - d.unsigned_abs())
+                    }
+                }
+                self.store(
+                    (y * self.bounds.w + x) as usize,
+                    u32::from_le_bytes(sums.map(|v| (v / 81) as u8)),
+                );
+            }
+        }
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
                 let mut sums = [0u32; 4];
-                for dy in [-5, 0, 5] {
-                    for dx in [-5, 0, 5] {
-                        let sx = (x + dx).clamp(0, self.bounds.w - 1);
-                        let sy = (y + dy).clamp(0, self.bounds.h - 1);
-                        let p = self.load((sy * self.bounds.w + sx) as usize);
-                        for (sum, byte) in sums.iter_mut().zip(p.to_le_bytes()) {
-                            *sum += u32::from(byte);
-                        }
+                for d in -8i32..=8 {
+                    let sy = (y + d).clamp(0, self.bounds.h - 1);
+                    let p = self.load((sy * self.bounds.w + x) as usize);
+                    for (v, b) in sums.iter_mut().zip(p.to_le_bytes()) {
+                        *v += u32::from(b) * (9 - d.unsigned_abs())
                     }
                 }
-                let pixel = u32::from_le_bytes(sums.map(|v| (v / 9) as u8));
-                self.store(self.count + (y * self.bounds.w + x) as usize, pixel);
+                self.store(
+                    self.count + (y * self.bounds.w + x) as usize,
+                    u32::from_le_bytes(sums.map(|v| (v / 81) as u8)),
+                );
             }
         }
     }
+
     pub fn restore(&mut self, r: Rect) {
         let r = self.clip.intersect(r);
         for y in r.y..r.bottom() {
@@ -168,31 +200,82 @@ impl Canvas<'_> {
             }
         }
     }
+
     pub fn round(&mut self, r: Rect, radius: i32, color: u32, alpha: u8) {
-        let radius = radius.min(r.w / 2).min(r.h / 2).max(0);
+        let radius = radius.min(r.w / 2).min(r.h / 2).clamp(0, 2048);
         let area = self.clip.intersect(r);
-        let fg = self.screen.color(color);
         for y in area.y..area.bottom() {
             for x in area.x..area.right() {
-                let dx = (radius - (x - r.x).min(r.right() - 1 - x)).max(0);
-                let dy = (radius - (y - r.y).min(r.bottom() - 1 - y)).max(0);
-                if dx * dx + dy * dy > radius * radius {
-                    continue;
-                }
-                let i = (y * self.bounds.w + x) as usize;
-                let value = if alpha == 255 {
-                    fg
-                } else {
-                    let bg = self.load(i);
-                    let a = u32::from(alpha);
-                    let mut v = 0;
-                    for s in [0, 8, 16, 24] {
-                        v |= ((((bg >> s) & 255) * (255 - a) + ((fg >> s) & 255) * a) / 255) << s
+                let dx = radius - (x - r.x).min(r.right() - 1 - x);
+                let dy = radius - (y - r.y).min(r.bottom() - 1 - y);
+                let mut opacity = alpha;
+                if dx > 0 && dy > 0 {
+                    // Sample just the curved boundary at subpixel centers.
+                    let mut n = 0;
+                    for a in [1, 3, 5, 7] {
+                        for b in [1, 3, 5, 7] {
+                            n += u32::from(
+                                (8 * dx - a).pow(2) + (8 * dy - b).pow(2) <= (8 * radius).pow(2),
+                            );
+                        }
                     }
-                    v
-                };
-                self.store(i, value);
+                    opacity = ((u32::from(alpha) * n + 8) / 16) as u8;
+                }
+                self.blend(x, y, color, opacity)
             }
+        }
+    }
+
+    // Subpixel coverage for short vector strokes in icons and controls.
+    pub fn stroke(&mut self, a: (i32, i32), b: (i32, i32), weight: i32, color: u32) {
+        let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+        let den = (vx * vx + vy * vy).max(1);
+        let pad = weight / 2 + 2;
+        for y in a.1.min(b.1) - pad..=a.1.max(b.1) + pad {
+            for x in a.0.min(b.0) - pad..=a.0.max(b.0) + pad {
+                let (dx, dy) = (x - a.0, y - a.1);
+                let t = ((dx * vx + dy * vy).clamp(0, den) * 256) / den;
+                let distance = ((dx * 256 - t * vx).pow(2) + (dy * 256 - t * vy).pow(2)).isqrt();
+                self.blend(
+                    x,
+                    y,
+                    color,
+                    ((weight + 1) * 128 - distance).clamp(0, 255) as u8,
+                );
+            }
+        }
+    }
+
+    pub fn shadow(&mut self, r: Rect, radius: i32, spread: i32) {
+        // Nested low-opacity contours. Skip the opaque interior.
+        for d in (1..=spread).rev() {
+            let a = Rect::new(r.x - d, r.y - d + spread / 3, r.w + 2 * d, r.h + 2 * d);
+            let opacity = ((spread + 1 - d) * 16 / spread) as u8;
+            for strip in [
+                Rect::new(a.x, a.y, a.w, spread + radius),
+                Rect::new(a.x, a.bottom() - spread - radius, a.w, spread + radius),
+                Rect::new(a.x, a.y + spread + radius, d, a.h - 2 * (spread + radius)),
+                Rect::new(
+                    r.right(),
+                    a.y + spread + radius,
+                    d,
+                    a.h - 2 * (spread + radius),
+                ),
+            ] {
+                self.clipped(strip, |c| c.round(a, radius + d, 0x050811, opacity))
+            }
+        }
+    }
+}
+impl Canvas<'_> {
+    pub(super) fn overlay(&self, x: i32, y: i32, rgb: u32, alpha: u8) {
+        if self.bounds.contains(x, y) {
+            let bg = self.load((y * self.bounds.w + x) as usize);
+            self.screen.write_raw(
+                x as usize,
+                y as usize,
+                super::color::mix(bg, self.screen.color(rgb), alpha),
+            );
         }
     }
 }

@@ -89,9 +89,9 @@ def hotkey(vm, log):
 
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
-    step = min(76, max(52, width // 14))
-    first = (width - step * 4 - 20) // 2 + 10 + step // 2
-    dock_y = height - 22 - step // 2
+    step = min(56, max(46, width // 18))
+    first = (width - step * 4 - 16) // 2 + 8 + step // 2
+    dock_y = height - 16 - step // 2
     shot = pixels(vm, log, width, height, "desktop")
     if shot(first, dock_y) == shot(0, dock_y):
         raise AssertionError("Missing Dock icon")
@@ -126,6 +126,12 @@ def desktop(vm, log, width, height):
             raise AssertionError(status)
         return tuple(map(int, match.groups()))
 
+    move(first + step, dock_y)
+    time.sleep(0.5)
+    hover = pixels(vm, log, width, height, "dock-hover")
+    px, py = first + step, height - step - 20
+    if hover(px, py) == shot(px, py):
+        raise AssertionError("Dock did not expand on pointer hover")
     left, top, w, h = launch(1, "About")
     move(left + 120, top + 18)
     button(1)
@@ -134,21 +140,22 @@ def desktop(vm, log, width, height):
     if f"DROPPED {left + 36} {top + 24}" not in dropped:
         raise AssertionError(dropped)
     left, top = left + 36, top + 24
-    if pixels(vm, log, width, height, "window")(left + 19, top + 13) != "e08078":
+    if pixels(vm, log, width, height, "window")(left + 17, top + 16) != "ff605c":
         raise AssertionError("Moved window is missing its close button")
-    if "CLOSED" not in click(left + 19, top + 17):
+    if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Close failed")
     left, top, _, _ = launch(2, "Info")
-    if "MINIMIZED" not in click(left + 42, top + 17):
+    if "MINIMIZED" not in click(left + 36, top + 16):
         raise AssertionError("Minimize failed")
     left, top, _, _ = launch(3, "Settings")
-    click(left + 190, top + 125)
-    if "CLOSED" not in click(left + 19, top + 17):
+    pixels(vm, log, width, height, "settings")
+    click(left + 290, top + 125)
+    if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Settings close failed")
     left, top, _, _ = launch(0, "Terminal")
-    if "RESIZED" not in click(left + 65, top + 17):
+    if "RESIZED" not in click(left + 55, top + 17):
         raise AssertionError("Maximize failed")
-    if "RESIZED" not in click(6 + 65, 38 + 17):
+    if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
     check(vm, log, "version", "Bız OS Kernel v0.5")
     pixels(vm, log, width, height, "terminal-window")
@@ -159,7 +166,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("System menu did not launch About")
     if "FOCUS Terminal" not in click(left + 12, top + 55):
         raise AssertionError("Terminal did not come to front")
-    click(293, 16)
+    click(238, 12)
     if "MINIMIZED" not in click(200, 50):
         raise AssertionError("Active window menu failed")
     launch(0, "Terminal")
@@ -178,7 +185,7 @@ def pixels(vm, log, width, height, name):
                 continue
             if parts[:3] != [b"P6", f"{width} {height}".encode(), b"255"]:
                 raise AssertionError("Unexpected QEMU display mode")
-            if name in ("desktop", "terminal-window"):
+            if name in ("desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)

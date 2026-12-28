@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p build/root/{boot,EFI/BOOT}
+cp /usr/share/doc/fonts-dejavu-core/copyright build/root/DejaVu-LICENSE.txt
 cp target/x86_64-unknown-none/release/biz-os build/root/boot/
 sed "s/1024x768x32/${2:-1024x768x32}/" limine.conf > build/root/limine.conf
 base=https://raw.githubusercontent.com/limine-bootloader/limine/ee5d29cd0a8034612dcd1df3f00052480db785c5

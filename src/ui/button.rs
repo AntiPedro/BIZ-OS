@@ -1,25 +1,16 @@
 use crate::graphics::canvas::{Canvas, Rect};
 pub fn controls(r: Rect) -> [Rect; 3] {
-    [0, 1, 2].map(|i| Rect::new(r.x + 12 + i * 23, r.y + 10, 15, 15))
+    [0, 1, 2].map(|i| Rect::new(r.x + 9 + i * 19, r.y + 8, 16, 16))
 }
 pub fn draw(c: &mut Canvas<'_>, r: Rect, active: bool) {
-    for (i, button) in controls(r).into_iter().enumerate() {
-        let color = if active {
-            [0xe08078, 0xe2b76e, 0x76c6ac][i]
+    for (i, b) in controls(r).into_iter().enumerate() {
+        let ink = if active {
+            [0xff605c, 0xffbd44, 0x32c84c][i]
         } else {
-            0x81919f
+            0x77777a
         };
-        c.round(button, 7, color, 255);
-        let x = button.x + 4;
-        let y = button.y + 4;
-        let dark = 0x273649;
-        match i {
-            0 => {
-                c.line((x, y), (x + 6, y + 6), dark);
-                c.line((x, y + 6), (x + 6, y), dark)
-            }
-            1 => c.fill(Rect::new(x, y + 3, 7, 1), dark),
-            _ => c.outline(Rect::new(x, y, 7, 7), dark),
-        }
+        c.round(Rect::new(b.x + 1, b.y + 1, 14, 14), 7, 0x101113, 110);
+        c.round(Rect::new(b.x + 2, b.y + 2, 12, 12), 6, ink, 255);
+        c.round(Rect::new(b.x + 5, b.y + 3, 6, 2), 1, 0xffffff, 50);
     }
 }

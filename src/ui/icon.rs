@@ -4,56 +4,62 @@ use crate::{
 };
 
 pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
-    for (dx, dy, w) in [(0, 0, 12), (5, 8, 13), (0, 16, 12)] {
-        c.round(Rect::new(x + dx, y + dy, w, 4), 2, ink, 255);
+    for (a, b) in [
+        ((2, 1), (2, 15)),
+        ((2, 1), (10, 1)),
+        ((10, 1), (14, 5)),
+        ((14, 5), (10, 8)),
+        ((6, 8), (11, 8)),
+        ((11, 8), (15, 12)),
+        ((15, 12), (11, 15)),
+        ((11, 15), (2, 15)),
+    ] {
+        c.stroke((x + a.0, y + a.1), (x + b.0, y + b.1), 2, ink);
     }
-    c.fill(Rect::new(x, y + 2, 3, 16), ink);
-    c.line((x + 12, y + 1), (x + 17, y + 9), ink);
-    c.line((x + 17, y + 9), (x + 12, y + 18), ink);
 }
+
 pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
-    let white = 0xf4f8ff;
-    let tint = match app {
-        App::Terminal => 0x233750,
-        App::About => 0x417f86,
-        App::Info => 0x546fa6,
-        App::Settings => 0x776591,
+    let (top, base) = match app {
+        App::Terminal => (0x586473, 0x101620),
+        App::About => (0x66d3e8, 0x2758c1),
+        App::Info => (0x40565e, 0x142831),
+        App::Settings => (0xd9e0ec, 0x687688),
     };
-    c.round(r, r.w / 4, tint, 255);
-    c.round(
-        Rect::new(r.x + 2, r.y + 2, r.w - 4, r.h / 2),
-        r.w / 5,
-        white,
-        20,
-    );
+    let radius = r.w * 24 / 100;
+    c.shadow(r, radius, 4);
+    c.round(r, radius, 0xf4fbff, 225);
+    let body = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+    for row in 0..body.h {
+        let color = crate::desktop::theme::mix(top, base, (row * 255 / body.h) as u32);
+        c.clipped(Rect::new(body.x, body.y + row, body.w, 1), |c| {
+            c.round(body, radius - 1, color, 255)
+        });
+    }
     let x = r.x + r.w / 2;
     let y = r.y + r.h / 2;
-    let a = r.w / 4;
+    let u = r.w / 4;
+    let weight = (r.w / 16).max(2);
+    let white = 0xfafbff;
     match app {
         App::Terminal => {
-            for i in 0..3 {
-                c.line((x - a + i, y - a / 2), (x - a / 3 + i, y), white);
-                c.line((x - a / 3 + i, y), (x - a + i, y + a / 2), white);
-            }
-            c.fill(Rect::new(x + 1, y + a / 2, a, 3), white);
+            c.stroke((x - u, y - u / 2), (x - u / 3, y), weight, white);
+            c.stroke((x - u / 3, y), (x - u, y + u / 2), weight, white);
+            c.stroke((x, y + u / 2), (x + u, y + u / 2), weight, white);
         }
-        App::About => logo(c, x - 9, y - 10, white),
+        App::About => logo(c, x - 8, y - 8, white),
         App::Info => {
-            for i in 0..3 {
-                let h = a * (i + 2) / 3;
-                c.round(
-                    Rect::new(x - a + i * a * 3 / 4, y + a - h, a / 2, h),
-                    2,
-                    white,
-                    255,
-                );
+            for (i, col) in [0x79d8ff, 0x73edc2, 0xffbc72].into_iter().enumerate() {
+                let xx = x - u + i as i32 * u;
+                c.stroke((xx, y + u - 2), (xx, y - i as i32 * u / 2), weight + 2, col);
             }
         }
         App::Settings => {
-            for i in -1..=1 {
-                let yy = y + i * a * 3 / 4;
-                c.fill(Rect::new(x - a, yy, 2 * a, 2), white);
-                c.round(Rect::new(x + i * a / 2 - 3, yy - 2, 6, 6), 2, white, 255);
+            for (i, off) in [-1, 1, 0].into_iter().enumerate() {
+                let yy = y + (i as i32 - 1) * u * 3 / 4;
+                c.stroke((x - u, yy), (x + u, yy), weight, 0x354255);
+                let xx = x + off * u / 2;
+                c.round(Rect::new(xx - 4, yy - 3, 8, 8), 4, 0x3c4756, 160);
+                c.round(Rect::new(xx - 3, yy - 3, 6, 6), 3, white, 255);
             }
         }
     }

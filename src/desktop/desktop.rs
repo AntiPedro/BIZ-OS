@@ -20,7 +20,7 @@ use crate::{
     system::{self, System},
     terminal::Terminal,
     timer,
-    ui::{icon::icon, label::label},
+    ui::{icon::icon, label::center},
 };
 use core::fmt::Write;
 
@@ -35,7 +35,7 @@ pub(super) struct Desktop<'a> {
     pub(super) ram: u64,
     pub(super) free: u64,
     pub(super) mouse: bool,
-    dock: Dock,
+    pub(super) dock: Dock,
     hover: Option<App>,
     time: Option<(u8, u8, u8)>,
 }
@@ -46,17 +46,19 @@ impl Desktop<'_> {
             c.restore(dirty);
             for (i, app) in [App::Terminal, App::Settings].into_iter().enumerate() {
                 let r = shortcut(self.bounds, i as i32);
-                icon(c, app, Rect::new(r.x + 50, r.y, 44, 44));
-                let x = r.x + 72 - app.title().chars().count() as i32 * 4;
-                label(c, x + 1, r.y + 51, app.title(), t.glass);
-                label(c, x, r.y + 50, app.title(), t.ink);
+                let x = r.x + r.w / 2;
+                let side = (self.bounds.w / 22).clamp(36, 48);
+                icon(c, app, Rect::new(x - side / 2, r.y, side, side));
+                let face = graphics::font::Face::Small;
+                center(c, x + 1, r.y + side + 6, app.title(), 0x131b2c, face);
+                center(c, x, r.y + side + 5, app.title(), t.ink, face);
             }
             for w in &self.wm.windows {
                 if !w.hidden
-                    && w.rect.x - 4 < dirty.right()
-                    && w.rect.right() + 4 > dirty.x
-                    && w.rect.y < dirty.bottom()
-                    && w.rect.bottom() + 8 > dirty.y
+                    && w.rect.x - 16 < dirty.right()
+                    && w.rect.right() + 16 > dirty.x
+                    && w.rect.y - 16 < dirty.bottom()
+                    && w.rect.bottom() + 22 > dirty.y
                 {
                     self.window(c, w, t);
                 }
@@ -67,7 +69,7 @@ impl Desktop<'_> {
         c.present(dirty);
     }
     fn pointer(&mut self, p: Pointer, last: Pointer) -> Option<Rect> {
-        self.hover = dock::hit(self.bounds, p.x, p.y);
+        self.hover = self.dock.hit(self.bounds, p.x, p.y);
         if p.buttons & 1 != 0 && last.buttons & 1 == 0 {
             self.click(p);
             return Some(self.bounds);
@@ -82,13 +84,13 @@ impl Desktop<'_> {
             let old = self.wm.front()?.rect;
             self.wm.move_to(p.x, p.y, self.bounds);
             let new = self.wm.front()?.rect;
-            let x = old.x.min(new.x) - 5;
-            let y = old.y.min(new.y);
+            let x = old.x.min(new.x) - 16;
+            let y = old.y.min(new.y) - 16;
             return Some(Rect::new(
                 x,
                 y,
-                old.right().max(new.right()) - x + 6,
-                old.bottom().max(new.bottom()) - y + 9,
+                old.right().max(new.right()) - x + 16,
+                old.bottom().max(new.bottom()) - y + 22,
             ));
         }
         None
@@ -183,7 +185,7 @@ pub fn run(
         }
         if d.dock.animate(d.hover, now) {
             let r = dock::area(bounds);
-            d.paint(c, Rect::new(0, r.y - 42, bounds.w, r.h + 44));
+            d.paint(c, Rect::new(0, r.y - 82, bounds.w, r.h + 94));
             cursor::draw(c, pointer);
         }
         if let Some(r) = dirty {

@@ -1,5 +1,4 @@
 use super::{
-    dock,
     menu_bar::Menu,
     window_manager::{App, APPS},
     Desktop,
@@ -7,19 +6,19 @@ use super::{
 use crate::{graphics::canvas::Rect, mouse::Pointer, ui::button};
 
 pub fn shortcut(b: Rect, i: i32) -> Rect {
-    Rect::new(b.w - 148, 48 + i * 84, 144, 78)
+    Rect::new(b.w - 114, 42 + i * 82, 110, 74)
 }
 pub fn choices(r: Rect, i: i32) -> Rect {
-    Rect::new(r.x + 24 + i * 148, r.y + 108, 136, 44)
+    Rect::new(r.x + 22 + i * 198, r.y + 85, 186, 106)
 }
 
 impl Desktop<'_> {
     pub fn click(&mut self, p: Pointer) {
         let (x, y, b) = (p.x, p.y, self.bounds);
-        if y < 32 {
-            let next = if x < 100 {
+        if y < 24 {
+            let next = if x < 92 {
                 Some(Menu::Apps)
-            } else if (100..370).contains(&x) && self.wm.active().is_some() {
+            } else if (92..277).contains(&x) && self.wm.active().is_some() {
                 Some(Menu::Window)
             } else {
                 None
@@ -36,7 +35,8 @@ impl Desktop<'_> {
             }
             return;
         }
-        if let Some(a) = dock::hit(b, x, y) {
+        if let Some(a) = self.dock.hit(b, x, y) {
+            self.dock.launch(a);
             self.wm.launch(a, b);
             return;
         }
@@ -51,7 +51,7 @@ impl Desktop<'_> {
             self.wm.launch(a, b);
             if let Some(i) = button::controls(r).iter().position(|r| r.contains(x, y)) {
                 self.wm.action([2, 0, 1][i], b)
-            } else if y < r.y + 36 {
+            } else if y < r.y + 32 {
                 self.wm.drag = Some((x - r.x, y - r.y))
             } else if a == App::Settings {
                 for i in 0..2 {

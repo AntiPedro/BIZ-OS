@@ -1,5 +1,13 @@
 # Bız OS geliştirme notları
 
+## v0.5 görünüm güncellemesi
+
+- Çalışan temel sürüm 2e6439b, yerel v0.5 etiketi. Önceki testler [Actions 52360433294](https://github.com/AntiPedro/BIZ-OS/actions/runs/52360433294) üzerinde geçti. Bu yeni arayüz değişikliklerinin durumunu son commit üzerinden ayrıca kontrol et.
+- Golden Gate tema ekranları ve tanıtım videosu yerleşim referansıdır. WacOS dosyaları projeye dahil edilmedi. Duvar kâğıdı, simgeler ve bileşenler Bız OS için üretildi.
+- CI, Ubuntu paketlerindeki DejaVu Sans ve Mono gliflerini ci/type_atlas.py ile build/type.bin dosyasına dönüştürür. Python ve Pillow yalnızca derleme sunucusunda kullanılır. ISO içinde DejaVu-LICENSE.txt bulunur. Eski 5x7 glif tablosu kaldırıldı.
+- Yazı atlası 108 karakter ve beş stil içerir. Tam Unicode veya değişken DPI desteği yoktur. Saydamlık yazılımsaldır, bulanıklık duvar kâğıdı önbelleği üzerinde hesaplanır. Optik kırılma yoktur.
+- İnceleme için her çözünürlükte desktop, dock-hover, window, settings ve terminal-window PNG çıktılarını kullan. Güncelleme için kullanıcı onayı gelmeden push yapma.
+
 ## v0.5 masaüstü adayı
 
 - Son doğrulanmış sürüm [v0.4, 57892bc](https://github.com/AntiPedro/BIZ-OS/commit/57892bc). [GitHub Actions](https://github.com/AntiPedro/BIZ-OS/actions/runs/52355265089) ve yerel QEMU açılışı başarılı. v0.4 etiketi yerelde oluşturuldu.

@@ -16,36 +16,32 @@ impl Desktop<'_> {
         let active = self.wm.active() == Some(w.app);
         let x = r.x + 24;
         let y = r.y + 56;
-        let content = Rect::new(r.x + 2, r.y + 36, r.w - 4, r.h - 40);
-        c.round(
-            Rect::new(r.x - 4, r.y + 3, r.w + 8, r.h + 5),
-            17,
-            0x07101d,
-            65,
-        );
-        c.round(r, 13, if active { t.accent } else { t.ink }, 155);
-        c.round(
-            Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2),
-            12,
-            t.glass,
-            246,
-        );
-        c.fill(
-            content,
-            if w.app == App::Terminal {
-                0x101a29
-            } else {
-                t.glass
-            },
-        );
+        let content = Rect::new(r.x + 1, r.y + 32, r.w - 2, r.h - 33);
+        c.shadow(r, 12, if active { 15 } else { 9 });
+        c.round(r, 12, t.ink, if active { 110 } else { 60 });
+        let inner = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+        c.round(inner, 11, 0x333439, 249);
+        c.clipped(content, |c| {
+            c.round(
+                inner,
+                11,
+                if w.app == App::Terminal {
+                    0x151619
+                } else {
+                    t.glass
+                },
+                255,
+            )
+        });
+        c.round(Rect::new(r.x + 1, r.y + 31, r.w - 2, 1), 0, 0x070810, 145);
         button::draw(c, r, active);
-        let name = w.app.title();
-        label(
+        crate::ui::label::center(
             c,
-            r.x + r.w / 2 - name.chars().count() as i32 * 4,
-            r.y + 11,
-            name,
+            r.x + r.w / 2,
+            r.y + 8,
+            w.app.title(),
             t.ink,
+            crate::graphics::font::Face::Bold,
         );
         c.clipped(content, |c| match w.app {
             App::Terminal => self.term.paint(c, content, &self.editor),
@@ -74,13 +70,54 @@ impl Desktop<'_> {
                 }
             }
             App::Settings => {
-                label(c, x, y, "Görünüm", t.ink);
+                use crate::graphics::font::{draw, Face};
+                use crate::ui::label::center;
+                draw(c, x, y, "Görünüm", t.ink, Face::Bold);
                 for (i, name) in ["Gün batımı", "Gece"].iter().enumerate() {
                     let b = choices(r, i as i32);
-                    c.round(b, 9, if i == self.theme { t.accent } else { t.ink }, 255);
-                    label(c, b.x + 18, b.y + 15, name, t.glass);
+                    let preview = super::theme::THEMES[i];
+                    c.round(
+                        b,
+                        11,
+                        if i == self.theme { t.accent } else { 0x494a50 },
+                        255,
+                    );
+                    let card = Rect::new(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
+                    c.round(card, 9, 0x303136, 255);
+                    for row in 0..68 {
+                        let ink = if row < 46 {
+                            super::theme::mix(preview.sky, preview.horizon, (row * 255 / 46) as u32)
+                        } else {
+                            super::theme::mix(
+                                preview.horizon,
+                                preview.sea,
+                                ((row - 46) * 11) as u32,
+                            )
+                        };
+                        c.clipped(Rect::new(card.x, card.y + row, card.w, 1), |c| {
+                            c.round(card, 9, ink, 255)
+                        });
+                    }
+                    c.round(Rect::new(b.x + 38, b.y + 22, 17, 17), 8, preview.sun, 255);
+                    c.round(Rect::new(b.x + 76, b.y + 13, 84, 46), 6, preview.glass, 230);
+                    for n in 0..3 {
+                        c.round(
+                            Rect::new(b.x + 82 + n * 7, b.y + 18, 4, 4),
+                            2,
+                            [0xff605c, 0xffbd44, 0x32c84c][n as usize],
+                            255,
+                        );
+                    }
+                    center(c, b.x + b.w / 2, b.y + 79, name, t.ink, Face::Body);
                 }
-                label(c, x, y + 124, "Seçim bu oturum için geçerlidir.", t.ink);
+                draw(
+                    c,
+                    x,
+                    y + 154,
+                    "Seçim bu oturum için geçerlidir.",
+                    0xc2c5ce,
+                    Face::Small,
+                );
             }
         });
     }

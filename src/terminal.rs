@@ -195,7 +195,14 @@ impl Terminal<'_> {
                 let x = r.x + 10 + col as i32 * 8;
                 let y = r.y + 6 + (row - top) as i32 * 17;
                 let ink = [SKY, WHITE, MINT, GOLD, RED][(v >> 24) as usize];
-                crate::ui::label::label(c, x, y, ch.encode_utf8(&mut [0; 4]), ink);
+                crate::graphics::font::draw(
+                    c,
+                    x,
+                    y,
+                    ch.encode_utf8(&mut [0; 4]),
+                    ink,
+                    crate::graphics::font::Face::Mono,
+                );
                 if i == h.len() + e.cursor {
                     c.fill(crate::graphics::canvas::Rect::new(x, y + 14, 7, 2), SKY)
                 }
