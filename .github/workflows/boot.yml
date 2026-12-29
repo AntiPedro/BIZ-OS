@@ -19,7 +19,7 @@ jobs:
       - name: Install build and test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 ovmf python3-pil fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends nasm xorriso qemu-system-x86 ovmf python3-pil fonts-dejavu-core
           rustup target add x86_64-unknown-none --toolchain stable
           rustup component add rustfmt clippy --toolchain stable
       - name: Prepare licensed fonts and original Bız icons
@@ -31,6 +31,10 @@ jobs:
           /usr/bin/python3 ci/type_atlas.py
           /usr/bin/python3 ci/icons.py
           /usr/bin/python3 ci/wallpaper.py
+      - name: Assemble and package independent Bız OS applications
+        run: |
+          nasm -f bin apps/sum.asm -o build/sum.bin
+          python3 ci/pack_biz.py build/sum.bin build/sum.biz --entry 2
       - name: Check formatting
         run: cargo +stable fmt --all -- --check
       - name: Lint release kernel
@@ -69,6 +73,12 @@ jobs:
         with:
           name: biz-desktop-screenshots
           path: build/*.png
+          if-no-files-found: error
+      - name: Publish tested Bız OS applications
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: biz-apps
+          path: build/sum.biz
           if-no-files-found: error
       - name: Publish tested ISO
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

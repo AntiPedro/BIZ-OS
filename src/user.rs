@@ -56,7 +56,7 @@ impl Space {
         }
     }
 
-    pub fn prepare(self, mode: usize) -> [usize; 5] {
+    pub fn prepare(self, mode: usize, image: Option<&crate::biz::Image<'_>>) -> [usize; 5] {
         extern "C" {
             static user_begin: u8;
             static user_end: u8;
@@ -70,6 +70,13 @@ impl Space {
             let code = self.code as *mut u8;
             code.write_bytes(0, PAGE as usize);
             (self.stack as *mut u8).write_bytes(0, PAGE as usize);
+            if let Some(app) = image {
+                // Parser caps code at 4076 bytes and entry inside the RX page.
+                let bytes = app.code();
+                assert!(bytes.len() <= PAGE as usize && app.entry() < bytes.len());
+                code.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+                return [CODE + app.entry(), 0x23, 0x202, TOP, 0x1b];
+            }
             code.copy_from_nonoverlapping(start, len);
             #[cfg(feature = "scheduler-tests")]
             if mode != 0 {

@@ -252,7 +252,7 @@ pub fn run(
                         pointer = input.mouse.state;
                         dirty = Some(bounds);
                     } else {
-                        commands::run(&mut d.term, &line, sys, frames, input)
+                        commands::run(&mut d.term, &line, sys, frames, input, &d.files.fs)
                     }
                     d.term.prompt();
                 }

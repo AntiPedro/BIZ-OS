@@ -26,6 +26,12 @@ enum Kind {
     Pulse,
     Once,
     User,
+    Biz,
+}
+impl Kind {
+    fn is_user(self) -> bool {
+        matches!(self, Self::User | Self::Biz)
+    }
 }
 #[derive(Clone, Copy)]
 struct Slot {
@@ -103,9 +109,16 @@ extern "C" {
 }
 
 fn spawn(kind: Kind) -> Result<u64, &'static str> {
-    launch(kind, 0)
+    launch(kind, 0, None)
 }
-fn launch(kind: Kind, mode: usize) -> Result<u64, &'static str> {
+pub fn start_app(image: &crate::biz::Image<'_>) -> Result<u64, &'static str> {
+    launch(Kind::Biz, 0, Some(image))
+}
+fn launch(
+    kind: Kind,
+    mode: usize,
+    image: Option<&crate::biz::Image<'_>>,
+) -> Result<u64, &'static str> {
     exclusive(|t| {
         let i = (1..N)
             .find(|&i| t.slots[i].state == State::Exited)
@@ -115,8 +128,8 @@ fn launch(kind: Kind, mode: usize) -> Result<u64, &'static str> {
         let end = top(i);
         let low = end - paging::STACK_BYTES;
         let sp = end - FRAME;
-        let frame = if kind == Kind::User {
-            t.spaces[i].prepare(mode)
+        let frame = if kind.is_user() {
+            t.spaces[i].prepare(mode, image)
         } else {
             [job_start as *const () as usize, 8, 0x202, end, 16]
         };
@@ -180,7 +193,7 @@ extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
     exclusive(|t| {
         let i = t.current;
         let job = t.slots[i];
-        assert_eq!(job.kind, Kind::User);
+        assert!(job.kind.is_user());
         regs[14] = match regs[14] {
             1 => job.pid,
             2 => timer::ticks(),
@@ -202,7 +215,7 @@ extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
 extern "C" fn biz_user_fault(vector: u64, error: u64, rip: u64, addr: u64) {
     let pid = exclusive(|t| {
         let i = t.current;
-        assert_eq!(t.slots[i].kind, Kind::User);
+        assert!(t.slots[i].kind.is_user());
         t.slots[i].fault = vector;
         WORK[i].store(error, Relaxed);
         t.slots[i].pid
@@ -242,7 +255,7 @@ extern "C" fn biz_schedule(sp: usize, reason: usize) -> usize {
             if reason == 0 && old != i {
                 t.slots[old].cuts = t.slots[old].cuts.saturating_add(1);
             }
-            let user = t.slots[i].kind == Kind::User;
+            let user = t.slots[i].kind.is_user();
             if user {
                 crate::interrupts::set_rsp0(top(i));
             }
@@ -294,7 +307,7 @@ extern "C" fn biz_job() -> ! {
             // SAFETY: no live resources; the retired stack will not resume.
             unsafe { asm!("int 0x81",in("rax") 2usize,options(noreturn)) }
         }
-        Kind::Kernel | Kind::User => unreachable!(),
+        Kind::Kernel | Kind::User | Kind::Biz => unreachable!(),
     }
 }
 
@@ -321,7 +334,7 @@ pub fn command(cmd: &str, args: &str, out: &mut impl Write) {
                 "once" => Kind::Once,
                 "user" => Kind::User,
                 _ => {
-                    let _ = writeln!(out, "run counter|pulse|once|user");
+                    let _ = writeln!(out, "run counter|pulse|once|user|<file.biz>");
                     return;
                 }
             };
@@ -401,7 +414,7 @@ pub fn check() {
     }
     crate::serial::send("RING3 SYSCALL ISOLATION OK\n");
     for (mode, vector, error) in [(1, 14, 5), (2, 14, 7), (3, 14, 21), (4, 13, 0)] {
-        launch(Kind::User, mode).unwrap();
+        launch(Kind::User, mode, None).unwrap();
         wait(|| exclusive(|t| t.slots[1].state == State::Exited));
         assert_eq!(exclusive(|t| t.slots[1].fault), vector);
         assert_eq!(WORK[1].load(Relaxed), error);
@@ -411,4 +424,16 @@ pub fn check() {
     assert_eq!(WORK[1].load(Relaxed), last);
     assert_eq!(crate::user::root(), exclusive(|t| t.kernel));
     crate::serial::send("USER FAULT RECOVERY OK\n");
+    crate::biz::check();
+    let fs = crate::biz::volume();
+    for _ in 0..2 {
+        let pid = crate::biz::run(&fs, "/sum.biz").unwrap();
+        wait(|| exclusive(|t| t.slots[1].state == State::Exited));
+        let slot = exclusive(|t| t.slots[1]);
+        assert_eq!(slot.pid, pid);
+        assert_eq!(slot.kind, Kind::Biz);
+        assert_eq!(slot.fault, 0);
+        assert_eq!(WORK[1].load(Relaxed), 55);
+    }
+    crate::serial::send("BIZ RING3 EXIT 55 OK\n");
 }

@@ -2,6 +2,7 @@
 set -euo pipefail
 mkdir -p build/root/{boot,EFI/BOOT}
 cp /usr/share/doc/fonts-dejavu-core/copyright build/root/DejaVu-LICENSE.txt
+cp build/sum.biz build/root/boot/
 cp build/Inter-OFL.txt build/root/
 cp target/x86_64-unknown-none/release/biz-os build/root/boot/
 sed "s/1280x720x32/${2:-1280x720x32}/" limine.conf > build/root/limine.conf

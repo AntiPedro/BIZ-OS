@@ -1,19 +1,19 @@
 # Launch the verified release artifact placed in the project's build/vm folder.
 $ErrorActionPreference = 'Stop'
 $vm = Join-Path $PSScriptRoot 'build/vm'
-$iso = Join-Path $vm 'biz-os-v0.7-alpha.3.iso'
+$iso = Join-Path $vm 'biz-os-v0.7-alpha.4.iso'
 if (-not (Test-Path -LiteralPath $iso -PathType Leaf)) {
-    throw 'Missing build/vm/biz-os-v0.7-alpha.3.iso from GitHub Actions.'
+    throw 'Missing build/vm/biz-os-v0.7-alpha.4.iso from GitHub Actions.'
 }
 $id = [guid]::NewGuid().ToString('N')
 Copy-Item -LiteralPath (Join-Path $vm 'template.fd') -Destination (Join-Path $vm "$id.fd")
 $options = @(
-    '-name "Bız OS v0.7-alpha.3" -full-screen -display sdl -L app/share',
+    '-name "Bız OS v0.7-alpha.4" -full-screen -display sdl -L app/share',
     '-machine q35,accel=tcg,usb=off -cpu max -m 1024M',
     '-nodefaults -nic none -device VGA -monitor none -boot order=d',
     "-serial file:$id.log",
     '-drive if=pflash,format=raw,unit=0,readonly=on,file=app/share/edk2-x86_64-code.fd',
     "-drive if=pflash,format=raw,unit=1,file=$id.fd",
-    '-drive media=cdrom,format=raw,readonly=on,file=biz-os-v0.7-alpha.3.iso'
+    '-drive media=cdrom,format=raw,readonly=on,file=biz-os-v0.7-alpha.4.iso'
 )
 Start-Process -FilePath (Join-Path $vm 'app/qemu-system-x86_64.exe') -WorkingDirectory $vm -ArgumentList $options -RedirectStandardError (Join-Path $vm "$id.err") -PassThru

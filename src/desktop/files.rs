@@ -23,7 +23,7 @@ enum Prompt {
     Discard(bool),
 }
 pub struct Files {
-    fs: RamFs,
+    pub(super) fs: RamFs,
     dir: Id,
     back: Vec<Id>,
     forward: Vec<Id>,
@@ -39,7 +39,7 @@ pub struct Files {
 impl Default for Files {
     fn default() -> Self {
         Self {
-            fs: RamFs::default(),
+            fs: crate::biz::volume(),
             dir: ROOT,
             back: Vec::new(),
             forward: Vec::new(),
@@ -130,6 +130,13 @@ impl Files {
         if e.directory {
             self.goto(id);
             return Some(App::Files);
+        }
+        if e.name.ends_with(".biz") {
+            self.status = match crate::biz::open(&self.fs, id) {
+                Ok(_) => "Uygulama başlatıldı.",
+                Err(reason) => reason,
+            };
+            return None;
         }
         if self.doc.dirty {
             self.prompt = None;

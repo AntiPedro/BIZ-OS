@@ -181,6 +181,7 @@ def desktop(vm, log, width, height):
         enter(vm, keys)
         return expect(vm, log, start, marker)
 
+    submit([], "BIZ START sum.biz PID=")
     toolbar(3)
     submit("work", "VFS MKDIR")
     submit([], "FOCUS Files")
@@ -210,6 +211,9 @@ def desktop(vm, log, width, height):
     toolbar(0)
     toolbar(1)
     toolbar(2)
+    # Root now contains the read-only sum.biz before the work directory.
+    monitor(vm, "sendkey down 30")
+    time.sleep(0.2)
     toolbar(6)
     submit([], "VFS DELETE")
     if "CLOSED" not in click(left + 17, top + 16):
@@ -264,7 +268,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.3")
+    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.4")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -369,7 +373,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.3")
+    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.4")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -387,7 +391,8 @@ def main():
                 for marker in ("SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
                                "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK",
                                "PREEMPT IRQ OK", "PID LIFECYCLE OK",
-                               "RING3 SYSCALL ISOLATION OK", "USER FAULT RECOVERY OK"):
+                               "RING3 SYSCALL ISOLATION OK", "USER FAULT RECOVERY OK",
+                               "BIZ VALIDATION OK", "BIZ RING3 EXIT 55 OK"):
                     if marker not in boot:
                         raise AssertionError(marker)
                 hotkey(vm, log)
@@ -415,6 +420,11 @@ def main():
                 report = check(vm, log, "ps", f"{user} User Exited")
                 if not re.search(rf"{user} User Exited [1-9][0-9]* {user} 0\b", report):
                     raise AssertionError(report)
+                reply = check(vm, log, [*"run", "spc", *"sum", "dot", *"biz"], "Started PID ")
+                app = re.search(r"Started PID ([0-9]+)", reply)[1]
+                report = check(vm, log, "ps", f"{app} Biz Exited")
+                if not re.search(rf"{app} Biz Exited [0-9]+ 55 0\b", report):
+                    raise AssertionError(report)
                 return
             if sys.argv[-1].endswith("file=build/storage.iso"):
                 if "VFS OK" not in boot or "DISK COMMIT OK" not in boot or "VIRTIO OK" not in boot:
@@ -438,11 +448,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.7-alpha.3\n")
+            check(vm, log, "version", "Bız OS Kernel v0.7-alpha.4\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7-alpha.3")
-            check(vm, log, ["up"], "Bız OS Kernel v0.7-alpha.3")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7-alpha.4")
+            check(vm, log, ["up"], "Bız OS Kernel v0.7-alpha.4")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

@@ -11,6 +11,7 @@ pub fn run(
     sys: &mut System,
     frames: &mut memory::Frames,
     input: &mut crate::input::Input,
+    fs: &crate::vfs::RamFs,
 ) {
     let line = line.trim_start();
     let (cmd, args) = line.split_once(' ').unwrap_or((line, ""));
@@ -18,9 +19,17 @@ pub fn run(
         "" => {}
         "help" => {
             term.show(SKY, "Available commands\n");
-            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\n");
+            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\nrun sum.biz\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
+        "run" if args.trim().ends_with(".biz") => match crate::biz::run(fs, args.trim()) {
+            Ok(pid) => {
+                let _ = writeln!(term, "Started PID {pid}");
+            }
+            Err(reason) => {
+                let _ = writeln!(term, "{reason}");
+            }
+        },
         "ps" | "run" | "kill" => crate::process::command(cmd, args, term),
         "graphics" => {
             if !crate::graphics::run(term.screen, frames, input, sys) {
@@ -53,7 +62,7 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.7-alpha.3\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.7-alpha.4\n"),
         "info" => term.show(
             WHITE,
             "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n",

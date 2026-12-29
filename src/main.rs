@@ -3,6 +3,7 @@
 
 extern crate alloc;
 
+mod biz;
 mod commands;
 mod desktop;
 mod editor;
@@ -122,6 +123,7 @@ pub extern "C" fn _start() -> ! {
         desktop::run(&mut canvas, term, &mut input, &mut sys, &mut frames)
     }
     serial::send("Desktop buffers unavailable, using text mode\n");
+    let fs = biz::volume();
     term.banner();
     let mut editor = editor::Editor::default();
     term.prompt();
@@ -132,7 +134,7 @@ pub extern "C" fn _start() -> ! {
             if let Some(line) = editor.handle(key) {
                 term.redraw(&line, line.len());
                 term.submit();
-                commands::run(&mut term, &line, &mut sys, &mut frames, &mut input);
+                commands::run(&mut term, &line, &mut sys, &mut frames, &mut input, &fs);
                 term.prompt();
             } else {
                 term.redraw(&editor.line, editor.cursor);
