@@ -10,6 +10,9 @@ if [[ "$1" == build/network.iso ]]; then
   net=(-netdev user,id=lab,ipv6=off -device rtl8139,netdev=lab,bus=pcie.0,addr=0x7,mac=52:54:00:12:34:56,romfile=)
 fi
 memory=1024M
+if [[ "$1" == build/pcm.iso ]]; then
+  extra=(-audiodev wav,id=pcm,path=build/pcm.wav -device AC97,audiodev=pcm,bus=pcie.0,addr=0x8)
+fi
 if [[ "$1" == build/parallel.iso ]]; then
   memory=512M
   extra=(-audiodev wav,id=audio,path=build/speaker.wav -machine pcspk-audiodev=audio -smp 2 -device virtio-gpu-pci,bus=pcie.0,addr=0x6)

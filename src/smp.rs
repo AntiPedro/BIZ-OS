@@ -45,6 +45,7 @@ extern "C" fn worker(cpu: *const Cpu) -> ! {
         packed & 0xffff_ffff,
     );
     DONE.fetch_add(1, Ordering::Release);
+    crate::desktop::theme::photo_jobs(packed >> 32, packed & 0xffff_ffff);
     crate::system::halt()
 }
 

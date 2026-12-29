@@ -26,6 +26,7 @@ enum Prompt {
     Discard(bool),
 }
 pub struct Files {
+    pub(super) video: Option<super::video::Video>,
     pub(super) guest: bool,
     pub(super) web: super::browser::Browser,
     pub(super) fs: RamFs,
@@ -56,6 +57,7 @@ pub struct Files {
 impl Default for Files {
     fn default() -> Self {
         Self {
+            video: None,
             guest: false,
             web: Default::default(),
             fs: crate::biz::volume(),
@@ -174,6 +176,20 @@ impl Files {
         if e.directory {
             self.goto(id);
             return Some(App::Files);
+        }
+        if e.name.ends_with(".y4m") {
+            let Some(video) = self
+                .fs
+                .open(id, false)
+                .and_then(|h| self.fs.read(h))
+                .ok()
+                .and_then(super::video::Video::open)
+            else {
+                self.status = "Geçersiz Y4M videosu";
+                return None;
+            };
+            self.video = Some(video);
+            return Some(App::Photos);
         }
         if e.name.ends_with(".html") || e.name.ends_with(".htm") {
             let path = self.fs.path(id).ok()?;

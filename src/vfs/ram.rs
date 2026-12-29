@@ -66,29 +66,7 @@ impl Vfs for RamFs {
             return Err(Error::Denied);
         }
         self.validate(parent, name, ROOT)?;
-        if self.nodes.len() >= MAX {
-            return Err(Error::Full);
-        }
-        // IDs never alias stale handles, even across RAM volumes.
-        use core::sync::atomic::{AtomicU32, Ordering};
-        static NEXT: AtomicU32 = AtomicU32::new(1);
-        let id = Id(NEXT
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                v.checked_add(1).filter(|n| *n != u32::MAX)
-            })
-            .map_err(|_| Error::Full)?);
-        self.nodes.push(Node {
-            entry: Entry {
-                id,
-                parent,
-                name: name.into(),
-                directory,
-                writable: true,
-            },
-            bytes: Vec::new(),
-        });
-        log(if directory { "MKDIR" } else { "CREATE" }, id);
-        Ok(id)
+        self.allocate(parent, name, directory)
     }
     fn rename(&mut self, id: Id, name: &str) -> Result<()> {
         let i = self.index(id)?;
@@ -145,6 +123,42 @@ impl Vfs for RamFs {
 }
 
 impl RamFs {
+    fn allocate(&mut self, parent: Id, name: &str, directory: bool) -> Result<Id> {
+        if self.nodes.len() >= MAX {
+            return Err(Error::Full);
+        }
+        // IDs never alias stale handles, even across RAM volumes.
+        use core::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let id = Id(NEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+                v.checked_add(1).filter(|n| *n != u32::MAX)
+            })
+            .map_err(|_| Error::Full)?);
+        self.nodes.push(Node {
+            entry: Entry {
+                id,
+                parent,
+                name: name.into(),
+                directory,
+                writable: true,
+            },
+            bytes: Vec::new(),
+        });
+        log(if directory { "MKDIR" } else { "CREATE" }, id);
+        Ok(id)
+    }
+    pub(crate) fn import_trash(&mut self, name: &str, dir: bool) -> Result<Id> {
+        // BIN may contain repeated names from distinct directories.
+        let existing = self
+            .list(ROOT)
+            .find(|e| e.name == name)
+            .map_or(ROOT, |e| e.id);
+        self.validate(ROOT, name, existing)?;
+        let id = self.allocate(BIN, name, dir)?;
+        self.trash.push((id, ROOT));
+        Ok(id)
+    }
     pub fn size(&self, id: Id) -> usize {
         self.nodes
             .iter()
@@ -289,6 +303,26 @@ impl RamFs {
             e.parent = BIN;
             log("TRASH", id);
         }
+        Ok(())
+    }
+    pub(crate) fn discarded(&self) -> &[(Id, Id)] {
+        &self.trash
+    }
+    // Reconnect only entries created in the temporary restore volume.
+    pub(crate) fn reconnect(&mut self, links: Vec<(Id, Id)>) -> Result<()> {
+        if links.len() != self.trash.len() {
+            return Err(Error::Invalid);
+        }
+        for (index, &(id, parent)) in links.iter().enumerate() {
+            if !self.stat(parent)?.directory
+                || self.inside(parent, id)
+                || self.stat(id)?.parent != BIN
+                || links[..index].iter().any(|e| e.0 == id)
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        self.trash = links;
         Ok(())
     }
     pub fn restore(&mut self, id: Option<Id>) -> Result<Id> {

@@ -34,12 +34,26 @@ fn extend(mut crc: u32, data: &[u8]) -> u32 {
     }
     crc
 }
-fn checkpoint(disk: &mut impl Block, fs: &impl Vfs, mut header: [u8; 512]) -> Result<()> {
+#[derive(Default)]
+pub struct Layout {
+    pub prefs: [u8; 16],
+    pub positions: Vec<(Id, i32, i32)>,
+    pub apps: [Option<(i32, i32)>; 2],
+    pub wall: Option<(usize, usize, Vec<u8>)>,
+}
+fn checkpoint(
+    disk: &mut impl Block,
+    fs: &RamFs,
+    layout: &Layout,
+    mut header: [u8; 512],
+) -> Result<()> {
     // Commit only after the inactive slot has been invalidated.
     if disk.read(0)? != [0; 512] {
         return Err(Fault::Format);
     }
-    let mut dirs = vec![(ROOT, 0u8)];
+    let mut dirs = vec![(crate::vfs::BIN, 255u8), (ROOT, 0u8)];
+    let mut ids = vec![ROOT];
+    header[9] = 1;
     let mut count = 0u8;
     let mut crc = u32::MAX;
     while let Some((dir, parent)) = dirs.pop() {
@@ -50,6 +64,12 @@ fn checkpoint(disk: &mut impl Block, fs: &impl Vfs, mut header: [u8; 512]) -> Re
             let sector = 1 + u64::from(count) * 9;
             count += 1;
             let mut meta = [0; 512];
+            ids.push(entry.id);
+            if let Some(&(_, x, y)) = layout.positions.iter().find(|p| p.0 == entry.id) {
+                meta[48] = 1;
+                meta[49..53].copy_from_slice(&x.to_le_bytes());
+                meta[53..57].copy_from_slice(&y.to_le_bytes());
+            }
             meta[0] = parent;
             meta[1] = u8::from(entry.directory);
             meta[2] = u8::from(entry.writable);
@@ -71,6 +91,35 @@ fn checkpoint(disk: &mut impl Block, fs: &impl Vfs, mut header: [u8; 512]) -> Re
             disk.write(sector, meta)?;
         }
     }
+    // The first 433 sectors contain nodes. Extra data participates in the same CRC.
+    let mut extra = [0; 512];
+    for (i, &(item, parent)) in fs.discarded().iter().enumerate() {
+        extra[2 * i] = ids.iter().position(|id| *id == item).ok_or(Fault::Format)? as u8;
+        extra[2 * i + 1] = ids.iter().position(|id| *id == parent).unwrap_or(0) as u8;
+    }
+    for (i, pos) in layout.apps.iter().enumerate() {
+        if let Some((x, y)) = pos {
+            let j = 100 + i * 9;
+            extra[j] = 1;
+            extra[j + 1..j + 5].copy_from_slice(&x.to_le_bytes());
+            extra[j + 5..j + 9].copy_from_slice(&y.to_le_bytes());
+        }
+    }
+    if let Some((w, h, pixels)) = &layout.wall {
+        if pixels.len() > LIMIT {
+            return Err(Fault::Format);
+        }
+        extra[120..124].copy_from_slice(&(*w as u32).to_le_bytes());
+        extra[124..128].copy_from_slice(&(*h as u32).to_le_bytes());
+        for (i, part) in pixels.chunks(512).enumerate() {
+            let mut block = [0; 512];
+            block[..part.len()].copy_from_slice(part);
+            disk.write(434 + i as u64, block)?;
+        }
+        crc = extend(crc, pixels);
+    }
+    disk.write(433, extra)?;
+    crc = extend(crc, &extra);
     disk.flush()?;
 
     header[..8].copy_from_slice(MAGIC);
@@ -80,9 +129,10 @@ fn checkpoint(disk: &mut impl Block, fs: &impl Vfs, mut header: [u8; 512]) -> Re
     disk.write(0, header)?;
     disk.flush()
 }
-fn restore(disk: &mut impl Block) -> Result<RamFs> {
+fn restore(disk: &mut impl Block) -> Result<(RamFs, Layout)> {
+    let mut layout = Layout::default();
     let header = disk.read(0)?;
-    if &header[..8] != MAGIC || usize::from(header[8]) > MAX {
+    if &header[..8] != MAGIC || header[9] > 1 || usize::from(header[8]) > MAX {
         return Err(Fault::Format);
     }
     let mut fs = RamFs::default();
@@ -92,13 +142,25 @@ fn restore(disk: &mut impl Block) -> Result<RamFs> {
     for i in 0..header[8] {
         let sector = 1 + u64::from(i) * 9;
         let m = disk.read(sector)?;
-        let parent = *ids.get(usize::from(m[0])).ok_or(Fault::Format)?;
+
         let len = usize::from(u16::from_le_bytes([m[4], m[5]]));
         if m[1] > 1 || m[2] > 1 || m[3] > 40 || len > LIMIT || (m[1] == 1 && len != 0) {
             return Err(Fault::Format);
         }
         let name = core::str::from_utf8(&m[8..8 + usize::from(m[3])]).map_err(|_| Fault::Format)?;
-        let id = fs.create(parent, name, m[1] == 1)?;
+        let id = if m[0] == 255 && header[9] == 1 {
+            fs.import_trash(name, m[1] == 1)?
+        } else {
+            let parent = *ids.get(usize::from(m[0])).ok_or(Fault::Format)?;
+            fs.create(parent, name, m[1] == 1)?
+        };
+        if m[48] == 1 {
+            layout.positions.push((
+                id,
+                word(&m, 49).min(8192) as i32,
+                word(&m, 53).min(8192) as i32,
+            ));
+        }
         ids.push(id);
         if m[2] == 0 {
             locked.push(id)
@@ -114,13 +176,49 @@ fn restore(disk: &mut impl Block) -> Result<RamFs> {
         }
         crc = extend(crc, &m);
     }
+    if header[9] == 1 {
+        let extra = disk.read(433)?;
+        let mut links = Vec::new();
+        for i in 0..fs.discarded().len() {
+            let item = *ids.get(extra[2 * i] as usize).ok_or(Fault::Format)?;
+            let parent = *ids.get(extra[2 * i + 1] as usize).ok_or(Fault::Format)?;
+            links.push((item, parent));
+        }
+        fs.reconnect(links)?;
+        for (i, pos) in layout.apps.iter_mut().enumerate() {
+            let j = 100 + 9 * i;
+            if extra[j] == 1 {
+                *pos = Some((
+                    word(&extra, j + 1).min(8192) as i32,
+                    word(&extra, j + 5).min(8192) as i32,
+                ))
+            }
+        }
+        let w = word(&extra, 120) as usize;
+        let h = word(&extra, 124) as usize;
+        if w > 0 || h > 0 {
+            let len = w
+                .checked_mul(h)
+                .and_then(|n| n.checked_mul(3))
+                .filter(|n| (1..=LIMIT).contains(n))
+                .ok_or(Fault::Format)?;
+            let mut data = vec![0; len];
+            for (i, part) in data.chunks_mut(512).enumerate() {
+                part.copy_from_slice(&disk.read(434 + i as u64)?[..part.len()]);
+            }
+            crc = extend(crc, &data);
+            layout.wall = Some((w, h, data));
+        }
+        crc = extend(crc, &extra);
+    }
     if extend(crc, &header[..40]) != word(&header, 40) {
         return Err(Fault::Format);
     }
     for id in locked {
         fs.protect(id, true)?
     }
-    Ok(fs)
+    layout.prefs.copy_from_slice(&header[24..40]);
+    Ok((fs, layout))
 }
 
 const FIRST: u64 = 16424;
@@ -197,7 +295,7 @@ impl Volume {
     fn slot(&mut self, i: u64) -> Slot<'_> {
         Slot(&mut self.disk, FIRST + 512 * (i % 2))
     }
-    fn load(&mut self) -> Result<Option<(RamFs, [u8; 16])>> {
+    fn load(&mut self) -> Result<Option<(RamFs, Layout)>> {
         let mut result = None;
         let mut occupied = false;
         for i in 0..2 {
@@ -213,10 +311,8 @@ impl Volume {
                 continue;
             }
             if let Ok(fs) = restore(&mut self.slot(i)) {
-                let mut prefs = [0; 16];
-                prefs.copy_from_slice(&head[24..40]);
                 self.seq = seq;
-                result = Some((fs, prefs));
+                result = Some(fs);
             }
         }
         if occupied && result.is_none() {
@@ -224,18 +320,18 @@ impl Volume {
         }
         Ok(result)
     }
-    pub fn save(&mut self, fs: &RamFs, prefs: [u8; 16]) -> bool {
+    pub fn save(&mut self, fs: &RamFs, layout: Layout) -> bool {
         let Some(next) = self.seq.checked_add(1) else {
             return false;
         };
         let mut head = [0; 512];
         head[16..24].copy_from_slice(&next.to_le_bytes());
-        head[24..40].copy_from_slice(&prefs);
+        head[24..40].copy_from_slice(&layout.prefs);
         let mut slot = self.slot(next);
         if slot
             .write(0, [0; 512])
             .and_then(|_| slot.flush())
-            .and_then(|_| checkpoint(&mut slot, fs, head))
+            .and_then(|_| checkpoint(&mut slot, fs, &layout, head))
             .is_err()
         {
             return false;
@@ -243,7 +339,7 @@ impl Volume {
         self.seq = next;
         true
     }
-    pub fn open(frames: &mut Frames, fs: &mut RamFs, prefs: &mut [u8; 16]) -> Option<Self> {
+    pub fn open(frames: &mut Frames, fs: &mut RamFs, prefs: &mut Layout) -> Option<Self> {
         let mut v = Self::mount(frames).ok()?;
         if let Some((saved, settings)) = v.load().ok()? {
             *fs = saved;
@@ -253,4 +349,59 @@ impl Volume {
         crate::serial::send("FAT32 VOLUME READY\n");
         Some(v)
     }
+}
+
+#[cfg(feature = "disk-tests")]
+pub fn check() {
+    struct Scratch(Vec<(u64, [u8; 512])>);
+    impl Block for Scratch {
+        fn read(&mut self, n: u64) -> Result<[u8; 512]> {
+            if n >= 512 {
+                return Err(Fault::Io);
+            }
+            Ok(self
+                .0
+                .iter()
+                .rev()
+                .find(|e| e.0 == n)
+                .map_or([0; 512], |e| e.1))
+        }
+        fn write(&mut self, n: u64, data: [u8; 512]) -> Result<()> {
+            if n >= 512 {
+                return Err(Fault::Io);
+            }
+            self.0.push((n, data));
+            Ok(())
+        }
+        fn flush(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let mut disk = Scratch(Vec::new());
+    let mut fs = RamFs::default();
+    let dir = fs.create(ROOT, "dir", true).unwrap();
+    let a = fs.create(ROOT, "same", false).unwrap();
+    let b = fs.create(dir, "same", false).unwrap();
+    fs.discard(&[b, a]).unwrap();
+    let layout = Layout {
+        positions: vec![(dir, 42, 71)],
+        apps: [Some((12, 34)), None],
+        wall: Some((1, 1, vec![21, 43, 65])),
+        ..Default::default()
+    };
+    checkpoint(&mut disk, &fs, &layout, [0; 512]).unwrap();
+    let (mut restored, settings) = restore(&mut disk).unwrap();
+    let new_dir = restored.list(ROOT).next().unwrap().id;
+    assert_eq!(settings.positions, [(new_dir, 42, 71)]);
+    assert_eq!(settings.apps, layout.apps);
+    assert_eq!(settings.wall, layout.wall);
+    let first = restored.restore(None).unwrap();
+    assert_eq!(restored.stat(first).unwrap().parent, ROOT);
+    let second = restored.restore(None).unwrap();
+    assert_eq!(restored.stat(second).unwrap().parent, new_dir);
+    let mut corrupted = disk.read(434).unwrap();
+    corrupted[0] ^= 1;
+    disk.write(434, corrupted).unwrap();
+    assert!(restore(&mut disk).is_err());
+    crate::serial::send("LAYOUT RECOVERY OK\n");
 }

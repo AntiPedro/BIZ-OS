@@ -3,6 +3,7 @@
 
 extern crate alloc;
 
+mod audio;
 mod biz;
 mod commands;
 mod desktop;
@@ -113,11 +114,13 @@ pub extern "C" fn _start() -> ! {
     process::init(&mut frames);
     timer::start();
     sys.scheduler.start();
+    sys.audio = audio::Audio::attach(&mut frames);
     #[cfg(feature = "scheduler-tests")]
     process::check();
     #[cfg(feature = "disk-tests")]
     {
         vfs::check();
+        storage::check();
     }
     #[cfg(feature = "net-tests")]
     network::probe(&mut frames, &mut sys.page);

@@ -37,6 +37,7 @@ impl Desktop<'_> {
             let mut profile = Box::<Profile>::default();
             profile.session.guest = true;
             profile.files.guest = true;
+            profile.dock.guest = true;
             profile
         });
         core::mem::swap(&mut other.session, &mut self.session);

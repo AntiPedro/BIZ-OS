@@ -244,9 +244,17 @@ pub fn run(
         bounds.h
     );
     let mut pointer = input.mouse.state;
-    let mut saved = [0; 16];
+    let mut saved = crate::storage::Layout::default();
     let mut volume = crate::storage::Volume::open(frames, &mut d.files.fs, &mut saved);
-    d.import(saved);
+    d.import(saved.prefs);
+    d.files.positions = saved.positions;
+    d.prefs.wall = saved.wall;
+    for (i, p) in saved.apps.into_iter().enumerate() {
+        if p.is_some() {
+            d.prefs.app_positions[i] = Some(d.files.cell_at(bounds, i, p));
+        }
+    }
+    d.dock.full_bin = !d.files.fs.discarded().is_empty();
     if !input.ps2 {
         d.wm.launch(App::Terminal, bounds);
         let _=writeln!(d.term,"PS/2 bulunamadı. Hyper-V Gen 2 klavyesi desteklenmiyor.\nCOM1 bağlıysa 115200 8N1 ile yazın. Ctrl+T terminali açar.");
@@ -414,6 +422,14 @@ pub fn run(
                     dirty = Some(bounds);
                 }
             }
+            Some(Event::Key(crate::keyboard::Key::Text(' ')))
+                if d.menu.is_none() && d.wm.active() == Some(App::Photos) =>
+            {
+                if let Some(v) = &mut d.files.video {
+                    v.toggle();
+                    serial::send("VIDEO TOGGLE\n");
+                }
+            }
             Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Web) => {
                 d.files.web.key(&d.files.fs, key);
                 dirty = d.wm.front().map(|w| w.rect);
@@ -435,14 +451,25 @@ pub fn run(
                     if !d.session.owner()
                         && matches!(
                             command.split_whitespace().next(),
-                            Some("kill" | "shutdown" | "reboot" | "panic" | "sync" | "run")
+                            Some(
+                                "kill"
+                                    | "shutdown"
+                                    | "reboot"
+                                    | "panic"
+                                    | "sync"
+                                    | "run"
+                                    | "ps"
+                                    | "tasks"
+                                    | "install"
+                                    | "uninstall"
+                            )
                         )
                     {
                         let _ = writeln!(d.term, "Permission denied");
                     } else if command == "sync" {
                         let msg = match &mut volume {
                             Some(v) if d.session.owner() => {
-                                if v.save(&d.files.fs, d.export()) {
+                                if v.save(&d.files.fs, d.layout()) {
                                     "Snapshot committed"
                                 } else {
                                     "Snapshot failed"
@@ -458,13 +485,27 @@ pub fn run(
                     ) && d.session.owner()
                         && volume
                             .as_mut()
-                            .is_some_and(|v| !v.save(&d.files.fs, d.export()))
+                            .is_some_and(|v| !v.save(&d.files.fs, d.layout()))
                     {
                         let _ = writeln!(d.term, "Snapshot failed; power action cancelled");
                     } else if let Some(name) = command.strip_prefix("profile ") {
                         if d.switch_profile(name, c, input, sys, &mut gpu) {
                             pointer = input.mouse.state;
                             dirty = Some(bounds);
+                        }
+                    } else if let Some(path) = command.strip_prefix("video ") {
+                        if path == "stop" {
+                            d.files.video = None;
+                            dirty = Some(bounds);
+                        } else if path.ends_with(".y4m")
+                            && crate::tools::lookup(&d.files.fs, path)
+                                .and_then(|id| d.files.open(id))
+                                == Some(App::Photos)
+                        {
+                            d.wm.launch(App::Photos, bounds);
+                            dirty = Some(bounds);
+                        } else {
+                            let _ = writeln!(d.term, "Cannot open Y4M");
                         }
                     } else if let Some(path) = command.strip_prefix("web ") {
                         d.files.web.visit(&d.files.fs, path);
@@ -482,7 +523,16 @@ pub fn run(
                         commands::run(&mut d.term, &line, sys, frames, input, &mut d.files.fs);
                         if matches!(
                             command.split_whitespace().next(),
-                            Some("mkdir" | "write" | "install")
+                            Some(
+                                "mkdir"
+                                    | "write"
+                                    | "install"
+                                    | "uninstall"
+                                    | "trash"
+                                    | "restore"
+                                    | "copy"
+                                    | "move"
+                            )
                         ) {
                             dirty = Some(bounds);
                         }
@@ -561,6 +611,20 @@ pub fn run(
         if d.expire(now) {
             dirty = Some(bounds);
         }
+        if d.wm
+            .windows
+            .iter()
+            .any(|w| w.app == App::Photos && !w.hidden)
+            && d.files.video.as_mut().is_some_and(|v| v.advance(now))
+        {
+            for w in
+                d.wm.windows
+                    .iter()
+                    .filter(|w| w.app == App::Photos && !w.hidden)
+            {
+                dirty = Some(dirty.map_or(w.rect, |a| a.union(w.rect)));
+            }
+        }
         if now - last_tick >= 25 {
             if let Some(r) = d.refresh_tasks() {
                 dirty = Some(dirty.map_or(r, |a| a.union(r)));
@@ -569,11 +633,22 @@ pub fn run(
             if let Some(s) = crate::process::snapshot()
                 .iter()
                 .filter(|s| {
-                    s.pid > last_app && s.user() && !s.stoppable() && s.name().ends_with(".biz")
+                    d.session.owner()
+                        && s.pid > last_app
+                        && s.user()
+                        && !s.stoppable()
+                        && s.name().ends_with(".biz")
                 })
                 .max_by_key(|s| s.pid)
             {
                 last_app = s.pid;
+                let _ = writeln!(
+                    serial::Log,
+                    "APP RESULT {} {} fault={}",
+                    s.name(),
+                    s.result,
+                    s.fault
+                );
                 let outcome = if s.fault == 0 {
                     alloc::format!("{}   Sonuç: {}", s.name(), s.result)
                 } else {

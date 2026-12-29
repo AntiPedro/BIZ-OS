@@ -6,8 +6,9 @@ import threading
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = b"<html><h1>BIZ HTTP OK</h1><script>hidden</script></html>"
+        body = b"<html><style>body { color: #647589 }</style><h1>BIZ HTTP OK</h1><a href='next.html'>Next</a><script>hidden</script></html>"
         self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

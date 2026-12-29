@@ -481,7 +481,7 @@ def pixels(vm, log, width, height, name):
                 if not (name == "mode-1366x768" and expected == (1366, 768)
                         and height == 768 and width in (1360, 1368)):
                     raise AssertionError(f"Expected {expected}, got {detail}")
-            if name.startswith("mode-") or name in ("web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -653,16 +653,62 @@ def main():
                 native_release(vm, log, boot)
                 return
             if sys.argv[-1].endswith("file=build/network.iso"):
-                if "DNS A OK" not in boot or "BIZ HTTP OK" not in boot:
+                if not all(msg in boot for msg in ("DNS A OK","HTTP 200 OK","HTTP INVALID REJECTED")):
                     raise AssertionError("DNS or TCP/HTTP fixture failed")
                 hotkey(vm, log)
-                check(vm, log, [*"browse","spc",*"lab","dot",*"html"], "BIZ HTTP OK")
+                body = check(vm, log, [*"browse","spc",*"lab","dot",*"html"], "BIZ HTTP OK")
+                if "hidden" in body:
+                    raise AssertionError("Script leaked into visible page text")
+                check(vm, log, [*"write","spc",*"next","dot",*"html","spc",*"second"], "File written")
                 offset = log.stat().st_size
                 enter(vm, [*"web","spc",*"lab","dot",*"html"])
                 expect(vm, log, offset, "WEB PAGE LOADED")
                 expect(vm, log, offset, "FOCUS Web")
                 expect(vm, log, offset, "FADE END")
                 pixels(vm, log, 1280, 720, "web")
+                expect(vm, log, offset, "WEB LINKS READY")
+                offset = log.stat().st_size
+                enter(vm, ["tab"])
+                expect(vm, log, offset, "WEB PAGE LOADED")
+                offset = log.stat().st_size
+                monitor(vm, "sendkey left 30")
+                expect(vm, log, offset, "WEB PAGE LOADED")
+                expect(vm, log, offset, "WEB LINKS READY")
+                offset = log.stat().st_size
+                monitor(vm, "sendkey right 30")
+                expect(vm, log, offset, "WEB PAGE LOADED")
+                return
+            if sys.argv[-1].endswith("file=build/pcm.iso"):
+                hotkey(vm, log)
+                check(vm, log, [*"play","spc",*"sum","dot",*"biz"], "Invalid PCM WAV")
+                offset = log.stat().st_size
+                check(vm, log, [*"play","spc",*"noise","dot",*"wav"], "PCM started")
+                expect(vm, log, offset, "PCM STOP")
+                offset = log.stat().st_size
+                enter(vm, [*"video","spc",*"clip","dot","y","4","m"])
+                expect(vm, log, offset, "Y4M READY")
+                capture = expect(vm, log, offset, "FADE END")
+                x, y, w, h = map(int, re.search(r"FOCUS Photos (\d+) (\d+) (\d+) (\d+)", capture).groups())
+                sample = (x + w//2 + 30, y + h//2 + 30)
+                levels = set()
+                for _ in range(15):
+                    time.sleep(0.15)
+                    rgb = pixels(vm, log, 800, 600, "video")(*sample)
+                    if rgb[:2] == rgb[2:4] == rgb[4:]:
+                        levels.add(rgb)
+                    if len(levels) >= 2:
+                        break
+                else:
+                    raise AssertionError(f"Expected varying grayscale frames, got {levels}")
+                monitor(vm, "sendkey spc 30")
+                expect(vm, log, offset, "VIDEO TOGGLE")
+                time.sleep(0.3)
+                stopped = pixels(vm, log, 800, 600, "paused")(*sample)
+                time.sleep(0.4)
+                if stopped != pixels(vm, log, 800, 600, "paused")(*sample):
+                    raise AssertionError("Video changed while paused")
+                monitor(vm, "quit")
+                vm.wait(timeout=10)
                 return
             if sys.argv[-1].endswith("file=build/parallel.iso"):
                 for marker in ("SMP FONT workers=1 completed=1", "GPU XRGB DMA READY", "VIRTIO GPU SCANOUT OK"):
@@ -693,13 +739,20 @@ def main():
                 hotkey(vm, log)
                 check(vm, log, "version", "Bız OS Kernel v0.15.0")
                 check(vm, log, "whoami", "Profile owner")
+                check(vm, log, [*"write","spc",*"mine","spc",*"private"], "File written")
                 check(vm, log, [*"profile","spc",*"guest"], "Profile guest")
+                check(vm, log, [*"cat","spc",*"mine"], "Cannot open local text")
+                check(vm, log, [*"write","spc",*"mine","spc",*"guest"], "File written")
+                check(vm, log, "ps", "Permission denied")
+                check(vm, log, [*"install","spc",*"factor","dot",*"biz"], "Permission denied")
                 check(vm, log, "sync", "Permission denied")
                 offset = log.stat().st_size
                 enter(vm, [*"profile","spc",*"owner"])
                 expect(vm, log, offset, "SESSION LOCKED")
                 enter(vm, "2468")
                 expect(vm, log, offset, "Profile owner")
+                expect(vm, log, offset, PROMPT)
+                check(vm, log, [*"cat","spc",*"mine"], "private")
                 offset = log.stat().st_size
                 check(vm, log, "beep", "PIT channel 2 programmed")
                 expect(vm, log, offset, "PIT2 STOP")
@@ -780,7 +833,7 @@ def main():
                     raise AssertionError(report)
                 return
             if sys.argv[-1].endswith("file=build/storage.iso"):
-                for marker in ("TRANSFER TRASH OK","VFS OK","FAT32 VOLUME READY"):
+                for marker in ("TRANSFER TRASH OK","VFS OK","LAYOUT RECOVERY OK","FAT32 VOLUME READY"):
                     if marker not in boot:
                         raise AssertionError(marker)
                 hotkey(vm, log)
@@ -790,6 +843,11 @@ def main():
                     check(vm, log, [*"cat","spc",*"docs","slash",*"note"], "first")
                     return
                 check(vm, log, [*"mkdir","spc",*"docs"], "Directory created")
+                check(vm, log, [*"write","spc",*"docs","slash",*"old","spc",*"recover"], "File written")
+                check(vm, log, [*"copy","spc",*"docs","slash",*"old","spc","slash"], "Transfer OK")
+                check(vm, log, [*"mkdir","spc",*"archive"], "Directory created")
+                check(vm, log, [*"move","spc",*"old","spc",*"archive"], "Transfer OK")
+                check(vm, log, [*"trash","spc",*"docs","slash",*"old"], "Moved to trash")
                 for content in ("first", "second"):
                     check(vm, log, [*"write","spc",*"docs","slash",*"note","spc",*content], "File written")
                     check(vm, log, "sync", "Snapshot committed")
@@ -800,10 +858,17 @@ def main():
                     raise AssertionError(again)
                 hotkey(vm, log)
                 check(vm, log, [*"cat","spc",*"docs","slash",*"note"], "second")
+                check(vm, log, [*"cat","spc",*"archive","slash",*"old"], "recover")
+                check(vm, log, "restore", "Restored")
+                check(vm, log, [*"cat","spc",*"docs","slash",*"old"], "recover")
                 check(vm, log, [*"browse","spc",*"docs","slash",*"note"], "second")
                 check(vm, log, [*"calc","spc","6","spc","shift-8","spc","7"], "Result 42")
                 check(vm, log, [*"install","spc",*"factor","dot",*"biz"], "Installed")
+                offset = log.stat().st_size
                 check(vm, log, [*"run","spc",*"factor","dot",*"biz"], "Started PID")
+                expect(vm, log, offset, "APP RESULT factor.biz 720 fault=0")
+                check(vm, log, [*"uninstall","spc",*"factor","dot",*"biz"], "Uninstalled")
+                check(vm, log, [*"run","spc",*"factor","dot",*"biz"], "Application not found")
                 return
             if sys.argv[-1].endswith("file=build/probes.iso"):
                 hotkey(vm, log)

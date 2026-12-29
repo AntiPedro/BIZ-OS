@@ -23,6 +23,7 @@ fn lpc(offset: u32) -> u32 {
     read32(0xcfc)
 }
 pub struct System {
+    pub audio: Option<crate::audio::Audio>,
     #[cfg(feature = "net-tests")]
     pub page: Option<alloc::string::String>,
     pub scheduler: crate::scheduler::Scheduler,
@@ -41,12 +42,16 @@ impl System {
         Self {
             #[cfg(feature = "net-tests")]
             page: None,
+            audio: None,
             pm,
             scheduler: crate::scheduler::Scheduler::new(),
             clock: crate::timer::Clock::new(pm),
         }
     }
     pub fn service(&mut self) {
+        if let Some(a) = &mut self.audio {
+            a.service()
+        }
         let deadline = STOP.load(core::sync::atomic::Ordering::Relaxed);
         if deadline != 0 && crate::timer::ticks() >= deadline {
             out(0x61, input(0x61) & !3);

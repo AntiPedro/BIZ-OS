@@ -17,10 +17,14 @@ pub fn run(
     let (cmd, args) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
         "" => {}
+        "play" => term.show(
+            WHITE,
+            &alloc::format!("{}\n", crate::audio::play(&mut sys.audio, fs, args.trim())),
+        ),
         "help" => {
             term.show(SKY, "Available commands\n");
             term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\nrun sum.biz\n");
-            term.show(WHITE,"ls cat mkdir write web browse calc beep apps install\nsync whoami profile owner | profile guest\n");
+            term.show(WHITE,"ls cat mkdir write copy move trash restore\nweb browse calc beep play video apps install uninstall\nsync whoami profile owner | profile guest\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
         "run" if args.trim().ends_with(".biz") => match crate::biz::run(fs, args.trim()) {

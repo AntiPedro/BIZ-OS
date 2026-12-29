@@ -50,7 +50,7 @@ impl Desktop<'_> {
             .windows
             .iter()
             .find(|w| w.app == App::Tasks && !w.hidden)?;
-        if self.tasks.windows {
+        if self.tasks.windows || !self.session.owner() {
             return None;
         }
         let next = process::snapshot();
@@ -92,15 +92,16 @@ impl Desktop<'_> {
             }
             return;
         }
+        if !self.session.owner() {
+            return;
+        }
         // Resolve the PID from the last rendered view. A recycled slot must
         // never redirect a click to its new owner.
         for (i, task) in self.tasks.rows.iter().enumerate() {
             if !action(row(r, i, false)).contains(x, y) {
                 continue;
             }
-            if task.stoppable() && !self.session.owner() {
-                self.tasks.message = "Misafir görev durduramaz.";
-            } else if task.stoppable() {
+            if task.stoppable() {
                 self.tasks.message = if process::kill(task.pid).is_ok() {
                     let _ = writeln!(serial::Log, "TASK STOP PID={}", task.pid);
                     "Görev sonlandırıldı."
@@ -143,6 +144,16 @@ impl Desktop<'_> {
         );
         let x = r.x + 24;
         let y = r.y + 79;
+        if !self.tasks.windows && !self.session.owner() {
+            label(
+                c,
+                x,
+                y,
+                "Süreçler yalnızca sahip oturumunda görünür.",
+                t.ink,
+            );
+            return;
+        }
         if self.tasks.windows {
             label(c, x, y, "Uygulama", MUTED);
             label(c, x + 300, y, "Pencere durumu", MUTED);

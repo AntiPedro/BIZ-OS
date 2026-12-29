@@ -173,6 +173,13 @@ fn now() -> Instant {
     Instant::from_millis(timer::ticks() as i64 * 10)
 }
 pub fn probe(frames: &mut Frames, page: &mut Option<alloc::string::String>) {
+    for invalid in [
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\n\r\nabc".as_slice(),
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 3\r\nContent-Length: 3\r\n\r\nabc",
+        b"HTTP/1.0 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 3\r\n\r\nabc",
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\nabc"
+    ] {assert!(response(invalid).is_none());}
+    serial::send("HTTP INVALID REJECTED\n");
     let Some(mut nic) = Nic::open(frames) else {
         serial::send("NIC unavailable\n");
         return;
@@ -206,7 +213,7 @@ pub fn probe(frames: &mut Frames, page: &mut Option<alloc::string::String>) {
         return;
     }
     let th = sockets.add(socket);
-    let mut answer = vec![0; 2048];
+    let mut answer = vec![0; 6144];
     let mut len: usize = 0;
     let mut sent = false;
     let mut dns_done = false;
@@ -237,17 +244,12 @@ pub fn probe(frames: &mut Frames, page: &mut Option<alloc::string::String>) {
         if s.can_recv() && len < answer.len() {
             let got = s.recv_slice(&mut answer[len..]).unwrap_or(0);
             len += got;
-            if !http && answer.starts_with(b"HTTP/1.0 200") && answer[..len].ends_with(b"</html>") {
-                if let Ok(text) = core::str::from_utf8(&answer[..len]) {
-                    if let Some((_, body)) = text.split_once("\r\n\r\n") {
-                        let rendered = crate::tools::render(body);
-                        if rendered.contains("BIZ HTTP OK") && !rendered.contains("hidden") {
-                            *page = Some(body.into());
-                            serial::send("BIZ HTTP OK\n");
-                            http = true;
-                            s.close()
-                        }
-                    }
+            if !http {
+                if let Some(body) = response(&answer[..len]) {
+                    *page = Some(body.into());
+                    serial::send("HTTP 200 OK\n");
+                    http = true;
+                    s.close();
                 }
             }
         }
@@ -256,4 +258,33 @@ pub fn probe(frames: &mut Frames, page: &mut Option<alloc::string::String>) {
         }
         core::hint::spin_loop();
     }
+}
+
+fn response(bytes: &[u8]) -> Option<&str> {
+    let (head, body) = core::str::from_utf8(bytes).ok()?.split_once("\r\n\r\n")?;
+    let mut lines = head.lines();
+    let mut status = lines.next()?.split_ascii_whitespace();
+    if !matches!(status.next()?, "HTTP/1.0" | "HTTP/1.1") || status.next()? != "200" {
+        return None;
+    }
+    let mut len = None;
+    let mut html = false;
+    for line in lines {
+        let (key, value) = line.split_once(':')?;
+        if key.eq_ignore_ascii_case("content-length") {
+            if len.is_some() {
+                return None;
+            }
+            len = Some(value.trim().parse::<usize>().ok()?);
+        } else if key.eq_ignore_ascii_case("transfer-encoding") {
+            return None;
+        } else if key.eq_ignore_ascii_case("content-type") {
+            html = value
+                .split(';')
+                .next()?
+                .trim()
+                .eq_ignore_ascii_case("text/html");
+        }
+    }
+    (html && len? == body.len() && body.len() <= crate::vfs::LIMIT).then_some(body)
 }

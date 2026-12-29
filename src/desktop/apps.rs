@@ -100,7 +100,13 @@ impl Desktop<'_> {
                     crate::graphics::font::Face::Title,
                 );
             }
-            App::Photos => super::library::picture(c, content),
+            App::Photos => {
+                if let Some(v) = &self.files.video {
+                    v.draw(c, content)
+                } else {
+                    super::library::picture(c, content)
+                }
+            }
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));

@@ -75,7 +75,7 @@ struct File {
     path: *const core::ffi::c_char,
 }
 
-pub(crate) fn modules() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+fn resources() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     // SAFETY: the trusted bootloader supplies permanent response records,
     // NUL-terminated paths and reserved module bytes. The allocator never reclaims them.
     unsafe {
@@ -94,15 +94,28 @@ pub(crate) fn modules() -> impl Iterator<Item = (&'static str, &'static [u8])> {
                         .ok()?
                         .rsplit('/')
                         .next()?;
-                    name.ends_with(".biz")
+                    (name.ends_with(".biz") || name.ends_with(".wav") || name.ends_with(".y4m"))
                         .then(|| (name, core::slice::from_raw_parts(f.address, f.size)))
                 })
             })
     }
 }
 
+pub(crate) fn modules() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    resources().filter(|(name, _)| name.ends_with(".biz"))
+}
+
 pub fn volume() -> RamFs {
     let mut fs = RamFs::default();
+    for (name, bytes) in
+        resources().filter(|(name, _)| name.ends_with(".wav") || name.ends_with(".y4m"))
+    {
+        if let Ok(id) = fs.create(ROOT, name, false) {
+            if let Ok(h) = fs.open(id, true) {
+                let _ = fs.write(h, bytes);
+            }
+        }
+    }
     for (name, bytes) in modules() {
         if name == "factor.biz" {
             continue;

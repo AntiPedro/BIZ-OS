@@ -235,7 +235,15 @@ pub(super) fn ppm(fs: &crate::vfs::RamFs, id: Id) -> Option<(usize, usize, &[u8]
 }
 
 impl Desktop<'_> {
-    pub(super) fn export(&self) -> [u8; 16] {
+    pub(super) fn layout(&self) -> crate::storage::Layout {
+        crate::storage::Layout {
+            prefs: self.export(),
+            positions: self.files.positions.clone(),
+            apps: self.prefs.app_positions.map(|r| r.map(|a| (a.x, a.y))),
+            wall: self.prefs.wall.clone(),
+        }
+    }
+    fn export(&self) -> [u8; 16] {
         let p = &self.prefs;
         [
             1,

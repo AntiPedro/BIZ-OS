@@ -18,6 +18,7 @@ mod shell;
 mod tasks;
 mod text;
 pub(crate) mod theme;
+mod video;
 pub mod window_manager;
 pub use shell::run;
 use shell::Desktop;

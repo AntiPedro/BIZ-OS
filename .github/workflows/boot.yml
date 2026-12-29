@@ -72,6 +72,12 @@ jobs:
           cp build/small.iso build/parallel.iso
           bash ci/boot.sh build/parallel.iso
           python3 ci/audio_check.py
+      - name: Decode PCM WAV and verify isolated AC97 output
+        run: |
+          python3 ci/audio_check.py generate
+          bash ci/iso.sh build/pcm.iso 800x600x32
+          bash ci/boot.sh build/pcm.iso
+          python3 ci/audio_check.py pcm
       - name: Probe UEFI modes and record actual display, viewport and mouse coordinates
         run: |
           for mode in 1024x768 1366x768 1600x900 1920x1080 2560x1440 3840x2160; do
@@ -112,6 +118,16 @@ jobs:
         with:
           name: biz-apps
           path: 'build/*.biz'
+          if-no-files-found: error
+      - name: Publish application development kit
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: biz-sdk
+          path: |
+            apps/*.asm
+            apps/sdk.inc
+            apps/SDK.md
+            ci/pack_biz.py
           if-no-files-found: error
       - name: Publish tested ISO
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

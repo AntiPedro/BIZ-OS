@@ -37,6 +37,7 @@ pub struct Dock {
     motion: [Spring; super::window_manager::APPS.len()],
     background: usize,
     pub full_bin: bool,
+    pub(super) guest: bool,
     last_hover: Option<App>,
     last: u64,
     bounce: Option<(App, u64)>,
@@ -199,7 +200,7 @@ impl Dock {
             return false;
         }
         let mut changed = self.bounce.is_some() || hover != self.last_hover;
-        if ticks / 25 != self.last / 25 {
+        if !self.guest && ticks / 25 != self.last / 25 {
             let count = crate::process::snapshot()
                 .iter()
                 .filter(|s| s.stoppable())
