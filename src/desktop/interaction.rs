@@ -505,6 +505,10 @@ impl Desktop<'_> {
             .find(|(_, w)| !w.hidden && w.rect.contains(x, y))
             .map(|(i, w)| (i, w.app, w.rect));
         if p.wheel != last.wheel {
+            if let Some((_, App::Web, r)) = window {
+                self.files.web.wheel(p.wheel > last.wheel);
+                return Some(Some(r));
+            }
             if let Some((_, App::Files, r)) = window {
                 self.files.wheel(r, p.wheel > last.wheel, self.dock.still);
                 return Some(Some(r));
@@ -658,7 +662,7 @@ impl Desktop<'_> {
             return None;
         }
         self.interaction.desktop = false;
-        if self.menu.is_some() || self.search.is_some() || y < 26 {
+        if self.menu.is_some() || self.search.is_some() || y < super::menu_bar::HEIGHT {
             return None;
         }
         if let Some(a) = self.dock.hit(b, x, y).filter(|_| !self.wm.fullscreen()) {

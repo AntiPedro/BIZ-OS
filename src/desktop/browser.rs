@@ -25,10 +25,21 @@ pub(super) struct Browser {
 impl Browser {
     fn load(&mut self, fs: &RamFs, path: &str) {
         self.scroll = 0;
+        self.rows.set(0);
         self.loaded = path.into();
         self.address = path.into();
         self.links.clear();
         self.color = None;
+        self.body.clear();
+        if path.is_empty() {
+            return;
+        }
+        if path.contains("://") || path.starts_with("www.") {
+            self.body =
+                "Çevrimdışı mod. İnternet adresleri açılamıyor.\nYerel bir HTML dosyası seçin."
+                    .into();
+            return;
+        }
         let Some(page) = tools::lookup(fs, path)
             .and_then(|id| fs.open(id, false).ok())
             .and_then(|h| fs.read(h).ok())
@@ -85,7 +96,9 @@ impl Browser {
     }
     fn next(&mut self, fs: &RamFs) {
         if let Some(path) = self.forward.pop_back() {
-            self.back.push_back(self.loaded.clone());
+            if !self.loaded.is_empty() {
+                self.back.push_back(self.loaded.clone());
+            }
             self.load(fs, &path)
         }
     }
@@ -112,7 +125,25 @@ impl Browser {
             _ => {}
         }
     }
+    fn pages(fs: &RamFs) -> impl Iterator<Item = String> + '_ {
+        fs.entries()
+            .filter(|e| !e.directory && (e.name.ends_with(".html") || e.name.ends_with(".htm")))
+            .filter_map(|e| fs.path(e.id).ok())
+    }
+    pub fn wheel(&mut self, up: bool) {
+        self.scroll = if up {
+            self.scroll.saturating_sub(3)
+        } else {
+            (self.scroll + 3).min(self.rows.get().saturating_sub(1))
+        };
+    }
     pub fn click(&mut self, fs: &RamFs, r: Rect, x: i32, y: i32) {
+        if self.loaded.is_empty() && y >= r.y + 165 && x >= r.x + 18 && x < r.right() - 18 {
+            if let Some(path) = Self::pages(fs).nth(((y - r.y - 165) / 32) as usize + self.scroll) {
+                self.visit(fs, &path)
+            }
+            return;
+        }
         if Rect::new(r.x + 12, r.y + 43, 56, 30).contains(x, y) {
             self.previous(fs)
         } else if Rect::new(r.x + 68, r.y + 43, 54, 30).contains(x, y) {
@@ -125,27 +156,60 @@ impl Browser {
             }
         }
     }
-    pub fn draw(&self, c: &mut Canvas<'_>, r: Rect, t: Theme) {
+    pub fn draw(&self, fs: &RamFs, c: &mut Canvas<'_>, r: Rect, t: Theme) {
         let bar = Rect::new(r.x + 122, r.y + 43, r.w - 194, 30);
         c.round(bar, 9, t.ink, 20);
         font::draw(c, r.x + 20, r.y + 50, "Geri", t.ink, Face::Bold);
         font::draw(c, r.x + 72, r.y + 50, "İleri", t.ink, Face::Bold);
         font::draw(c, r.right() - 54, r.y + 50, "Git", t.ink, Face::Bold);
         c.clipped(bar, |c| {
-            font::draw(c, bar.x + 8, bar.y + 7, &self.address, t.ink, Face::Body)
+            let text = if self.address.is_empty() {
+                "Yerel dosya yolu"
+            } else {
+                &self.address
+            };
+            let start = (bar.right() - 12 - font::width(Face::Body, text)).min(bar.x + 10);
+            font::draw(c, start, bar.y + 7, text, t.ink, Face::Body);
+            let caret = start + font::width(Face::Body, text) + 2;
+            c.round(Rect::new(caret, bar.y + 6, 1, 18), 0, t.accent, 230);
         });
-        let pane = Rect::new(r.x + 18, r.y + 92, r.w - 194, r.h - 112);
-        c.clipped(pane, |c| {
-            if self.loaded.is_empty() {
+        if self.loaded.is_empty() {
+            font::draw(c, r.x + 20, r.y + 94, "Bız Web", t.ink, Face::Title);
+            font::draw(
+                c,
+                r.x + 20,
+                r.y + 128,
+                "Çevrimdışı  /  Yerel HTML belgeleri",
+                t.ink,
+                Face::Body,
+            );
+            let count = Self::pages(fs).count();
+            self.rows.set(count);
+            if count == 0 {
                 font::draw(
                     c,
-                    pane.x,
-                    pane.y,
-                    "Yerel HTML belgesinin yolunu yazın.",
+                    r.x + 20,
+                    r.y + 168,
+                    "Bız Text ile bir .html dosyası kaydedin.",
                     t.ink,
                     Face::Body,
                 );
             }
+            for (i, path) in Self::pages(fs).skip(self.scroll).enumerate() {
+                let row = Rect::new(r.x + 18, r.y + 165 + 32 * i as i32, r.w - 36, 30);
+                if row.y >= r.bottom() {
+                    break;
+                }
+                c.round(row, 8, t.ink, 14);
+                c.clipped(row, |c| {
+                    font::draw(c, row.x + 10, row.y + 7, &path, t.ink, Face::Body)
+                });
+            }
+            return;
+        }
+        let sidebar = if self.links.is_empty() { 0 } else { 158 };
+        let pane = Rect::new(r.x + 18, r.y + 92, r.w - 36 - sidebar, r.h - 112);
+        c.clipped(pane, |c| {
             let mut row = 0;
             for line in self.body.lines() {
                 let mut x = pane.x;
@@ -169,6 +233,9 @@ impl Browser {
             }
             self.rows.set(row);
         });
+        if self.links.is_empty() {
+            return;
+        }
         font::draw(
             c,
             r.right() - 160,

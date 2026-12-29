@@ -67,7 +67,7 @@ pub fn wallpaper(c: &mut Canvas<'_>, t: Theme) {
         panorama(c, t);
     }
     c.cache_background();
-    c.soften_background(Rect::new(0, 0, w, 26));
+    c.soften_background(Rect::new(0, 0, w, super::menu_bar::HEIGHT));
 }
 
 // Fixed point horizontal taps for common photo draws. Each boot
@@ -307,5 +307,5 @@ pub fn dawn(c: &mut Canvas<'_>) {
         }
     }
     c.cache_background();
-    c.soften_background(Rect::new(0, 0, b.w, 26));
+    c.soften_background(Rect::new(0, 0, b.w, super::menu_bar::HEIGHT));
 }

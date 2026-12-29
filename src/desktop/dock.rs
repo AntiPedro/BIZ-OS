@@ -64,20 +64,29 @@ impl Spring {
     }
 }
 
-fn bottom_offset(b: Rect) -> i32 {
-    if b.h >= 900 {
-        24
-    } else {
-        15
-    }
+// Golden Gate / liquid proportions, in logical pixels. Use the same
+// geometry for painting, pointer selection, dragging and damage tracking.
+fn tile(step: i32) -> i32 {
+    (step * 16 + 8) / 17
+}
+fn inset(step: i32) -> i32 {
+    (tile(step) + 4) / 8
+}
+fn separator(step: i32) -> i32 {
+    (tile(step) * 484 + 500) / 1000
+}
+fn tray(b: Rect, s: i32, count: i32) -> Rect {
+    let icon = tile(s);
+    let h = icon + (icon * 156 + 500) / 1000 + (icon * 148 + 500) / 1000;
+    let w = s * count + 2 * inset(s) + separator(s);
+    Rect::new((b.w - w) / 2, b.h - h - (icon + 5) / 10, w, h)
 }
 pub fn step(b: Rect) -> i32 {
     (b.w / 18).clamp(46, 54) + ((b.w - 1280) / 64).clamp(0, 10)
 }
 pub fn area(b: Rect) -> Rect {
     let s = step(b);
-    let w = s * 12 + 16;
-    Rect::new((b.w - w) / 2, b.h - s - bottom_offset(b), w, s + 11)
+    tray(b, s, 12)
 }
 impl Dock {
     fn list(&self) -> &[App] {
@@ -104,11 +113,14 @@ impl Dock {
         self.motion = Default::default();
     }
     fn step(&self, b: Rect) -> i32 {
-        (step(b) + self.size).clamp(36, 68)
+        (step(b) + self.size)
+            .clamp(36, 68)
+            .min((b.w - 16) / (self.list().len() as i32 + 2))
     }
     pub fn area(&self, b: Rect) -> Rect {
         let s = self.step(b);
-        let w = s * (1 + self.list().len() as i32) + 16;
+        let base = tray(b, s, 1 + self.list().len() as i32);
+        let w = base.w;
         let margin = ((b.w - w) / 2).clamp(0, 42);
         Rect::new(
             match self.position {
@@ -116,14 +128,15 @@ impl Dock {
                 2 => b.w - w - margin,
                 _ => (b.w - w) / 2,
             },
-            b.h - s - bottom_offset(b),
+            base.y,
             w,
-            s + 11,
+            base.h,
         )
     }
     pub fn trash_hit(&self, b: Rect, x: i32, y: i32) -> bool {
         let r = self.area(b);
-        let left = r.right() - 8 - self.step(b) + self.growth.iter().sum::<i32>() / 2;
+        let left =
+            r.right() - inset(self.step(b)) - self.step(b) + self.growth.iter().sum::<i32>() / 2;
         !self.hidden && Rect::new(left, r.y, self.step(b), r.h).contains(x, y)
     }
 
@@ -132,7 +145,7 @@ impl Dock {
             return None;
         }
         let r = self.area(b);
-        let mut left = r.x + 8 - self.growth.iter().sum::<i32>() / 2;
+        let mut left = r.x + inset(self.step(b)) - self.growth.iter().sum::<i32>() / 2;
         for (i, app) in self.list().iter().enumerate() {
             let width = self.step(b) + self.growth[i];
             if (left..left + width).contains(&x) && (r.y - self.growth[i]..r.bottom()).contains(&y)
@@ -157,7 +170,8 @@ impl Dock {
             let left = self.area(b).x;
             let step = self.step(b);
             let order = self.order.get_or_insert_with(|| APPS.to_vec());
-            let dest = ((p.x - left - 8) / step).clamp(0, order.len() as i32 - 1) as usize;
+            let dest =
+                ((p.x - left - inset(step)) / step).clamp(0, order.len() as i32 - 1) as usize;
             if let Some(src) = order.iter().position(|a| *a == app) {
                 if src < dest {
                     order[src..=dest].rotate_left(1)
@@ -221,7 +235,7 @@ impl Dock {
             return changed;
         }
         let s = self.step(bounds);
-        let first = self.area(bounds).x + 8 + s / 2;
+        let first = self.area(bounds).x + inset(s) + s / 2;
         let len = self.list().len();
         for (i, g) in self.growth.iter_mut().enumerate() {
             let distance = (pointer_x - first - i as i32 * s).abs();
@@ -252,13 +266,13 @@ impl Dock {
         let extra = self.growth.iter().sum::<i32>();
         r.x -= extra / 2;
         r.w += extra;
-        let radius = r.h * 7 / 20;
+        let radius = tile(s) * 2 / 5;
         c.shadow(r, radius, 10);
         // Interpolate the glass crest between moving slot centres.
         c.lens(r, radius, t.glass, |x| {
             let mut prev = r.x;
             let mut height = 0;
-            let mut edge = r.x + 8;
+            let mut edge = r.x + inset(s);
             for &growth in &self.growth[..self.list().len()] {
                 let mid = edge + (s + growth) / 2;
                 if x <= mid {
@@ -276,15 +290,15 @@ impl Dock {
         c.round(
             r.pad(-1),
             radius - 1,
-            if t.light() { 0xf0f4fa } else { 0x162033 },
-            68,
+            if t.light() { 0xf6f6f6 } else { 0x1c1c1e },
+            64,
         );
-        let mut left = r.x + 8;
+        let mut left = r.x + inset(s);
         for (i, &app) in self.list().iter().enumerate() {
             let slot = s + self.growth[i];
             let x = left + slot / 2;
             left += slot;
-            let w = slot - if s >= 60 { 8 } else { 6 };
+            let w = tile(slot);
             let lift = match self.bounce {
                 Some((a, start)) if a == app => {
                     let dt = self.last.saturating_sub(start).min(62) as i32;
@@ -297,7 +311,11 @@ impl Dock {
                 _ => 0,
             };
             let held = self.press.is_some_and(|(a, _, _)| a == app);
-            let top = r.bottom() - 10 - w - lift - if held && self.moving { 9 } else { 0 };
+            let top = r.bottom()
+                - (tile(s) * 148 + 500) / 1000
+                - w
+                - lift
+                - if held && self.moving { 9 } else { 0 };
             icon(c, app, Rect::new(x - w / 2, top, w, w));
             if app == App::Tasks && self.background > 0 {
                 let badge = x + w / 2 - 3;
@@ -316,7 +334,7 @@ impl Dock {
             }
             if wm.open(app) {
                 c.round(
-                    Rect::new(x - 2, r.bottom() - 8, 4, 4),
+                    Rect::new(x - 2, r.bottom() - 6, 4, 4),
                     2,
                     if wm.active() == Some(app) {
                         t.ink
@@ -348,13 +366,23 @@ impl Dock {
             }
         }
 
-        c.round(Rect::new(left, r.y + 9, 1, r.h - 18), 0, t.ink, 85);
-        let x = left + s / 2;
-        let side = s - if s >= 60 { 8 } else { 6 };
+        c.round(
+            Rect::new(left + separator(s) / 2, r.y + 9, 1, r.h - 18),
+            0,
+            t.ink,
+            85,
+        );
+        let x = left + separator(s) + s / 2;
+        let side = tile(s);
         crate::ui::icon::trash(
             c,
             self.full_bin,
-            Rect::new(x - side / 2, r.bottom() - 10 - side, side, side),
+            Rect::new(
+                x - side / 2,
+                r.bottom() - (tile(s) * 148 + 500) / 1000 - side,
+                side,
+                side,
+            ),
         );
     }
 }

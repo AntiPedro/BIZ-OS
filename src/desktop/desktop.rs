@@ -507,6 +507,10 @@ pub fn run(
                         } else {
                             let _ = writeln!(d.term, "Cannot open Y4M");
                         }
+                    } else if command == "web" {
+                        d.files.web.visit(&d.files.fs, "");
+                        d.wm.launch(App::Web, bounds);
+                        dirty = Some(bounds);
                     } else if let Some(path) = command.strip_prefix("web ") {
                         d.files.web.visit(&d.files.fs, path);
                         d.wm.launch(App::Web, bounds);

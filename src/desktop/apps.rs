@@ -82,7 +82,7 @@ impl Desktop<'_> {
             crate::graphics::font::Face::Bold,
         );
         c.clipped(content, |c| match w.app {
-            App::Web => self.files.web.draw(c, r, t),
+            App::Web => self.files.web.draw(&self.files.fs, c, r, t),
             App::Tasks => self.draw_tasks(c, r, t),
             App::Files | App::Text => self.files.draw(c, w.app, r, t),
             App::Folders | App::Launcher => self.library.draw(c, w.app, r, light),

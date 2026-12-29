@@ -208,7 +208,7 @@ impl Desktop<'_> {
             let b = c.bounds;
             theme::cover(c, b, *w, *h, data);
             c.cache_background();
-            c.soften_background(Rect::new(0, 0, b.w, 26));
+            c.soften_background(Rect::new(0, 0, b.w, super::menu_bar::HEIGHT));
         } else {
             theme::wallpaper(c, THEMES[self.theme]);
         }

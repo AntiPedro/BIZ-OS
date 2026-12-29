@@ -10,6 +10,7 @@ use crate::{
     ui::{label::label, panel::panel},
 };
 use alloc::format;
+pub(super) const HEIGHT: i32 = 30;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Menu {
@@ -39,12 +40,15 @@ impl Menu {
     }
     pub fn rect(self) -> Rect {
         match self {
-            Self::File(a, x) => {
-                Rect::new(x, 26, 192, super::files::buttons(a).len() as i32 * 28 + 12)
-            }
+            Self::File(a, x) => Rect::new(
+                x,
+                HEIGHT,
+                192,
+                super::files::buttons(a).len() as i32 * 28 + 12,
+            ),
             Self::Controls => Rect::new(0, 0, 0, 0),
-            Self::Apps => Rect::new(6, 26, 204, APPS.len() as i32 * 28 + 12),
-            Self::Window => Rect::new(180, 26, 202, 96),
+            Self::Apps => Rect::new(6, HEIGHT, 204, APPS.len() as i32 * 28 + 12),
+            Self::Window => Rect::new(180, HEIGHT, 202, 124),
         }
     }
     pub fn item(self, x: i32, y: i32) -> Option<usize> {
@@ -66,7 +70,7 @@ pub fn draw(
     // Keep menu labels legible over the bright western sky.
     panel(
         c,
-        Rect::new(0, 0, w, 26),
+        Rect::new(0, 0, w, HEIGHT),
         0,
         t.glass,
         if t.light() { 206 } else { 105 },
@@ -76,19 +80,19 @@ pub fn draw(
     let (apps, window) = positions(title);
     if let Some(open) = menu {
         let rect = if open == Menu::Controls {
-            Rect::new(w - 160, 2, 28, 22)
+            Rect::new(w - 160, 4, 28, 22)
         } else if let Menu::File(_, x) = open {
-            Rect::new(x, 2, 60, 22)
+            Rect::new(x, 4, 60, 22)
         } else if open == Menu::Apps {
-            Rect::new(apps - 7, 2, window - apps - 6, 20)
+            Rect::new(apps - 7, 5, window - apps - 6, 20)
         } else {
-            Rect::new(window - 7, 2, 69, 20)
+            Rect::new(window - 7, 5, 69, 20)
         };
         c.round(rect, 5, 0xffffff, 55)
     }
-    crate::ui::icon::logo(c, 9, 5, t.ink);
+    crate::ui::icon::logo(c, 9, 7, t.ink);
     let mut entry = |x, s: &str, face| {
-        font::draw(c, x, 4, s, t.ink, face);
+        font::draw(c, x, 6, s, t.ink, face);
     };
     entry(32, title, Face::MenuBold);
     entry(apps, "Uygulamalar", Face::Menu);
@@ -118,14 +122,14 @@ pub fn draw(
     }
     for (i, width) in [16, 16, 11].into_iter().enumerate() {
         c.round(
-            Rect::new(w - 187, 7 + 5 * i as i32, width, 2),
+            Rect::new(w - 187, 9 + 5 * i as i32, width, 2),
             1,
             t.ink,
             223,
         );
     }
-    super::search::magnifier(c, w - 117, 11);
-    for (dy, dx) in [(7, 3), (14, 10)] {
+    super::search::magnifier(c, w - 117, 13);
+    for (dy, dx) in [(9, 3), (16, 10)] {
         c.round(Rect::new(w - 154, dy, 17, 5), 2, t.ink, 240);
         c.round(Rect::new(w - 154 + dx, dy + 1, 3, 3), 1, 0x4d535e, 255);
     }
@@ -157,7 +161,10 @@ pub fn draw(
                 }
             }
             Menu::Window => {
-                for (i, s) in ["Küçült", "Büyüt / Geri al", "Kapat"].iter().enumerate() {
+                for (i, s) in ["Küçült", "Büyüt / Geri al", "Kapat", "Tam ekran   F11"]
+                    .iter()
+                    .enumerate()
+                {
                     item(c, i, s)
                 }
             }

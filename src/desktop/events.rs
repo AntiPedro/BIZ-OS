@@ -35,7 +35,7 @@ impl Desktop<'_> {
     }
     pub fn click(&mut self, p: Pointer) {
         let (x, y, b) = (p.x, p.y, self.bounds);
-        if y < 26 && !self.wm.fullscreen() {
+        if y < super::menu_bar::HEIGHT && !self.wm.fullscreen() {
             if (b.w - 130..b.w - 100).contains(&x) {
                 self.toggle_search();
                 return;
@@ -85,6 +85,7 @@ impl Desktop<'_> {
                     }
                     Menu::Controls => {}
                     Menu::Apps => self.wm.launch(APPS[i], b),
+                    Menu::Window if i == 3 => self.wm.full(b),
                     Menu::Window => self.window_action(i),
                 }
             }
@@ -105,7 +106,11 @@ impl Desktop<'_> {
             let (a, r) = (w.app, w.rect);
             self.wm.focus(index);
             if let Some(i) = button::controls(r).iter().position(|r| r.contains(x, y)) {
-                self.window_action([2, 0, 1][i])
+                if i == 2 && a == App::Web {
+                    self.wm.full(b)
+                } else {
+                    self.window_action([2, 0, 1][i])
+                }
             } else if y < r.y + 32 && !self.wm.fullscreen() {
                 self.wm.drag = Some((x - r.x, y - r.y))
             } else if a == App::Web {

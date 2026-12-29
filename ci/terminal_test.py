@@ -118,9 +118,13 @@ def hotkey(vm, log):
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
     step = min(54, max(46, width // 18)) + min(10, max(0, (width-1280)//64))
-    first = (width - step * 12 - 16) // 2 + 8 + step // 2
-    bottom_offset = 24 if height >= 900 else 15
-    dock_y = height - bottom_offset - 1 - step // 2
+    tile = (16*step + 8)//17
+    pad = (tile + 4)//8
+    gap = (484*tile + 500)//1000
+    first = (width - step * 12 - 2*pad - gap) // 2 + pad + step // 2
+    tray_h = tile + (156*tile+500)//1000 + (148*tile+500)//1000
+    tray_y = height - tray_h - (tile+5)//10
+    dock_y = tray_y + tray_h//2
     shot = pixels(vm, log, width, height, "desktop")
     if shot(first, dock_y) == shot(0, dock_y):
         raise AssertionError("Missing Dock icon")
@@ -156,12 +160,11 @@ def desktop(vm, log, width, height):
     move(first + step, dock_y)
     time.sleep(0.5)
     hover = pixels(vm, log, width, height, "dock-hover")
-    px, py = first + step, height - step - bottom_offset - 5
+    px, py = first + step, tray_y - 5
     if hover(px, py) == shot(px, py):
         raise AssertionError("Dock did not expand on pointer hover")
     # The rounded tray has a bright upper rim and a distinct frosted interior.
     edge_x = first - step // 2 + 1
-    tray_y = height - step - bottom_offset
     if len({shot(edge_x, tray_y + dy) for dy in (8, 12, 19, 24, 30)}) < 2:
         raise AssertionError("Dock glass lost its tonal variation")
     move(width // 2, height // 2)
@@ -666,6 +669,11 @@ def main():
                 expect(vm, log, offset, "FOCUS Web")
                 expect(vm, log, offset, "FADE END")
                 pixels(vm, log, 1280, 720, "web")
+                for _ in range(2):
+                    toggle = log.stat().st_size
+                    monitor(vm, "sendkey f11 30")
+                    expect(vm, log, toggle, "FULLSCREEN TOGGLE")
+                    expect(vm, log, toggle, "FADE END")
                 expect(vm, log, offset, "WEB LINKS READY")
                 offset = log.stat().st_size
                 enter(vm, ["tab"])
