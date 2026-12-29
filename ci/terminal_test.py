@@ -250,14 +250,21 @@ def desktop(vm, log, width, height):
     monitor(vm, "sendkey up 30")
     time.sleep(0.2)
     pixels(vm, log, width, height, "files")
+    start = log.stat().st_size
     result = submit([], "FOCUS Text")
     tx, ty = map(int, re.search(r"FOCUS Text (\d+) (\d+)", result).groups())
-    for k in ["b", "f10", "i", "f10", "z"]:
-        monitor(vm, f"sendkey {k} 30")
-        time.sleep(0.16)
-    for chord in ("ctrl-a", "ctrl-x", "ctrl-v"):
-        monitor(vm, f"sendkey {chord} 30")
-        time.sleep(0.18)
+    fade = log.read_bytes().index(b"FOCUS Text", start)
+    expect(vm, log, fade, "FADE END")
+    # Synchronize with completed guest redraws instead of assuming TCG speed.
+    for key, action, length in [
+        ("b", "EDIT", 1), ("f10", "TR", 1), ("i", "EDIT", 3),
+        ("f10", "US", 3), ("z", "EDIT", 4), ("ctrl-a", "SELECT", 4),
+        ("ctrl-x", "CUT", 0), ("ctrl-v", "PASTE", 4),
+    ]:
+        start = log.stat().st_size
+        monitor(vm, f"sendkey {key} 30")
+        expect(vm, log, start, f"TEXT FRAME {action} {length}\n")
+
     if "CLOSED" in click(tx + 17, ty + 16):
         raise AssertionError("Dirty document closed without confirmation")
     # The task manager must route dirty text through the same close policy.

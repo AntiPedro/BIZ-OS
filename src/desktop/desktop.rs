@@ -236,6 +236,7 @@ pub fn run(
         let mut dirty = None;
         let mut moved = false;
         let mut ready = false;
+        let mut text_update = None;
         let editing = d.menu.is_none()
             && d.search.is_none()
             && matches!(d.wm.active(), Some(App::Text | App::Files));
@@ -264,6 +265,7 @@ pub fn run(
             }
             Some(Event::Key(crate::keyboard::Key::Layout)) if editing => {
                 d.files.tr = !d.files.tr;
+                text_update = Some(if d.files.tr { "TR" } else { "US" });
                 dirty = Some(bounds);
             }
             Some(Event::Key(crate::keyboard::Key::Escape)) => {
@@ -299,6 +301,16 @@ pub fn run(
                     }
                     if core::mem::take(&mut d.files.close_requested) {
                         d.wm.action(2, bounds);
+                    }
+                    if active == App::Text {
+                        use crate::keyboard::Key;
+                        text_update = match key {
+                            Key::SelectAll => Some("SELECT"),
+                            Key::Cut => Some("CUT"),
+                            Key::Paste => Some("PASTE"),
+                            Key::Text(_) => Some("EDIT"),
+                            _ => None,
+                        };
                     }
                     dirty = if active == App::Text
                         && d.wm.active() == Some(active)
@@ -531,6 +543,14 @@ pub fn run(
                     "COMPOSITOR IDLE {} {}",
                     crate::heap::used(),
                     frames.used
+                );
+            }
+            // Signal completion after painting, without printing document contents.
+            if let Some(action) = text_update {
+                let _ = writeln!(
+                    serial::Log,
+                    "TEXT FRAME {action} {}",
+                    d.files.doc.body.len()
                 );
             }
             if ready {
