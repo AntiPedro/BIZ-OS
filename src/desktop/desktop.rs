@@ -147,7 +147,7 @@ impl Desktop<'_> {
         });
         c.present(dirty);
     }
-    fn pointer(&mut self, p: Pointer, last: Pointer) -> Option<Rect> {
+    fn pointer(&mut self, p: Pointer, last: Pointer, sys: &mut System) -> Option<Rect> {
         if let Some(dirty) = self.interact(p, last) {
             return dirty;
         }
@@ -168,7 +168,7 @@ impl Desktop<'_> {
             return Some(Rect::new(0, tray.y - 160, self.bounds.w, tray.h + 180));
         }
         if p.buttons & 1 != 0 && last.buttons & 1 == 0 {
-            self.click(p);
+            self.click(p, sys);
             return Some(self.bounds);
         }
         if p.buttons & 1 == 0 {
@@ -315,13 +315,10 @@ pub fn run(
         let mut text_update = None;
         let editing = d.menu.is_none()
             && d.search.is_none()
-            && matches!(d.wm.active(), Some(App::Text | App::Files));
+            && matches!(d.wm.active(), Some(App::Text | App::Files | App::Tool(2)));
         input.text_layout(
             (if d.space.open() {
-                matches!(
-                    d.space.view,
-                    super::workspace::View::Tool(2) | super::workspace::View::Grid
-                )
+                matches!(d.space.view, super::workspace::View::Grid)
             } else {
                 editing
             }) && d.files.tr,
@@ -347,20 +344,11 @@ pub fn run(
             }
             Some(Event::Key(key)) if !d.session.panel && d.workspace_key(key) => {
                 d.motion = Default::default();
-                dirty = Some(
-                    if matches!(previous_view, super::workspace::View::Tool(_))
-                        && previous_view == d.space.view
-                        && !matches!(key, crate::keyboard::Key::Save)
-                    {
-                        d.space.frame(bounds)
-                    } else {
-                        bounds
-                    },
-                );
+                dirty = Some(bounds);
             }
             Some(Event::Pointer(p)) if d.space.open() => {
                 cursor::erase(c, pointer);
-                dirty = d.workspace_pointer(p, pointer, sys);
+                dirty = d.workspace_pointer(p, pointer);
                 pointer = p;
                 moved = true;
             }
@@ -387,7 +375,7 @@ pub fn run(
             }
             Some(Event::Pointer(p)) => {
                 cursor::erase(c, pointer);
-                dirty = d.pointer(p, pointer);
+                dirty = d.pointer(p, pointer, sys);
                 pointer = p;
                 moved = true;
             }
@@ -474,6 +462,18 @@ pub fn run(
                 if let Some(v) = &mut d.files.video {
                     v.toggle();
                     serial::send("VIDEO TOGGLE\n");
+                }
+            }
+            Some(Event::Key(key))
+                if d.menu.is_none() && matches!(d.wm.active(), Some(App::Tool(_))) =>
+            {
+                if let Some(App::Tool(n)) = d.wm.active() {
+                    d.tool_key(n, key);
+                    dirty = if matches!(key, crate::keyboard::Key::Save) {
+                        Some(bounds)
+                    } else {
+                        d.wm.front().map(|w| w.rect)
+                    };
                 }
             }
             Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Web) => {
@@ -594,6 +594,10 @@ pub fn run(
                 }
             }
             Some(Event::Key(_)) | None => {}
+        }
+        if dirty.is_some() && d.dock.sync_tools(&d.wm) {
+            d.hover = None;
+            dirty = Some(bounds);
         }
         let scale = d.prefs.scale;
         let next = Rect::new(0, 0, physical.w * 100 / scale, physical.h * 100 / scale);
@@ -751,6 +755,10 @@ pub fn run(
             }
         }
 
+        if d.space.view == super::workspace::View::Overview && dirty.is_some() {
+            dirty = Some(bounds);
+            extra_clock = None;
+        }
         let mut fade_only = false;
         if previous_area != d.space.area_number()
             || previous_view != d.space.view

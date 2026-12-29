@@ -34,8 +34,8 @@ pub struct Dock {
     pub still: bool,
     press: Option<(App, i32, i32)>,
     moving: bool,
-    growth: [i32; super::window_manager::APPS.len()],
-    motion: [Spring; super::window_manager::APPS.len()],
+    growth: [i32; super::window_manager::APPS.len() + super::tools::NAMES.len()],
+    motion: [Spring; super::window_manager::APPS.len() + super::tools::NAMES.len()],
     background: usize,
     pub full_bin: bool,
     pub(super) guest: bool,
@@ -94,6 +94,20 @@ pub fn area(b: Rect) -> Rect {
 impl Dock {
     fn list(&self) -> &[App] {
         self.order.as_deref().unwrap_or(&APPS)
+    }
+    pub fn sync_tools(&mut self, wm: &Manager) -> bool {
+        let mut changed = false;
+        for i in 0..super::tools::NAMES.len() {
+            let app = App::Tool(i);
+            if self.pinned(app) != wm.open(app) {
+                self.toggle(app);
+                changed = true;
+            }
+        }
+        if changed {
+            self.cancel_press();
+        }
+        changed
     }
     pub fn cancel_press(&mut self) {
         self.press = None;

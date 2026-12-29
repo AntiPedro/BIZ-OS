@@ -36,7 +36,51 @@ struct Style {
     liquid: bool,
     tinted: bool,
 }
+#[derive(Clone, Copy, Default)]
+struct RectF {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+fn rf(left: f32, top: f32, right: f32, bottom: f32) -> RectF {
+    RectF {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+#[derive(Clone)]
+struct RECT {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+include!("overview.inc");
 pub fn emit() {
+    let mut cards = Vec::new();
+    for count in 1..=32 {
+        let frames = vec![
+            RECT {
+                left: 0,
+                top: 0,
+                right: 960,
+                bottom: 620
+            };
+            count
+        ];
+        let targets = overview_targets(&frames, rf(28., 108., 1892., 1040.), 28.);
+        assert_eq!(targets.len(), count);
+        for a in targets {
+            assert!(a.left >= 27. && a.right <= 1893. && a.bottom <= 1041.);
+            cards.push(
+                [a.left, a.top, a.right - a.left, a.bottom - a.top].map(|v| v.round() as i32),
+            );
+        }
+    }
+    println!("pub static OVERVIEW:[[i32;4];528]={cards:?};");
     println!(
         "pub const MONITOR:(i32,i32,i32)={:?};",
         (ROW_H as i32, NAME_X as i32, ICON_X as i32)

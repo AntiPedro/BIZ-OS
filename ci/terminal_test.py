@@ -652,7 +652,7 @@ def workspace_checks(vm, log):
     for digit in ("9", "slash", "0"):
         key(digit)
     key("ret", "CALC ERROR")
-    key("esc")
+    key("alt-f4","CLOSED")
     for query, name in [("takvim", "calendar"), ("notlar", "notes"), ("dinamik", "wall-mode")]:
         key("f5", "GRID OPEN")
         for letter in query:
@@ -666,10 +666,23 @@ def workspace_checks(vm, log):
             key("right")
             key("home")
         pixels(vm, log, 1920, 1080, name)
-        key("esc")
+        key("alt-f4","CLOSED")
+    key("f5","GRID OPEN")
+    for letter in "web":
+        key(letter)
+    key("ret","FOCUS Web")
+    key("ctrl-n","WEB TAB SWITCH")
+    key("ctrl-n","WEB TAB SWITCH")
+    key("alt-f4","CLOSED")
     key("f1", "TERMINAL READY")
+    check(vm, log, "help", "Available commands")
     key("f6", "OVERVIEW OPEN")
-    pixels(vm, log, 1920, 1080, "overview")
+    overview = pixels(vm, log, 1920, 1080, "overview")
+    # A real Terminal preview contains text near the upper left of its client.
+    # The one-window envelope is centred on (960,574), with a 30 px caption.
+    colors = {overview(x, y) for x in range(620, 920, 2) for y in range(380, 490, 2)}
+    if len(colors) < 8:
+        raise AssertionError("Missing live terminal thumbnail")
     key("ret", "FOCUS Terminal")
     key("f7", "SPACE SWITCH")
     key("f8", "WIDGET TOGGLE")

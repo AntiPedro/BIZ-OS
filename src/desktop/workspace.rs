@@ -22,7 +22,6 @@ pub(super) enum View {
     Grid,
     Overview,
     Preview(Id),
-    Tool(usize),
 }
 #[derive(Default)]
 pub(super) struct Workspace {
@@ -79,14 +78,13 @@ fn cell(b: Rect, i: usize) -> Rect {
         size,
     )
 }
-fn card(b: Rect, i: usize) -> Rect {
-    let w = (b.w - 80) / 4;
-    let h = (b.h - 146) / 3;
+fn card(b: Rect, i: usize, count: usize) -> Rect {
+    let [x, y, w, h] = golden::OVERVIEW[count * (count - 1) / 2 + i];
     Rect::new(
-        40 + (i as i32 % 4) * w,
-        108 + (i as i32 / 4) * h,
-        w - 12,
-        h - 12,
+        b.w * x / 1920,
+        100 + (b.h - 120) * (y - 108) / 932,
+        b.w * w / 1920,
+        (b.h - 120) * h / 932,
     )
 }
 fn panel(b: Rect) -> Rect {
@@ -157,10 +155,6 @@ impl Desktop<'_> {
             self.space.view = View::Desk;
             return true;
         }
-        if let View::Tool(n) = view {
-            self.tool_key(n, key);
-            return true;
-        }
         if matches!(view, View::Preview(_)) {
             if matches!(key, Key::Text(' ')) {
                 self.space.view = View::Desk;
@@ -213,7 +207,6 @@ impl Desktop<'_> {
         &mut self,
         p: crate::mouse::Pointer,
         last: crate::mouse::Pointer,
-        sys: &mut crate::system::System,
     ) -> Option<Rect> {
         let b = self.bounds;
         let old = self.space.frame(b);
@@ -229,7 +222,7 @@ impl Desktop<'_> {
             return None;
         }
         let view = self.space.view;
-        if matches!(view, View::Tool(_) | View::Preview(_))
+        if matches!(view, View::Preview(_))
             && old.contains(p.x, p.y)
             && p.y < old.y + 36
             && p.x > old.x + 36
@@ -237,16 +230,10 @@ impl Desktop<'_> {
             self.space.drag = Some((p.x - old.x, p.y - old.y));
             return None;
         }
-        self.workspace_click(p.x, p.y, sys);
-        Some(
-            if matches!(view, View::Tool(_)) && view == self.space.view {
-                old
-            } else {
-                b
-            },
-        )
+        self.workspace_click(p.x, p.y);
+        Some(b)
     }
-    fn workspace_click(&mut self, x: i32, y: i32, sys: &mut crate::system::System) {
+    fn workspace_click(&mut self, x: i32, y: i32) {
         let b = self.bounds;
         match self.space.view {
             View::Grid | View::Overview => {
@@ -269,18 +256,13 @@ impl Desktop<'_> {
                         let rect = cell(b, i).pad(7);
                         Rect::new(rect.x, rect.y, rect.w, rect.h + 16).contains(x, y)
                     } else {
-                        card(b, i).contains(x, y)
+                        card(b, i, self.wm.windows.len()).contains(x, y)
                     }
                 }) {
                     self.choose(i);
                 } else {
                     self.space.view = View::Desk;
                 }
-            }
-            View::Tool(n)
-                if self.space.frame(b).contains(x, y) && y >= self.space.frame(b).y + 36 =>
-            {
-                self.tool_click(n, x, y, sys)
             }
             _ => self.space.view = View::Desk,
         }
@@ -402,19 +384,31 @@ impl Desktop<'_> {
                     );
                 }
                 for (i, w) in self.wm.windows.iter().enumerate() {
-                    let a = card(b, i);
+                    let a = card(b, i, self.wm.windows.len());
                     if self.space.cursor == i {
                         c.round(a.pad(3), 18, t.accent, 255);
                     }
                     c.round(a, 16, t.glass, 246);
-                    icon(c, w.app, Rect::new(a.x + a.w / 2 - 23, a.y + 16, 46, 46));
-                    center(c, a.x + a.w / 2, a.y + 70, w.app.title(), t.ink, Face::Bold);
-                    if w.hidden {
-                        center(c, a.x + a.w / 2, a.y + 96, "Küçültüldü", t.ink, Face::Small);
-                    }
+                    let inner = Rect::new(a.x + 6, a.y + 5, a.w - 12, a.h - 31);
+                    c.thumbnail(w.rect, inner, t.glass, |c| self.window(c, w, t));
+                    let label = if w.hidden {
+                        format!("{} (-)", w.app.title())
+                    } else {
+                        w.app.title().into()
+                    };
+                    c.clipped(a, |c| {
+                        center(
+                            c,
+                            a.x + a.w / 2,
+                            a.bottom() - 22,
+                            &label,
+                            t.ink,
+                            Face::Small,
+                        )
+                    });
                 }
             }
-            View::Tool(_) | View::Preview(_) => {
+            View::Preview(id) => {
                 let a = self.space.frame(b);
                 let mid = a.x + a.w / 2;
                 c.shadow(a, 18, 16);
@@ -425,9 +419,7 @@ impl Desktop<'_> {
                     golden::LIGHTS[0],
                     255,
                 );
-                if let View::Tool(n) = self.space.view {
-                    self.draw_tool(c, n, a);
-                } else if let View::Preview(id) = self.space.view {
+                {
                     let fs = &self.files.fs;
                     if let Ok(e) = fs.stat(id) {
                         center(c, mid, a.y + 10, &e.name, t.ink, Face::Bold);

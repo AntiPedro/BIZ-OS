@@ -113,6 +113,55 @@ impl<'a> Canvas<'a> {
 
     // Each visible client gets a disjoint damage surface for this pass.
     // Decorations stay on the composition plane. Overflow draws directly.
+    // Render even occluded clients from current model data. One strip at
+    // a time fits the existing scratch plane, including 4K full-screen apps.
+    pub fn thumbnail(&mut self, source: Rect, area: Rect, paper: u32, paint: impl Fn(&mut Self)) {
+        let src = self.bounds.intersect(source);
+        if self.target.is_some() || src.w <= 0 || src.h <= 0 || area.w <= 0 || area.h <= 0 {
+            return;
+        }
+        let w = area.w.min(area.h * src.w / src.h).max(1);
+        let h = area.h.min(area.w * src.h / src.w).max(1);
+        let dest = Rect::new(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h);
+        let out = self.visible(dest);
+        if out.w == 0 || out.h == 0 {
+            return;
+        }
+        self.cached_scene = None;
+        let base = self.count * 3;
+        let rows = (self.count.min(2048 * PIXELS) / src.w as usize) as i32;
+        if rows == 0 {
+            return;
+        }
+        let (clip, hd, lcd) = (self.clip, self.hd, self.lcd);
+        let mut y = out.y;
+        while y < out.bottom() {
+            let sy = src.y + (y - dest.y) * src.h / h;
+            let band = Rect::new(src.x, sy, src.w, rows.min(src.bottom() - sy));
+            self.target = Some((band, base));
+            self.clip = band;
+            self.hd = false;
+            self.lcd = false;
+            self.fill(band, paper);
+            paint(self);
+            self.target = None;
+            self.clip = clip;
+            self.hd = hd;
+            self.lcd = lcd;
+            while y < out.bottom() {
+                let row = src.y + (y - dest.y) * src.h / h - band.y;
+                if row >= band.h {
+                    break;
+                }
+                for x in out.x..out.right() {
+                    let col = (x - dest.x) * src.w / w;
+                    let pixel = self.load(base + (row * src.w + col) as usize);
+                    self.store((y * self.bounds.w + x) as usize, pixel);
+                }
+                y += 1;
+            }
+        }
+    }
     pub fn client(&mut self, window: Rect, used: &mut usize, paint: impl FnOnce(&mut Self)) {
         self.cached_scene = None;
         let r = self.visible(Rect::new(

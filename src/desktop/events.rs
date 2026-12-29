@@ -33,7 +33,7 @@ impl Desktop<'_> {
             Some(super::search::Search::new(&self.files.fs))
         };
     }
-    pub fn click(&mut self, p: Pointer) {
+    pub fn click(&mut self, p: Pointer, sys: &mut crate::system::System) {
         let (x, y, b) = (p.x, p.y, self.bounds);
         if y < super::menu_bar::HEIGHT && !self.wm.fullscreen() {
             if (b.w - 130..b.w - 100).contains(&x) {
@@ -116,6 +116,8 @@ impl Desktop<'_> {
                 }
             } else if y < r.y + 32 && !self.wm.fullscreen() {
                 self.wm.drag = Some((x - r.x, y - r.y))
+            } else if let App::Tool(n) = a {
+                self.tool_click(n, x, y, sys);
             } else if a == App::Web {
                 self.files.web.click(&self.files.fs, r, x, y);
             } else if a == App::Tasks {

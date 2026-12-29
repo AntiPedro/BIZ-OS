@@ -885,6 +885,7 @@ impl Desktop<'_> {
 
 impl Interaction {
     pub(super) fn dismiss(&mut self) {
+        self.desktop = false;
         self.menu = None;
         self.drag = None;
         self.switch_until = 0;

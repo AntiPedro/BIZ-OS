@@ -45,6 +45,13 @@ pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
         App::Text => 9,
         App::Tasks => 10,
         App::Web => 15,
+        App::Tool(n) => {
+            if n < 4 {
+                16 + n
+            } else {
+                7
+            }
+        }
     };
     paint(c, index, r);
 }

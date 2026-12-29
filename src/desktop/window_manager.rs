@@ -5,6 +5,7 @@ use core::fmt::Write;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum App {
+    Tool(usize),
     Terminal,
     About,
     Info,
@@ -35,6 +36,7 @@ pub const APPS: [App; 12] = [
 impl App {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Tool(n) => super::tools::NAMES[n],
             Self::Web => "Bız Web",
             Self::Tasks => "Görev Yöneticisi",
             Self::Files => "Dosyalar",
@@ -84,6 +86,9 @@ impl Manager {
         self.show(a, b, false);
     }
     fn show(&mut self, a: App, b: Rect, new: bool) {
+        if self.windows.len() >= 32 && (new || !self.open(a)) {
+            return;
+        }
         let area = work(b);
         let mut w = if let Some(i) = self.windows.iter().rposition(|w| w.app == a && !new) {
             self.windows.remove(i)
@@ -100,6 +105,8 @@ impl Manager {
                     | App::Settings
             ) {
                 (760, 460)
+            } else if matches!(a, App::Tool(_)) {
+                (560, 448)
             } else if a == App::Terminal {
                 (680, 420)
             } else {
@@ -209,6 +216,7 @@ impl Manager {
             let (mw, mh) = match w.app {
                 App::Files | App::Tasks | App::Settings => (748, 448),
                 App::Launcher | App::Folders => (640, 446),
+                App::Tool(_) => (510, 438),
                 App::Terminal => (500, 310),
                 _ => (424, 250),
             };
@@ -264,6 +272,7 @@ impl Manager {
                 < match w.app {
                     App::Settings | App::Tasks | App::Files => 748,
                     App::Launcher | App::Folders => 640,
+                    App::Tool(_) => 510,
                     App::Terminal => 500,
                     _ => 424,
                 }

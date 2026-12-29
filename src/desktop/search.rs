@@ -49,6 +49,7 @@ impl Search {
     pub(super) fn new(fs: &RamFs) -> Self {
         let mut entries: Vec<_> = APPS
             .into_iter()
+            .chain((0..super::tools::NAMES.len()).map(App::Tool))
             .map(|a| Entry {
                 hit: Hit::App(a),
                 title: a.title().into(),

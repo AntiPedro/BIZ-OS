@@ -6,11 +6,39 @@ static DATA: &[u8; 8 * 109 * 4 * 625] = include_bytes!("../../build/type.bin");
 static RETINA: &[u8; 8 * 109 * 48 * 52] = include_bytes!("../../build/retina.bin");
 use core::sync::atomic::{AtomicU32, Ordering};
 static SPANS: [AtomicU32; 8 * 109 * 4] = [const { AtomicU32::new(0) }; 8 * 109 * 4];
+// Preserve even low alpha samples on LCD and high density screens.
+// A missing worker result falls back to all rows.
+static LCD_ROWS: [AtomicU32; 8 * 109 * 4] = [const { AtomicU32::new(0) }; 8 * 109 * 4];
+static HD_ROWS: [AtomicU32; 8 * 109] = [const { AtomicU32::new(0) }; 8 * 109];
+fn rows(mask: &[u8], stride: usize) -> u32 {
+    let lo = mask.iter().position(|&n| n != 0).unwrap_or(mask.len()) / stride;
+    let hi = mask
+        .iter()
+        .rposition(|&n| n != 0)
+        .map_or(lo, |n| n / stride + 1);
+    ((lo << 8) | hi) as u32
+}
+fn limits(span: &AtomicU32) -> core::ops::Range<usize> {
+    let v = span.load(Ordering::Acquire) as usize;
+    if v == 0 {
+        0..26
+    } else {
+        v >> 8..v & 255
+    }
+}
 // Pack the first and last nonempty row. A zero entry always falls back
 // to a full glyph scan, including when an AP is delayed.
 pub fn prepare(lane: usize, stride: usize) {
     for i in (lane..SPANS.len()).step_by(stride) {
         let mask = &DATA[i * 625 + 1..(i + 1) * 625];
+        LCD_ROWS[i].store(rows(mask, 24), Ordering::Release);
+        if i.is_multiple_of(4) {
+            let j = i / 4;
+            HD_ROWS[j].store(
+                rows(&RETINA[j * 2496..(j + 1) * 2496], 96),
+                Ordering::Release,
+            );
+        }
         let first = mask.iter().position(|&v| v > 2).unwrap_or(624) / 24;
         let end = mask
             .iter()
@@ -66,6 +94,9 @@ fn coverage(glyph: &[u8], mut paint: impl FnMut(i32, i32, u8)) {
     }
 }
 pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face) {
+    if y + 26 < c.clip.y || y - 2 >= c.clip.bottom() || x - 2 >= c.clip.right() {
+        return;
+    }
     if !c.hd && !c.lcd {
         run(c, x, y, s, face, |c, x, y, a| c.blend(x, y, color, a));
         return;
@@ -82,7 +113,7 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
                 let start = index(face, ch) * 48 * 52;
                 let tex = &RETINA[start..start + 48 * 52];
                 let phase = (advance as usize % 4).div_ceil(2);
-                for row in 0..26 {
+                for row in limits(&HD_ROWS[index(face, ch)]) {
                     for col in 0..24 {
                         let p = row * 96 + col * 2;
                         let sample = |d: usize| {
@@ -99,7 +130,9 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
                     }
                 }
             } else {
-                for (i, &v) in glyph[1..].iter().enumerate() {
+                let range = limits(&LCD_ROWS[index(face, ch) * 4 + advance as usize % 4]);
+                for i in range.start * 24..range.end * 24 {
+                    let v = glyph[i + 1];
                     let prev = if i % 24 == 0 { 0 } else { glyph[i] };
                     let next = if i % 24 == 23 { 0 } else { glyph[i + 2] };
                     if prev | v | next == 0 {

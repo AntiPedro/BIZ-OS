@@ -25,7 +25,7 @@ pub(super) struct Tools {
     expression: String,
     offset: i32,
     note: Document,
-    status: String,
+    status: [String; 5],
 }
 pub(super) fn symbol(c: &mut Canvas<'_>, n: usize, a: Rect) {
     if n < 4 {
@@ -66,12 +66,16 @@ fn calculate(expr: &str) -> Option<i64> {
 }
 impl Desktop<'_> {
     pub(super) fn open_tool(&mut self, n: usize) {
-        self.space.view = View::Tool(n);
-        self.space.tools.status.clear();
+        self.space.view = View::Desk;
+        self.wm
+            .launch(super::window_manager::App::Tool(n), self.bounds);
+        self.space.tools.status[n].clear();
         crate::serial::send("TOOL OPEN\n");
     }
     pub(super) fn tool_click(&mut self, n: usize, x: i32, y: i32, sys: &mut crate::system::System) {
-        let a = self.space.frame(self.bounds);
+        let Some(a) = self.wm.front().map(|w| w.rect) else {
+            return;
+        };
         match n {
             0 => {
                 if let Some(i) = (0..20).find(|&i| key_box(a, i).contains(x, y)) {
@@ -98,7 +102,8 @@ impl Desktop<'_> {
                     .nth(row as usize)
                     .and_then(|e| fs.path(e.id).ok())
                 {
-                    self.space.tools.status = crate::audio::play(&mut sys.audio, fs, &path).into();
+                    self.space.tools.status[n] =
+                        crate::audio::play(&mut sys.audio, fs, &path).into();
                 }
             }
             4 => self.tool_key(n, Key::Enter),
@@ -164,7 +169,7 @@ impl Desktop<'_> {
                         }
                         Some(name)
                     });
-                    tools.status = result.unwrap_or_else(|| "Kaydedilemedi".into());
+                    tools.status[n] = result.unwrap_or_else(|| "Kaydedilemedi".into());
                 } else {
                     tools.note.shift = self.interaction.shift;
                     if matches!(key, Key::Copy | Key::Cut | Key::Paste | Key::SelectAll) {
@@ -186,7 +191,6 @@ impl Desktop<'_> {
         let t = self.palette();
         let mid = a.x + a.w / 2;
         let tools = &self.space.tools;
-        center(c, mid, a.y + 9, NAMES[n], t.ink, Face::Bold);
         match n {
             0 => {
                 center(c, mid, a.y + 74, &tools.expression, t.ink, Face::Title);
@@ -283,7 +287,14 @@ impl Desktop<'_> {
                 );
             }
         }
-        center(c, mid, a.bottom() - 32, &tools.status, t.ink, Face::Small);
+        center(
+            c,
+            mid,
+            a.bottom() - 32,
+            &tools.status[n],
+            t.ink,
+            Face::Small,
+        );
     }
 }
 fn calendar(c: &mut Canvas<'_>, a: Rect, offset: i32, ink: u32, accent: u32) {

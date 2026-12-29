@@ -60,7 +60,13 @@ F5 opens the searchable grid. F6 selects windows, F7 exchanges two window
 stacks and F8 shows clock, memory and compositor statistics. These actions
 also appear under Applications. Space previews a selected file. Esc leaves
 the overlay. Drag the title to an edge to tile a sufficiently wide window.
-The stacks share the active profile's app state. The grid tools are modal.
+The stacks share the active profile's app state. Grid tools use managed windows and appear in the Dock while open.
+The supplied shell missioncontrol.rs overview_targets function is included
+in ci/overview.inc. CI lays out 1–32 equal reference envelopes. Each actual
+window is rendered from its current state into strips in the existing client
+plane, then fitted to its envelope. Hidden windows also have a preview.
+Bız Web keeps two independent local document tabs. Ctrl+N switches tabs
+and Tab follows links. No external network access was added.
 Notes use Ctrl+S to export a new RAM file. Music lists root PCM WAV clips
 within existing VFS and AC97 limits. Date assumes a 2000-2099 RTC.
 The counter measures repaint batches and average render time over a sample
