@@ -130,6 +130,11 @@ impl Desktop<'_> {
                 self.controls(c, t)
             }
             self.overlay(c, t);
+            c.cache_scene(if self.session.panel {
+                None
+            } else {
+                self.motion.area()
+            });
             self.motion.paint(c);
             if self.session.panel {
                 self.session.draw_panel(c, t);
@@ -287,6 +292,7 @@ pub fn run(
     let mut last_app = 0;
     let epoch = last_tick;
     let mut frames_drawn = 0u64;
+    let mut reused = 0u64;
     let mut painted = 0u64;
     let mut period = 1u64;
     let mut worst = 0u64;
@@ -629,6 +635,7 @@ pub fn run(
                 dirty = Some(dirty.map_or(w.rect, |a| a.union(w.rect)));
             }
         }
+        let mut extra_clock = None;
         if now - last_tick >= 25 {
             if let Some(r) = d.refresh_tasks() {
                 dirty = Some(dirty.map_or(r, |a| a.union(r)));
@@ -664,22 +671,27 @@ pub fn run(
             let time = crate::scheduler::time();
             if d.time != time {
                 d.time = time;
-                if let Some(clock) =
+                for clock in
                     d.wm.windows
                         .iter()
-                        .find(|w| w.app == App::Clock && !w.hidden)
+                        .filter(|w| w.app == App::Clock && !w.hidden)
                 {
                     let r = clock.rect;
-                    let face = Rect::new(r.x + r.w / 2 - 110, r.y + r.h / 2 - 18, 220, 40);
+                    let face = Rect::new(r.x + r.w / 2 - 110, r.y + r.h / 2 - 64, 220, 154);
                     dirty = Some(dirty.map_or(face, |region| region.union(face)));
                 }
                 if !d.wm.fullscreen() {
                     let clock = Rect::new(bounds.w - 100, 0, 100, 32);
-                    dirty = Some(dirty.map_or(clock, |r| r.union(clock)));
+                    if gpu.is_none() && dirty.is_some_and(|r| r.y >= clock.bottom()) {
+                        extra_clock = Some(clock);
+                    } else {
+                        dirty = Some(dirty.map_or(clock, |r| r.union(clock)));
+                    }
                 }
             }
         }
 
+        let mut fade_only = false;
         if d.dock.still
             || current != bounds
             || resizing
@@ -702,16 +714,18 @@ pub fn run(
                 dirty = Some(bounds);
             }
             if let Some(area) = d.motion.advance(now, period) {
+                fade_only = dirty.is_none() && !d.session.panel;
                 dirty = Some(dirty.map_or(area, |r| r.union(area)));
             }
         }
         let mut extra_tray = None;
+        let prior = d.dock.damage(bounds);
         if d.dock.animate(bounds, pointer.x, d.hover, now, period)
             && !d.wm.fullscreen()
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {
-            let r = d.dock.area(bounds);
-            let tray = Rect::new(0, r.y - 160, bounds.w, r.h + 180);
+            fade_only = false;
+            let tray = prior.union(d.dock.damage(bounds));
             // A small window and dock can be far apart at native 1080p.
             // Keep non-overlapping damage separate on the direct VGA path.
             if gpu.is_none() && dirty.is_some_and(|region| region.bottom() <= tray.y) {
@@ -722,7 +736,17 @@ pub fn run(
         }
         if let Some(r) = dirty {
             let start = timer::ticks();
-            d.paint(c, r);
+            if fade_only && c.restore_scene(r) {
+                d.motion.paint(c);
+                c.present(r);
+                reused += 1;
+            } else {
+                d.paint(c, r);
+            }
+            if let Some(clock) = extra_clock {
+                d.paint(c, clock);
+                painted += (clock.w * clock.h) as u64;
+            }
             if let Some(tray) = extra_tray {
                 d.paint(c, tray);
                 let clipped = bounds.intersect(tray);
@@ -753,7 +777,7 @@ pub fn run(
             if frames_drawn.is_multiple_of(32) {
                 let _ = writeln!(
                     serial::Log,
-                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={} min_ticks={period} peak_ticks={worst}",
+                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={} min_ticks={period} peak_ticks={worst} reused={reused}",
                     timer::ticks().saturating_sub(epoch),crate::heap::used(),frames.used
                 );
             }

@@ -52,6 +52,7 @@ pub struct Canvas<'a> {
     pub screen: &'a Screen,
     pages: [Vec<Frame>; 4],
     target: Option<(Rect, usize)>,
+    cached_scene: Option<Rect>,
     offset: u64,
     count: usize,
     pub bounds: Rect,
@@ -92,6 +93,7 @@ impl<'a> Canvas<'a> {
             screen,
             pages,
             target: None,
+            cached_scene: None,
             offset: frames.offset,
             count,
             bounds,
@@ -112,6 +114,7 @@ impl<'a> Canvas<'a> {
     // Each visible client gets a disjoint damage surface for this pass.
     // Decorations stay on the composition plane. Overflow draws directly.
     pub fn client(&mut self, window: Rect, used: &mut usize, paint: impl FnOnce(&mut Self)) {
+        self.cached_scene = None;
         let r = self.visible(Rect::new(
             window.x + 14,
             window.y + 33,
@@ -219,6 +222,7 @@ impl<'a> Canvas<'a> {
             && h <= b.h as usize * 2
             && (b.w * b.h) as usize * 2 <= self.count
             && self.screen.color(0xffffff) == 0xffffff;
+        self.cached_scene = None;
         self.bounds = b;
         self.clip = b;
     }
@@ -359,9 +363,51 @@ impl Canvas<'_> {
     }
     // One reusable transition surface. Only the active window or overlay
     // needs a snapshot, so opening multiple windows doesn't grow the heap.
+    // After clients and glass finish, their temporary plane is free until
+    // the next scene composition. Never cache HD overlay markers.
+    pub fn cache_scene(&mut self, area: Option<Rect>) {
+        self.cached_scene = None;
+        let Some(r) = area else { return };
+        if self.hd
+            || self.target.is_some()
+            || r.w <= 0
+            || r.h <= 0
+            || self.visible(r) != r
+            || self.bounds.intersect(r) != r
+            || (r.w * r.h) as usize > self.count.min(2048 * PIXELS)
+        {
+            return;
+        }
+        self.scene_rows(r, false);
+        self.cached_scene = Some(r);
+    }
+    fn scene_rows(&mut self, r: Rect, restore: bool) {
+        for row in 0..r.h {
+            let screen = ((r.y + row) * self.bounds.w + r.x) as usize;
+            let scratch = 3 * self.count + (row * r.w) as usize;
+            if restore {
+                self.copy_row(scratch, screen, r.w as usize);
+            } else {
+                self.copy_row(screen, scratch, r.w as usize);
+            }
+        }
+    }
+    pub fn restore_scene(&mut self, r: Rect) -> bool {
+        if self.cached_scene != Some(r) || self.target.is_some() {
+            return false;
+        }
+        self.scene_rows(r, true);
+        true
+    }
     pub fn snapshot(&mut self, r: Rect) {
+        self.cached_scene = None;
         let r = self.bounds.intersect(r);
         for y in r.y..r.bottom() {
+            if !self.hd && self.target.is_none() {
+                let i = (y * self.bounds.w + r.x) as usize;
+                self.copy_row(i, self.snapshot_base() + i, r.w as usize);
+                continue;
+            }
             for x in r.x..r.right() {
                 let i = (y * self.bounds.w + x) as usize;
                 self.store(
@@ -376,6 +422,23 @@ impl Canvas<'_> {
             return;
         }
         let area = self.visible(dest);
+        if opacity == 255
+            && !self.hd
+            && self.target.is_none()
+            && src.w == dest.w
+            && src.h == dest.h
+            && self.bounds.intersect(src) == src
+            && area.w > 0
+            && area.h > 0
+        {
+            for y in area.y..area.bottom() {
+                let from =
+                    ((src.y + y - dest.y) * self.bounds.w + src.x + area.x - dest.x) as usize;
+                let to = (y * self.bounds.w + area.x) as usize;
+                self.copy_row(self.snapshot_base() + from, to, area.w as usize);
+            }
+            return;
+        }
         for y in area.y..area.bottom() {
             let sy = src.y + (y - dest.y) * src.h / dest.h;
             for x in area.x..area.right() {
@@ -481,6 +544,7 @@ impl Canvas<'_> {
     // Freeze lower layers before sampling to avoid feedback. Edge normals displace the samples towards the lens interior.
     // The caller supplies the local rise in sixteenths of a pixel.
     pub fn lens(&mut self, r: Rect, radius: i32, tint: u32, rise: impl Fn(i32) -> i32) {
+        self.cached_scene = None;
         let radius = radius.min((r.w - 1) / 2).min((r.h - 1) / 2);
         if radius < 1 {
             return;
@@ -574,6 +638,29 @@ impl Canvas<'_> {
         }
     }
 
+    // The shell profile extends 1.6 radii. Restrict the lookup to corners.
+    pub fn window_layer(&mut self, r: Rect, mask: &[[u8; 20]; 20], color: u32, alpha: u8) {
+        let area = self.visible(r);
+        let raw = self.screen.color(color);
+        for y in area.y..area.bottom() {
+            let dy = (y - r.y).min(r.bottom() - 1 - y) as usize;
+            for x in area.x..area.right() {
+                let dx = (x - r.x).min(r.right() - 1 - x) as usize;
+                if dx < 20 && dy < 20 {
+                    self.blend(
+                        x,
+                        y,
+                        color,
+                        ((u16::from(mask[dy][dx]) * u16::from(alpha) + 127) / 255) as u8,
+                    );
+                } else if alpha == 255 {
+                    self.store((y * self.bounds.w + x) as usize, raw);
+                } else {
+                    self.blend(x, y, color, alpha);
+                }
+            }
+        }
+    }
     pub fn round(&mut self, r: Rect, radius: i32, color: u32, alpha: u8) {
         let radius = radius.min(r.w / 2).min(r.h / 2).clamp(0, 2048);
         let area = self.clip.intersect(r);
@@ -626,7 +713,7 @@ impl Canvas<'_> {
         let radius = radius.min(r.w / 2).min(r.h / 2).max(0);
         let cy = r.y + spread / 3;
         let clip = self.visible(Rect::new(r.x, cy, r.w, r.h).pad(spread));
-        // One pass over the penumbra with quadratic opacity falloff.
+        // One pass over the penumbra with tabulated Gaussian falloff.
         for y in clip.y..clip.bottom() {
             let dy = (cy + radius - y).max(y - (cy + r.h - 1 - radius)).max(0);
             let mut x = clip.x;
@@ -642,7 +729,7 @@ impl Canvas<'_> {
                         x,
                         y,
                         0x050811,
-                        (88 * (spread - distance).pow(2) / (spread * spread)) as u8,
+                        crate::desktop::golden::PENUMBRA[(128 * distance / spread) as usize],
                     );
                 }
                 x += 1;

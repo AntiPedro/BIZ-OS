@@ -39,6 +39,9 @@ fn remaining(t: u64) -> u8 {
     ((256 - cubic(lo, 26, 256)) * 255 / 256) as u8
 }
 impl Animator {
+    pub fn area(&self) -> Option<Rect> {
+        self.fade.map(|(r, _, _)| r)
+    }
     pub fn change(&mut self, c: &mut Canvas<'_>, old: Scene, new: Scene, now: u64) {
         let b = c.bounds;
         self.shrink = if old.visible > new.visible && old.windows == new.windows {

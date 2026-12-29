@@ -23,3 +23,19 @@ Adres çubuğunun sol ve sağ sınırları mevcut geri, ileri ve git kontrolleri
 göre verilir. Edge WebView2 dahil edilmez. Uygulamalar, pencere yönetimi,
 fontlar, sistem simgesi ve masaüstü işlevleri Bız OS içinde kalır.
 Kaynak paketteki diğer bağımsız varlıklar için ayrı izinler gerekebilir.
+
+## Bız OS v0.16.0
+
+The supplied rust-teste/janelas/src/sq.rs is included as ci/golden_sq.inc.
+The host generator samples both continuous corner profiles at 16 subpixel
+positions. ci/desktop_source.inc contains mesa.rs cell placement, mj1.rs
+integrated light colors, sombra.rs erf, Finder list dimensions, Terminal
+padding and colors, and Relogio dial and hand calculations. ci/desktop.rs
+adapts these to integer lookup tables. Only the generated data enters the
+guest. The clock uses the existing UTC+3 convention. Windows services,
+native controls and web views are not part of this port.
+
+The fourth plane is lent to the fade cache after client and lens drawing.
+An ordinary repaint invalidates or replaces it. HD overlays bypass caching.
+RENDER reused counts frames restored from this plane, including the last
+transition frame. Compare render reports at equal viewport and workload.

@@ -75,7 +75,9 @@ fn liquid() -> bool {
 }
 include!("golden_source.inc");
 
+mod desktop;
 fn main() {
+    desktop::emit();
     println!("pub const TOOLBAR:i32={};", BARRA);
     let mut fields = Vec::new();
     for width in 0..=2048 {

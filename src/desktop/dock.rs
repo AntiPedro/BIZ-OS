@@ -136,6 +136,11 @@ impl Dock {
             base.h,
         )
     }
+    pub fn damage(&self, b: Rect) -> Rect {
+        let r = self.expanded(b);
+        // Include edge tooltips, bouncing icons and the tray shadow.
+        b.intersect(Rect::new(r.x - 128, r.y - 160, r.w + 256, r.h + 180))
+    }
     fn expanded(&self, b: Rect) -> Rect {
         let mut r = self.area(b);
         let extra = self.growth.iter().sum::<i32>();

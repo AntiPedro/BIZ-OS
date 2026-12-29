@@ -261,9 +261,9 @@ def desktop(vm, log, width, height):
     submit("work", "VFS MKDIR")
     toolbar(4)
     submit("move", "VFS CREATE")
-    move(left + 190, top + 174)
+    move(left + 190, top + 102 + 2 * 24 + 11)
     button(1)
-    move(left + 190, top + 145)
+    move(left + 190, top + 102 + 24 + 11)
     if "VFS MOVE" not in button(0):
         raise AssertionError("File drop missed work directory")
     submit(["down"], "FOCUS Files")
@@ -380,10 +380,15 @@ def desktop(vm, log, width, height):
     left, top, w, h = launch(1, "Launcher")
     pixels(vm, log, width, height, "launcher")
     result = click(left + 24 + 5 * ((w - 48) // 4) // 2, top + 108)
-    clock = re.search(r"FOCUS Clock (\d+) (\d+)", result)
+    clock = re.search(r"FOCUS Clock (\d+) (\d+) (\d+) (\d+)", result)
     if not clock:
         raise AssertionError(result)
-    click(int(clock[1]) + 17, int(clock[2]) + 16)
+    cx, cy, cw, ch = map(int, clock.groups())
+    face = pixels(vm, log, width, height, "clock")
+    if not any(face(cx + cw // 2 + dx, cy + ch // 2 + dy) == "ff9500"
+               for dx in range(-3, 4) for dy in range(-3, 4)):
+        raise AssertionError("Clock missing orange hand pivot")
+    click(cx + 17, cy + 16)
     click(left + 17, top + 16)
     left, top, w, h = launch(7, "About")
     move(left + w - 2, top + h - 2)
@@ -397,7 +402,7 @@ def desktop(vm, log, width, height):
         expect(vm, log, start, "FULLSCREEN TOGGLE")
         expect(vm, log, start, "FADE START")
         expect(vm, log, start, "FADE END")
-        if index == 0 and pixels(vm, log, width, height, "fullscreen")(17, 16) != "ff605c":
+        if index == 0 and pixels(vm, log, width, height, "fullscreen")(17, 16) != "ff5f57":
             raise AssertionError("Fullscreen window did not cover menu bar")
     move(left + 120, top + 18)
     button(1)
@@ -406,7 +411,7 @@ def desktop(vm, log, width, height):
     if f"DROPPED {left + 36} {top + 24}" not in dropped:
         raise AssertionError(dropped)
     left, top = left + 36, top + 24
-    if pixels(vm, log, width, height, "window")(left + 17, top + 16) != "ff605c":
+    if pixels(vm, log, width, height, "window")(left + 17, top + 16) != "ff5f57":
         raise AssertionError("Moved window is missing its close button")
     if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Close failed")
@@ -435,7 +440,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.15.0")
+    check(vm, log, "version", "Bız OS Kernel v0.16.0")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -451,7 +456,7 @@ def desktop(vm, log, width, height):
 
 
 def pixels(vm, log, width, height, name):
-    if name in {"settings","window","terminal-window","search","folders","files","launcher","context","selection","controls","text","tasks","photos","task-windows","fullscreen"}:
+    if name in {"clock","settings","window","terminal-window","search","folders","files","launcher","context","selection","controls","text","tasks","photos","task-windows","fullscreen"}:
         time.sleep(0.35)
     path = log.parent / (name + ".ppm")
     try:
@@ -487,7 +492,7 @@ def pixels(vm, log, width, height, name):
                 if not (name == "mode-1366x768" and expected == (1366, 768)
                         and height == 768 and width in (1360, 1368)):
                     raise AssertionError(f"Expected {expected}, got {detail}")
-            if name.startswith("mode-") or name in ("video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("clock", "video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -566,7 +571,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.15.0")
+    check(vm, log, "version", "Bız OS Kernel v0.16.0")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -616,7 +621,7 @@ def native_release(vm, log, boot):
                            f"animation_fps={frames*100/ticks:.2f} mean_render_ms={cost*10/frames:.2f}")
             if command == "f1" and i == 0:
                 pixels(vm, log, 1920, 1080, "terminal-window")
-                check(vm, log, "version", "Bız OS Kernel v0.15.0")
+                check(vm, log, "version", "Bız OS Kernel v0.16.0")
             time.sleep(0.3)
     Path("build/render-1080p-timings.txt").write_text("\n".join(samples)+"\n")
     print(*samples, sep="\n")
@@ -647,7 +652,7 @@ def main():
                     for byte in b"versiox\x08n\r":
                         uart.sendall(bytes([byte]))
                         time.sleep(0.12)
-                    receive_uart(uart, log, "Bız OS Kernel v0.15.0", 12)
+                    receive_uart(uart, log, "Bız OS Kernel v0.16.0", 12)
                     monitor(vm, "quit")
                     vm.wait(timeout=10)
                 return
@@ -748,7 +753,7 @@ def main():
                 monitor(vm, "mouse_move 33 -22")
                 expect(vm, log, offset, "DESK 433 278 0")
                 hotkey(vm, log)
-                check(vm, log, "version", "Bız OS Kernel v0.15.0")
+                check(vm, log, "version", "Bız OS Kernel v0.16.0")
                 check(vm, log, "whoami", "Profile owner")
                 check(vm, log, [*"write","spc",*"mine","spc",*"private"], "File written")
                 check(vm, log, [*"profile","spc",*"guest"], "Profile guest")
@@ -894,11 +899,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.15.0\n")
+            check(vm, log, "version", "Bız OS Kernel v0.16.0\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.15.0")
-            check(vm, log, ["up"], "Bız OS Kernel v0.15.0")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.16.0")
+            check(vm, log, ["up"], "Bız OS Kernel v0.16.0")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],
@@ -957,6 +962,8 @@ def main():
                 for line in batches:
                     values = dict((key,int(val)) for key,val in re.findall(r"(\w+)=(\d+)",line))
                     count = values["batches"]
+                    if not 0 <= values.get("reused", -1) <= count:
+                        raise AssertionError("Invalid cached frame count")
                     seconds = max(1,values["elapsed"])/100
                     summary.append(f"{line} updates_per_s={count/seconds:.2f} mean_render_ms={values['ticks']*10/count:.2f} pixels_per_update={values['pixels']//count}")
                 Path(f"build/render-{image}.txt").write_text("\n".join(summary)+"\n")

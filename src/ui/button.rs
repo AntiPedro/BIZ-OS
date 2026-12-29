@@ -1,11 +1,11 @@
 use crate::graphics::canvas::{Canvas, Rect};
 pub fn controls(r: Rect) -> [Rect; 3] {
-    [0, 1, 2].map(|i| Rect::new(r.x + 9 + i * 19, r.y + 8, 16, 16))
+    [0, 1, 2].map(|i| Rect::new(r.x + 8 + i * 20, r.y + 8, 16, 16))
 }
 pub fn draw(c: &mut Canvas<'_>, r: Rect, active: bool) {
     for (i, b) in controls(r).into_iter().enumerate() {
         let ink = if active {
-            [0xff605c, 0xffbd44, 0x32c84c][i]
+            crate::desktop::golden::LIGHTS[i]
         } else {
             0x77777a
         };

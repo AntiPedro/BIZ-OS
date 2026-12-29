@@ -534,7 +534,7 @@ impl Files {
             c.round(tile.pad(3), 10, 0x152031, 85);
         }
         paint(c, tile);
-        super::captions::draw(c, r, tile.bottom() + 4, name, selected);
+        super::captions::draw(c, r, tile.bottom() + super::golden::GRID.2, name, selected);
     }
     pub fn draw(&self, c: &mut Canvas<'_>, app: App, r: Rect, t: super::theme::Theme) {
         c.round(Rect::new(r.x + 1, r.y + 32, r.w - 2, 39), 0, 0xffffff, 7);
@@ -700,7 +700,10 @@ impl Files {
         let (w, h) = self.grid_size();
         let rows = ((b.h - 118) / h).max(1);
         let j = i as i32;
-        let (x, y) = saved.unwrap_or((b.w - 4 - w - j / rows * w, 42 + j % rows * h));
+        let (x, y) = saved.unwrap_or((
+            b.w + super::golden::GRID.0 - w - j / rows * w,
+            30 + super::golden::GRID.1 + j % rows * h,
+        ));
         Rect::new(x.clamp(0, b.w - w), y.clamp(30, b.h - 76 - h), w, h)
     }
     pub(super) fn place(&self, b: Rect, i: usize, id: Id) -> Rect {
@@ -771,7 +774,7 @@ impl Files {
         let (cols, h) = match self.view {
             1 => ((w / 90).max(1), 72),
             2 => ((w / 130).max(1), 99),
-            _ => (1, 30),
+            _ => (1, super::golden::LIST.0),
         };
         ((cols * ((r.h - 138) / h).max(1)) as usize, cols, w / cols)
     }
@@ -780,7 +783,7 @@ impl Files {
             return;
         }
         let (count, cols, _) = self.cells(r);
-        let row = [30, 72, 99][self.view];
+        let row = [super::golden::LIST.0, 72, 99][self.view];
         let end = self
             .items()
             .len()
@@ -812,7 +815,7 @@ impl Files {
     }
     fn visible_items(&self, r: Rect) -> (usize, usize, i32) {
         let (count, cols, _) = self.cells(r);
-        let h = [30, 72, 99][self.view];
+        let h = [super::golden::LIST.0, 72, 99][self.view];
         if let Some((offset, _, _)) = self.scroll {
             (
                 (offset / h * cols) as usize,
@@ -825,7 +828,7 @@ impl Files {
     }
     fn cell(&self, r: Rect, i: usize) -> Rect {
         let (_, cols, w) = self.cells(r);
-        let h = [30, 72, 99][self.view];
+        let h = [super::golden::LIST.0, 72, 99][self.view];
         Rect::new(
             r.x + 140 + i as i32 % cols * w,
             r.y + 102 + i as i32 / cols * h - self.visible_items(r).2,
@@ -913,7 +916,7 @@ impl Files {
                 } else if self.view == 0 && n % 2 == 1 {
                     c.round(b, 5, 0xffffff, 11);
                 }
-                let size = [21, 33, 54][self.view];
+                let size = [super::golden::LIST.1, 33, 54][self.view];
                 c.clipped(b, |c| {
                     let x = if self.view == 0 {
                         b.x + 4
@@ -923,12 +926,12 @@ impl Files {
                     icon(c, file_icon(e), Rect::new(x, b.y + 4, size, size));
                     if self.view == 0 {
                         c.clipped(Rect::new(x + 30, b.y, b.w - 117, b.h), |c| {
-                            label(c, x + 30, b.y + 5, &e.name, 0xffffff)
+                            label(c, x + 30, b.y + 2, &e.name, 0xffffff)
                         });
                         label(
                             c,
                             b.right() - 78,
-                            b.y + 5,
+                            b.y + 2,
                             &if e.directory {
                                 "Klasör".into()
                             } else {

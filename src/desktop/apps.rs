@@ -28,19 +28,34 @@ impl Desktop<'_> {
         // The opaque client replaces the middle. Only blend title and borders.
         for band in [
             Rect::new(r.x, r.y, r.w, 32),
-            Rect::new(r.x, r.bottom() - 13, r.w, 13),
-            Rect::new(r.x, r.y + 32, 1, r.h - 45),
-            Rect::new(r.right() - 1, r.y + 32, 1, r.h - 45),
+            Rect::new(r.x, r.bottom() - 20, r.w, 20),
+            Rect::new(r.x, r.y + 32, 1, r.h - 52),
+            Rect::new(r.right() - 1, r.y + 32, 1, r.h - 52),
         ] {
             if c.visible(band).w > 0 && c.visible(band).h > 0 {
                 c.clipped(band, |c| {
-                    c.round(r, 12, t.ink, if active { 52 } else { 32 });
-                    c.round(inner, 11, t.glass, if active { 171 } else { 201 });
+                    c.window_layer(
+                        r,
+                        &super::golden::OUTER,
+                        t.ink,
+                        if active { 52 } else { 32 },
+                    );
+                    c.window_layer(
+                        inner,
+                        &super::golden::INNER,
+                        t.glass,
+                        if active { 171 } else { 201 },
+                    );
                 });
             }
         }
         c.clipped(Rect::new(r.x, r.y, r.w, 32), |c| {
-            c.round(inner, 11, t.ink, if active { 10 } else { 4 });
+            c.window_layer(
+                inner,
+                &super::golden::INNER,
+                t.ink,
+                if active { 10 } else { 4 },
+            );
             c.round(
                 Rect::new(r.x + 12, r.y + 1, r.w - 24, 1),
                 0,
@@ -50,15 +65,20 @@ impl Desktop<'_> {
         });
         if w.app == App::Folders {
             c.clipped(Rect::new(r.x + 1, r.y + 1, 162, r.h - 2), |c| {
-                c.round(inner, 11, if light { 0xe3eaf4 } else { 0x2d2b2c }, 255)
+                c.window_layer(
+                    inner,
+                    &super::golden::INNER,
+                    if light { 0xe3eaf4 } else { 0x2d2b2c },
+                    255,
+                )
             });
         }
         c.clipped(content, |c| {
-            c.round(
+            c.window_layer(
                 inner,
-                11,
+                &super::golden::INNER,
                 if w.app == App::Terminal {
-                    0x18181a
+                    super::golden::TERM.0
                 } else if light && matches!(w.app, App::Folders | App::Launcher) {
                     0xf5f8fc
                 } else if matches!(w.app, App::Files | App::Text | App::Folders | App::Launcher) {
@@ -87,6 +107,16 @@ impl Desktop<'_> {
             App::Files | App::Text => self.files.draw(c, w.app, r, t),
             App::Folders | App::Launcher => self.library.draw(c, w.app, r, light),
             App::Clock => {
+                let mut baseline = r.y + r.h / 2 - 12;
+                if let Some((h, m, s)) = self.time.filter(|_| r.h >= 206) {
+                    let center = (r.x + r.w / 2, r.y + r.h / 2);
+                    dial(
+                        c,
+                        center,
+                        ((usize::from(h) + 3) % 24, usize::from(m), usize::from(s)),
+                    );
+                    baseline = center.1 + 60;
+                }
                 let clock = self.time.map_or_else(
                     || "Saat okunamadı".into(),
                     |(h, m, s)| format!("{:02}:{m:02}:{s:02}", (h + 3) % 24),
@@ -94,7 +124,7 @@ impl Desktop<'_> {
                 crate::ui::label::center(
                     c,
                     r.x + r.w / 2,
-                    r.y + r.h / 2 - 12,
+                    baseline,
                     &clock,
                     t.ink,
                     crate::graphics::font::Face::Title,
@@ -110,7 +140,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.15.0", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.16.0", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
@@ -201,7 +231,7 @@ impl Desktop<'_> {
                         c.round(
                             Rect::new(b.x + 82 + n * 7, b.y + 18, 4, 4),
                             2,
-                            [0xff605c, 0xffbd44, 0x32c84c][n as usize],
+                            crate::desktop::golden::LIGHTS[n as usize],
                             255,
                         );
                     }
@@ -217,4 +247,28 @@ impl Desktop<'_> {
             }
         });
     }
+}
+
+fn dial(c: &mut Canvas<'_>, (x, y): (i32, i32), (h, m, s): (usize, usize, usize)) {
+    use super::golden::*;
+    use crate::{graphics::font::Face, ui::label::center};
+    let (paper, ink) = if (6..18).contains(&h) {
+        (0xffffff, 0)
+    } else {
+        (0, 0xffffff)
+    };
+    let face = Rect::new(x - 55, y - 55, 110, 110);
+    c.shadow(face, 55, 5);
+    c.round(face, 55, paper, 255);
+    for ((dx, dy), text) in DIAL.into_iter().zip([
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+    ]) {
+        center(c, x + dx, y + dy - 8, text, ink, Face::Small);
+    }
+    let at = |(a, b): (i32, i32)| (x + a, y + b);
+    c.stroke((x, y), at(HOUR[h % 12 * 60 + m]), 3, ink);
+    c.stroke((x, y), at(MINUTE[m * 60 + s]), 2, ink);
+    c.stroke(at(TAIL[s]), at(SECOND[s]), 1, 0xff9500);
+    c.round(Rect::new(x - 3, y - 3, 6, 6), 3, 0xff9500, 255);
+    c.round(Rect::new(x - 1, y - 1, 2, 2), 1, paper, 255);
 }

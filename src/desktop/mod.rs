@@ -5,7 +5,7 @@ mod captions;
 mod controls;
 mod dock;
 mod events;
-mod golden {
+pub(crate) mod golden {
     include!("../../build/golden.rs");
 }
 mod files;
