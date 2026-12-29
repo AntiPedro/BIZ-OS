@@ -162,7 +162,7 @@ impl Audio {
             // Playback is stopped. Each descriptor covers at most one owned page.
             let pcm =
                 unsafe { core::slice::from_raw_parts_mut((addr + self.offset) as *mut u16, 2 * n) };
-            for (j, pair) in pcm.chunks_exact_mut(2).enumerate() {
+            for (j, pair) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 let frame = (i * 1024 + j) * clip.rate / 48000;
                 pair[0] = clip.sample(frame, 0);
                 pair[1] = clip.sample(frame, 1);

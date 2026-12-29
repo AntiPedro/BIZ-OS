@@ -80,7 +80,7 @@ impl Video {
     fn decode(&mut self) {
         let n = self.w * self.h;
         let p = &self.frames[self.index * n * 3 / 2..];
-        for (i, rgb) in self.rgb.chunks_exact_mut(3).enumerate() {
+        for (i, rgb) in self.rgb.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let uv = n + i / self.w / 2 * (self.w / 2) + i % self.w / 2;
             let l = 298 * (i32::from(p[i]) - 16) + 128;
             let u = i32::from(p[uv]) - 128;
