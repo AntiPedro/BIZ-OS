@@ -126,6 +126,21 @@ fault_entry:
     pop rsi
     mov rdx, [rsp]
     mov rcx, cr2
+    test byte ptr [rsp+8], 3
+    jz .Lfatal
+    cmp edi, 6
+    je .Luser_fault
+    cmp edi, 13
+    je .Luser_fault
+    cmp edi, 14
+    jne .Lfatal
+.Luser_fault:
+    # The faulting context is retired, never restored.
+    sub rsp, 120
+    call biz_user_fault
+    mov esi, 2
+    jmp .Lpick
+.Lfatal:
     and rsp, -16
     call report_fault
     ud2
@@ -212,6 +227,16 @@ timer_irq:
     xor esi, esi
     jmp .Lpick
 
+.global user_trap
+user_trap:
+    save_gprs
+    mov rdi, rsp
+    call biz_syscall
+    test rax, rax
+    jz .Lrestore
+    mov rsi, rax
+    jmp .Lpick
+
 .global job_trap
 job_trap:
     save_gprs
@@ -220,6 +245,7 @@ job_trap:
     mov rdi, rsp
     call biz_schedule
     mov rsp, rax
+.Lrestore:
     pop r15
     pop r14
     pop r13

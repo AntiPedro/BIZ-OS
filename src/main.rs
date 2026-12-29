@@ -24,6 +24,7 @@ mod system;
 mod terminal;
 mod timer;
 mod ui;
+mod user;
 mod vfs;
 
 use core::{fmt::Write, panic::PanicInfo, ptr};
@@ -104,6 +105,7 @@ pub extern "C" fn _start() -> ! {
     paging::map_heap(&mut frames);
     // All arena pages are now mapped and no previous heap client exists.
     unsafe { heap::start() };
+    process::init(&mut frames);
     timer::start();
     sys.scheduler.start();
     #[cfg(feature = "scheduler-tests")]

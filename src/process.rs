@@ -1,4 +1,4 @@
-//! Single-CPU kernel jobs. PID 1 includes the foreground cooperative scheduler.
+//! Single-CPU kernel and user jobs. PID 1 includes the foreground cooperative scheduler.
 use crate::{paging, timer};
 use core::{
     arch::asm,
@@ -25,6 +25,7 @@ enum Kind {
     Counter,
     Pulse,
     Once,
+    User,
 }
 #[derive(Clone, Copy)]
 struct Slot {
@@ -33,6 +34,7 @@ struct Slot {
     state: State,
     sp: usize,
     cuts: u64,
+    fault: u64,
 }
 const EMPTY: Slot = Slot {
     pid: 0,
@@ -40,15 +42,18 @@ const EMPTY: Slot = Slot {
     state: State::Exited,
     sp: 0,
     cuts: 0,
+    fault: 0,
 };
 struct Table {
+    kernel: u64,
+    spaces: [crate::user::Space; N],
     slots: [Slot; N],
     current: usize,
     next: u64,
 }
 struct Global(UnsafeCell<Table>);
-// SAFETY: only the boot CPU runs. Every access masks IRQs; NMI and fault
-// handlers never touch this table. No borrow may survive a stack switch.
+// SAFETY: only the boot CPU runs. Every access masks IRQs; NMI and fatal
+// kernel handlers never touch this table. No borrow may survive a stack switch.
 unsafe impl Sync for Global {}
 static JOBS: Global = Global(UnsafeCell::new(Table {
     slots: {
@@ -60,9 +65,20 @@ static JOBS: Global = Global(UnsafeCell::new(Table {
         };
         s
     },
+    kernel: 0,
+    spaces: [crate::user::Space::EMPTY; N],
     current: 0,
     next: 2,
 }));
+
+pub fn init(frames: &mut crate::memory::Frames) {
+    exclusive(|t| {
+        t.kernel = crate::user::root();
+        for space in &mut t.spaces[1..] {
+            *space = crate::user::Space::reserve(frames, t.kernel);
+        }
+    });
+}
 
 fn exclusive<R>(f: impl FnOnce(&mut Table) -> R) -> R {
     let flags: usize;
@@ -87,6 +103,9 @@ extern "C" {
 }
 
 fn spawn(kind: Kind) -> Result<u64, &'static str> {
+    launch(kind, 0)
+}
+fn launch(kind: Kind, mode: usize) -> Result<u64, &'static str> {
     exclusive(|t| {
         let i = (1..N)
             .find(|&i| t.slots[i].state == State::Exited)
@@ -96,18 +115,17 @@ fn spawn(kind: Kind) -> Result<u64, &'static str> {
         let end = top(i);
         let low = end - paging::STACK_BYTES;
         let sp = end - FRAME;
+        let frame = if kind == Kind::User {
+            t.spaces[i].prepare(mode)
+        } else {
+            [job_start as *const () as usize, 8, 0x202, end, 16]
+        };
         // SAFETY: this inactive, exclusively owned mapped stack cannot be selected
         // until publication. Mirror save_gprs and the five-word IRETQ frame.
         unsafe {
             (low as *mut u8).write_bytes(0, paging::STACK_BYTES);
             (low as *mut usize).write(COOKIE);
-            ((sp + 15 * 8) as *mut [usize; 5]).write([
-                job_start as *const () as usize,
-                8,
-                0x202,
-                end,
-                16,
-            ]);
+            ((sp + 15 * 8) as *mut [usize; 5]).write(frame);
         }
         WORK[i].store(0, Relaxed);
         t.slots[i] = Slot {
@@ -116,6 +134,7 @@ fn spawn(kind: Kind) -> Result<u64, &'static str> {
             state: State::Ready,
             sp,
             cuts: 0,
+            fault: 0,
         };
         Ok(pid)
     })
@@ -126,7 +145,7 @@ fn kill(pid: u64) -> Result<(), &'static str> {
         return Err("Protected PID");
     }
     exclusive(|t| {
-        // Only suspended, resource-free kernel jobs may be discarded.
+        // Only suspended, resource-free jobs may be discarded.
         let s = t
             .slots
             .iter_mut()
@@ -146,6 +165,52 @@ fn validate(i: usize, sp: usize) {
     assert!((low + 8..=end - FRAME).contains(&sp));
     // SAFETY: the bottom word of each permanently mapped worker stack is reserved.
     assert_eq!(unsafe { (low as *const usize).read_volatile() }, COOKIE);
+}
+
+// int 0x80 ABI: RAX number/result, RDI exit value. No user pointers.
+// Return value to the assembly stub: resume, sleep, or retire this slot.
+#[no_mangle]
+extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
+    // SAFETY: save_gprs builds this frame on the supervisor RSP0 stack.
+    let regs = unsafe { &mut *frame };
+    if regs[16] & 3 != 3 {
+        regs[14] = u64::MAX;
+        return 0;
+    }
+    exclusive(|t| {
+        let i = t.current;
+        let job = t.slots[i];
+        assert_eq!(job.kind, Kind::User);
+        regs[14] = match regs[14] {
+            1 => job.pid,
+            2 => timer::ticks(),
+            3 => {
+                regs[14] = 0;
+                return 1;
+            }
+            4 => {
+                WORK[i].store(regs[8], Relaxed);
+                return 2;
+            }
+            _ => (-38i64) as u64,
+        };
+        0
+    })
+}
+
+#[no_mangle]
+extern "C" fn biz_user_fault(vector: u64, error: u64, rip: u64, addr: u64) {
+    let pid = exclusive(|t| {
+        let i = t.current;
+        assert_eq!(t.slots[i].kind, Kind::User);
+        t.slots[i].fault = vector;
+        WORK[i].store(error, Relaxed);
+        t.slots[i].pid
+    });
+    let _ = writeln!(
+        crate::serial::Log,
+        "USER FAULT PID={pid} VECTOR={vector} ERR={error:#x} RIP={rip:#x} CR2={addr:#x}"
+    );
 }
 
 // IRQ0 (0) or DPL0 software interrupt (1 sleep, 2 exit). The gate keeps
@@ -177,6 +242,11 @@ extern "C" fn biz_schedule(sp: usize, reason: usize) -> usize {
             if reason == 0 && old != i {
                 t.slots[old].cuts = t.slots[old].cuts.saturating_add(1);
             }
+            let user = t.slots[i].kind == Kind::User;
+            if user {
+                crate::interrupts::set_rsp0(top(i));
+            }
+            t.spaces[i].activate(t.kernel, user);
             return t.slots[i].sp;
         }
     }
@@ -224,7 +294,7 @@ extern "C" fn biz_job() -> ! {
             // SAFETY: no live resources; the retired stack will not resume.
             unsafe { asm!("int 0x81",in("rax") 2usize,options(noreturn)) }
         }
-        Kind::Kernel => unreachable!(),
+        Kind::Kernel | Kind::User => unreachable!(),
     }
 }
 
@@ -233,13 +303,13 @@ pub fn command(cmd: &str, args: &str, out: &mut impl Write) {
     match cmd {
         "ps" => {
             let (slots, work) = exclusive(|t| (t.slots, WORK.each_ref().map(|w| w.load(Relaxed))));
-            let _ = writeln!(out, "PID Job State IRQ-switches Work");
+            let _ = writeln!(out, "PID Job State IRQ-switches Work/Result Fault");
             for (i, s) in slots.iter().enumerate() {
                 if s.pid != 0 {
                     let _ = writeln!(
                         out,
-                        "{} {:?} {:?} {} {}",
-                        s.pid, s.kind, s.state, s.cuts, work[i]
+                        "{} {:?} {:?} {} {} {}",
+                        s.pid, s.kind, s.state, s.cuts, work[i], s.fault
                     );
                 }
             }
@@ -249,8 +319,9 @@ pub fn command(cmd: &str, args: &str, out: &mut impl Write) {
                 "counter" => Kind::Counter,
                 "pulse" => Kind::Pulse,
                 "once" => Kind::Once,
+                "user" => Kind::User,
                 _ => {
-                    let _ = writeln!(out, "run counter|pulse|once");
+                    let _ = writeln!(out, "run counter|pulse|once|user");
                     return;
                 }
             };
@@ -309,4 +380,35 @@ pub fn check() {
     kill(e).unwrap();
     assert!(kill(e).is_err());
     crate::serial::send("PID LIFECYCLE OK\n");
+    // Publish both before the next tick so their stack lifetimes overlap.
+    let (first, second) = {
+        // SAFETY: boot probe runs with IRQ0 enabled. spawn preserves IF.
+        unsafe {
+            asm!("cli");
+        }
+        let pair = (spawn(Kind::User).unwrap(), spawn(Kind::User).unwrap());
+        unsafe {
+            asm!("sti");
+        }
+        pair
+    };
+    wait(|| exclusive(|t| t.slots[1..=2].iter().all(|s| s.state == State::Exited)));
+    for (i, pid) in [(1, first), (2, second)] {
+        let slot = exclusive(|t| t.slots[i]);
+        assert_eq!(slot.fault, 0);
+        assert!(slot.cuts > 0);
+        assert_eq!(WORK[i].load(Relaxed), pid);
+    }
+    crate::serial::send("RING3 SYSCALL ISOLATION OK\n");
+    for (mode, vector, error) in [(1, 14, 5), (2, 14, 7), (3, 14, 21), (4, 13, 0)] {
+        launch(Kind::User, mode).unwrap();
+        wait(|| exclusive(|t| t.slots[1].state == State::Exited));
+        assert_eq!(exclusive(|t| t.slots[1].fault), vector);
+        assert_eq!(WORK[1].load(Relaxed), error);
+    }
+    let last = spawn(Kind::User).unwrap();
+    wait(|| exclusive(|t| t.slots[1].state == State::Exited));
+    assert_eq!(WORK[1].load(Relaxed), last);
+    assert_eq!(crate::user::root(), exclusive(|t| t.kernel));
+    crate::serial::send("USER FAULT RECOVERY OK\n");
 }

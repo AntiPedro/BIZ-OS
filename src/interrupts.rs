@@ -13,12 +13,33 @@ struct Descriptor {
     base: usize,
 }
 
-static GDT: [u64; 3] = [0, 0x00af_9b00_0000_ffff, 0x00cf_9300_0000_ffff];
+// Selectors: kernel code/data, user data/code, 16-byte TSS descriptor.
+static mut TSS: [u8; 104] = [0; 104];
+pub fn set_rsp0(top: usize) {
+    // SAFETY: only the scheduler writes RSP0 with interrupts masked.
+    unsafe {
+        ptr::addr_of_mut!(TSS)
+            .cast::<u8>()
+            .add(4)
+            .cast::<usize>()
+            .write_unaligned(top);
+    }
+}
+static mut GDT: [u64; 7] = [
+    0,
+    0x00af_9b00_0000_ffff,
+    0x00cf_9300_0000_ffff,
+    0x00cf_f300_0000_ffff,
+    0x00af_fb00_0000_ffff,
+    0,
+    0,
+];
 static mut IDT: [u128; 256] = [0; 256];
 
 extern "C" {
     static fault_table: [usize; 32];
     fn timer_irq();
+    fn user_trap();
     fn job_trap();
     fn spurious_irq();
     fn install_segments(gdtr: *const Descriptor);
@@ -26,8 +47,8 @@ extern "C" {
 
 pub fn init() {
     let gdtr = Descriptor {
-        limit: (core::mem::size_of_val(&GDT) - 1) as u16,
-        base: GDT.as_ptr() as usize,
+        limit: (core::mem::size_of::<[u64; 7]>() - 1) as u16,
+        base: ptr::addr_of!(GDT) as usize,
     };
     let idt = ptr::addr_of_mut!(IDT).cast::<u128>();
     let idtr = Descriptor {
@@ -38,16 +59,26 @@ pub fn init() {
     // until device routing and stacks are available.
     unsafe {
         asm!("cli");
+        let base = ptr::addr_of_mut!(TSS) as u64;
+        // I/O bitmap starts beyond limit, denying all user port access.
+        TSS[102] = 104;
+        GDT[5] = 103 | ((base & 0xffffff) << 16) | (0x89 << 40) | (((base >> 24) & 255) << 56);
+        GDT[6] = base >> 32;
         install_segments(&gdtr);
+        asm!("ltr ax",in("ax") 40u16);
         let gate = |i: usize, address: usize| {
             let addr = address as u128;
-            let entry = (addr & 0xffff) | (8 << 16) | (0x8e << 40) | ((addr & !0xffff) << 32);
+            let entry = (addr & 0xffff)
+                | (8 << 16)
+                | ((if i == 0x80 { 0xeeu128 } else { 0x8e }) << 40)
+                | ((addr & !0xffff) << 32);
             idt.add(i).write(entry);
         };
         for (i, &address) in fault_table.iter().enumerate() {
             gate(i, address);
         }
         gate(32, timer_irq as *const () as usize);
+        gate(0x80, user_trap as *const () as usize);
         gate(0x81, job_trap as *const () as usize);
         gate(39, spurious_irq as *const () as usize);
         asm!("lidt [{}]", in(reg) &idtr, options(nostack));
