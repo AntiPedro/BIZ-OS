@@ -41,6 +41,7 @@ struct Slot {
     sp: usize,
     cuts: u64,
     fault: u64,
+    last_call: u64,
     name: [u8; 40],
 }
 const EMPTY: Slot = Slot {
@@ -50,6 +51,7 @@ const EMPTY: Slot = Slot {
     sp: 0,
     cuts: 0,
     fault: 0,
+    last_call: 0,
     name: [0; 40],
 };
 struct Table {
@@ -155,6 +157,7 @@ fn launch(
             sp,
             cuts: 0,
             fault: 0,
+            last_call: timer::ticks(),
             name,
         };
         Ok(pid)
@@ -200,6 +203,7 @@ extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
     }
     exclusive(|t| {
         let i = t.current;
+        t.slots[i].last_call = timer::ticks();
         let job = t.slots[i];
         assert!(job.kind.is_user());
         regs[14] = match regs[14] {
@@ -327,6 +331,7 @@ pub struct Task {
     name: [u8; 40],
     kind: Kind,
     state: State,
+    quiet: bool,
     pub switches: u64,
     pub result: u64,
     pub fault: u64,
@@ -346,6 +351,7 @@ impl Task {
     }
     pub fn status(&self) -> &'static str {
         match self.state {
+            State::Ready if self.quiet => "5 sn çağrı yok",
             State::Ready => "Hazır",
             State::Running => "Çalışıyor",
             State::Sleeping(_) => "Uykuda",
@@ -382,6 +388,9 @@ pub fn snapshot() -> Snapshot {
             let s = t.slots[i];
             Task {
                 pid: s.pid,
+                quiet: s.kind.is_user()
+                    && s.state == State::Ready
+                    && timer::ticks().wrapping_sub(s.last_call) >= 500,
                 name: s.name,
                 kind: s.kind,
                 state: s.state,

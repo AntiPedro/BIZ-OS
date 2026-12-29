@@ -93,7 +93,7 @@ def hotkey(vm, log):
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
     step = min(54, max(46, width // 18))
-    first = (width - step * 11 - 16) // 2 + 8 + step // 2
+    first = (width - step * 12 - 16) // 2 + 8 + step // 2
     dock_y = height - 16 - step // 2
     shot = pixels(vm, log, width, height, "desktop")
     if shot(first, dock_y) == shot(0, dock_y):
@@ -171,6 +171,34 @@ def desktop(vm, log, width, height):
     found = re.search(r"FOCUS Folders (\d+) (\d+)", result)
     if not found or "CLOSED" not in click(int(found[1])+17, int(found[2])+16):
         raise AssertionError(result)
+    # Select the two launchers, capture the marquee, then reposition one.
+    move(width - 145, 34)
+    button(1)
+    move(width - 18, 190)
+    pixels(vm, log, width, height, "selection")
+    if "BOX SELECT 2" not in button(0):
+        raise AssertionError("Desktop selection failed")
+    start = log.stat().st_size
+    monitor(vm, "sendkey ctrl-a 40")
+    expect(vm, log, start, "DESKTOP ALL")
+    click(128, 80)
+    move(width - 58, 60)
+    button(1)
+    move(width - 188, 60)
+    if "ICONS MOVED" not in button(0):
+        raise AssertionError("Desktop drag failed")
+    move(180, 146)
+    if "CONTEXT OPEN" not in button(2):
+        raise AssertionError("Context menu missing")
+    button(0)
+    move(255, 168)
+    pixels(vm, log, width, height, "context")
+    click(255, 146 + 7 + 3 * 29 + 12)
+    start = log.stat().st_size
+    monitor(vm, "sendkey ctrl-spc 40")
+    time.sleep(0.4)
+    enter(vm, "sum")
+    expect(vm, log, start, "BIZ START sum.biz PID=")
     left, top, _, _ = launch(8, "Files")
 
     def toolbar(index):
@@ -184,17 +212,37 @@ def desktop(vm, log, width, height):
     submit([], "BIZ START sum.biz PID=")
     toolbar(3)
     submit("work", "VFS MKDIR")
-    submit([], "FOCUS Files")
+    toolbar(4)
+    submit("move", "VFS CREATE")
+    move(left + 190, top + 174)
+    button(1)
+    move(left + 190, top + 145)
+    if "VFS MOVE" not in button(0):
+        raise AssertionError("File drop missed work directory")
+    submit(["down"], "FOCUS Files")
+    toolbar(6)
+    submit([], "VFS TRASH")
     toolbar(4)
     submit("note", "VFS CREATE")
     toolbar(5)
     submit("draft", "VFS RENAME")
+    start = log.stat().st_size
+    monitor(vm, "sendkey ctrl-c 30")
+    time.sleep(0.2)
+    monitor(vm, "sendkey ctrl-v 30")
+    expect(vm, log, start, "CLIP PASTE")
+    # Select the original before editing, leaving the copy in the directory.
+    monitor(vm, "sendkey up 30")
+    time.sleep(0.2)
     pixels(vm, log, width, height, "files")
     result = submit([], "FOCUS Text")
     tx, ty = map(int, re.search(r"FOCUS Text (\d+) (\d+)", result).groups())
     for k in ["b", "f10", "i", "f10", "z"]:
         monitor(vm, f"sendkey {k} 30")
         time.sleep(0.16)
+    for chord in ("ctrl-a", "ctrl-x", "ctrl-v"):
+        monitor(vm, f"sendkey {chord} 30")
+        time.sleep(0.18)
     if "CLOSED" in click(tx + 17, ty + 16):
         raise AssertionError("Dirty document closed without confirmation")
     # The task manager must route dirty text through the same close policy.
@@ -217,7 +265,12 @@ def desktop(vm, log, width, height):
         raise AssertionError("Reopen bypassed VFS")
     click(tx + 17, ty + 16)
     toolbar(6)
-    submit([], "VFS DELETE")
+    submit([], "VFS TRASH")
+    start = log.stat().st_size
+    monitor(vm, "sendkey ctrl-z 30")
+    expect(vm, log, start, "VFS RESTORE")
+    toolbar(6)
+    submit([], "VFS TRASH")
     toolbar(0)
     toolbar(1)
     toolbar(2)
@@ -225,7 +278,7 @@ def desktop(vm, log, width, height):
     monitor(vm, "sendkey down 30")
     time.sleep(0.2)
     toolbar(6)
-    submit([], "VFS DELETE")
+    submit([], "VFS TRASH")
     if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Files close failed")
     # Test the task manager against a real running PID, then restore the
@@ -279,6 +332,16 @@ def desktop(vm, log, width, height):
     click(int(clock[1]) + 17, int(clock[2]) + 16)
     click(left + 17, top + 16)
     left, top, w, h = launch(7, "About")
+    move(left + w - 2, top + h - 2)
+    button(1)
+    move(x + 18, y + 16)
+    if "EDGE RESIZE" not in button(0):
+        raise AssertionError("Resize handle failed")
+    for _ in range(2):
+        start = log.stat().st_size
+        monitor(vm, "sendkey f11 30")
+        expect(vm, log, start, "FULLSCREEN TOGGLE")
+        time.sleep(0.2)
     move(left + 120, top + 18)
     button(1)
     move(x + 36, y + 24)
@@ -295,6 +358,8 @@ def desktop(vm, log, width, height):
         raise AssertionError("Minimize failed")
     left, top, _, _ = launch(6, "Settings")
     pixels(vm, log, width, height, "settings")
+    if "PREFERENCE CHANGED" not in click(left + 480, top + 102):
+        raise AssertionError("Accent control missing")
     click(left + 290, top + 125)
     if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Settings close failed")
@@ -303,7 +368,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.7")
+    check(vm, log, "version", "Bız OS Kernel v0.8")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -331,7 +396,7 @@ def pixels(vm, log, width, height, name):
                 continue
             if parts[:3] != [b"P6", f"{width} {height}".encode(), b"255"]:
                 raise AssertionError("Unexpected QEMU display mode")
-            if name in ("tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name in ("selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -408,7 +473,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.7")
+    check(vm, log, "version", "Bız OS Kernel v0.8")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -462,7 +527,7 @@ def main():
                     raise AssertionError(report)
                 return
             if sys.argv[-1].endswith("file=build/storage.iso"):
-                if "VFS OK" not in boot or "DISK COMMIT OK" not in boot or "VIRTIO OK" not in boot:
+                if "TRANSFER TRASH OK" not in boot or "VFS OK" not in boot or "DISK COMMIT OK" not in boot or "VIRTIO OK" not in boot:
                     raise AssertionError(boot)
                 offset = log.stat().st_size
                 monitor(vm, "system_reset")
@@ -483,11 +548,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.7\n")
+            check(vm, log, "version", "Bız OS Kernel v0.8\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7")
-            check(vm, log, ["up"], "Bız OS Kernel v0.7")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8")
+            check(vm, log, ["up"], "Bız OS Kernel v0.8")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],
@@ -538,7 +603,12 @@ def main():
                     vm.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     vm.kill()
-            print(log.read_text(encoding="utf-8", errors="replace"))
+            serial = log.read_text(encoding="utf-8", errors="replace")
+            batches = [line for line in serial.splitlines() if line.startswith("RENDER ")]
+            if batches:
+                image = Path(sys.argv[-1].split("file=")[-1]).stem
+                Path(f"build/render-{image}.txt").write_text("\n".join(batches) + "\n")
+            print(serial)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-symbols = "".join(map(chr, range(32, 127))) + "ÇçĞğİıÖöŞşÜü©"
+symbols = "".join(map(chr, range(32, 127))) + "ÇçĞğİıÖöŞşÜü©â"
 root = Path("/usr/share/fonts/truetype/dejavu")
 out = Path("build")
 out.mkdir(exist_ok=True)
@@ -22,4 +22,4 @@ with (out / "type.bin").open("wb") as atlas:
             assert 0 < advance < 96
             atlas.write(bytes([advance]))
             atlas.write(tile.resize((24, 26), Image.Resampling.LANCZOS).tobytes())
-assert (out / "type.bin").stat().st_size == 5 * 108 * 625
+assert (out / "type.bin").stat().st_size == 5 * 109 * 625

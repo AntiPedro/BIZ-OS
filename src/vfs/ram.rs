@@ -7,6 +7,7 @@ struct Node {
 #[derive(Default)]
 pub struct RamFs {
     nodes: Vec<Node>,
+    trash: Vec<(Id, Id)>,
 }
 impl RamFs {
     fn index(&self, id: Id) -> Result<usize> {
@@ -49,7 +50,7 @@ impl Vfs for RamFs {
             directory: true,
             writable: true,
         };
-        if id == ROOT {
+        if id == ROOT || id == BIN {
             return Ok(&ROOT_ENTRY);
         }
         Ok(&self.nodes[self.index(id)?].entry)
@@ -61,6 +62,9 @@ impl Vfs for RamFs {
             .filter(move |e| e.parent == parent)
     }
     fn create(&mut self, parent: Id, name: &str, directory: bool) -> Result<Id> {
+        if parent == BIN {
+            return Err(Error::Denied);
+        }
         self.validate(parent, name, ROOT)?;
         if self.nodes.len() >= MAX {
             return Err(Error::Full);
@@ -69,7 +73,9 @@ impl Vfs for RamFs {
         use core::sync::atomic::{AtomicU32, Ordering};
         static NEXT: AtomicU32 = AtomicU32::new(1);
         let id = Id(NEXT
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+                v.checked_add(1).filter(|n| *n != u32::MAX)
+            })
             .map_err(|_| Error::Full)?);
         self.nodes.push(Node {
             entry: Entry {
@@ -135,5 +141,182 @@ impl Vfs for RamFs {
         target.extend_from_slice(data);
         log("WRITE", h.id);
         Ok(())
+    }
+}
+
+impl RamFs {
+    pub fn size(&self, id: Id) -> usize {
+        self.nodes
+            .iter()
+            .find(|n| n.entry.id == id)
+            .map_or(0, |n| n.bytes.len())
+    }
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.nodes
+            .iter()
+            .map(|n| &n.entry)
+            .filter(|e| !self.inside(e.id, BIN))
+    }
+    pub fn inside(&self, mut id: Id, ancestor: Id) -> bool {
+        while id != ancestor {
+            if id == ROOT || id == BIN {
+                return false;
+            }
+            let Ok(e) = self.stat(id) else {
+                return false;
+            };
+            id = e.parent;
+        }
+        true
+    }
+    pub fn transfer(&mut self, ids: &[Id], dest: Id, copy: bool) -> Result<Vec<Id>> {
+        if ids.is_empty() || self.inside(dest, BIN) {
+            return Err(Error::Invalid);
+        }
+        for (i, &id) in ids.iter().enumerate() {
+            let e = self.stat(id)?;
+            if self.inside(dest, id)
+                || self.inside(id, BIN)
+                || !copy && (!e.writable || !self.stat(e.parent)?.writable)
+            {
+                return Err(Error::Denied);
+            }
+            if ids[..i].iter().any(|&other| {
+                self.inside(id, other)
+                    || self.inside(other, id)
+                    || self.stat(other).is_ok_and(|a| a.name == e.name)
+            }) {
+                return Err(Error::Invalid);
+            }
+            if !self.stat(dest)?.writable {
+                return Err(Error::Denied);
+            }
+            if !copy || e.parent != dest {
+                self.validate(dest, &e.name, ROOT)?;
+            }
+        }
+        let mut out = Vec::new();
+        if copy {
+            let base = self.nodes.len();
+            let mut plan = Vec::new();
+            for n in &self.nodes {
+                if ids.iter().any(|&id| self.inside(n.entry.id, id)) {
+                    plan.push(n.entry.id);
+                }
+            }
+            if base + plan.len() > MAX {
+                return Err(Error::Full);
+            }
+            let mut made = Vec::new();
+            for _ in 0..=MAX {
+                let mut pending = false;
+                for &id in &plan {
+                    if made.iter().any(|&(s, _)| s == id) {
+                        continue;
+                    }
+                    let e = self.stat(id)?;
+                    let parent = if ids.contains(&id) {
+                        dest
+                    } else if let Some(&(_, p)) = made.iter().find(|&&(s, _)| s == e.parent) {
+                        p
+                    } else {
+                        pending = true;
+                        continue;
+                    };
+                    let mut name = e.name.clone();
+                    let directory = e.directory;
+                    if self.list(parent).any(|v| v.name == name) {
+                        let (stem, ext) = name
+                            .rsplit_once('.')
+                            .map_or((name.as_str(), ""), |(s, _)| (s, &name[s.len()..]));
+                        name = (1..=MAX)
+                            .map(|i| alloc::format!("{stem} ({i}){ext}"))
+                            .find(|n| !self.list(parent).any(|v| &v.name == n))
+                            .unwrap_or_default();
+                    }
+                    let result = self.create(parent, &name, directory).and_then(|new| {
+                        if !directory {
+                            let h = self.open(new, true)?;
+                            let data = self.read(self.open(id, false)?)?.to_vec();
+                            self.write(h, &data)?;
+                        }
+                        Ok(new)
+                    });
+                    match result {
+                        Ok(new) => {
+                            made.push((id, new));
+                            if ids.contains(&id) {
+                                out.push(new);
+                            }
+                        }
+                        Err(e) => {
+                            self.nodes.truncate(base);
+                            return Err(e);
+                        }
+                    }
+                }
+                if !pending {
+                    return Ok(out);
+                }
+            }
+            self.nodes.truncate(base);
+            return Err(Error::Invalid);
+        }
+        for &id in ids {
+            let i = self.index(id)?;
+            self.nodes[i].entry.parent = dest;
+            log("MOVE", id);
+            out.push(id);
+        }
+        Ok(out)
+    }
+    pub fn discard(&mut self, ids: &[Id]) -> Result<()> {
+        for (i, &id) in ids.iter().enumerate() {
+            let e = self.stat(id)?;
+            if id == ROOT
+                || self.inside(id, BIN)
+                || !e.writable
+                || !self.stat(e.parent)?.writable
+                || ids[..i].contains(&id)
+            {
+                return Err(Error::Denied);
+            }
+        }
+        for &id in ids {
+            let i = self.index(id)?;
+            let e = &mut self.nodes[i].entry;
+            self.trash.push((id, e.parent));
+            e.parent = BIN;
+            log("TRASH", id);
+        }
+        Ok(())
+    }
+    pub fn restore(&mut self, id: Option<Id>) -> Result<Id> {
+        let i = self
+            .trash
+            .iter()
+            .rposition(|&(v, _)| id.is_none_or(|k| k == v))
+            .ok_or(Error::Missing)?;
+        let (item, parent) = self.trash[i];
+        if self.inside(parent, BIN) {
+            return Err(Error::Denied);
+        }
+        self.validate(parent, &self.stat(item)?.name, item)?;
+        let j = self.index(item)?;
+        self.nodes[j].entry.parent = parent;
+        self.trash.remove(i);
+        log("RESTORE", item);
+        Ok(item)
+    }
+    pub fn empty_bin(&mut self) {
+        let ids: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|n| self.inside(n.entry.id, BIN))
+            .map(|n| n.entry.id)
+            .collect();
+        self.nodes.retain(|n| !ids.contains(&n.entry.id));
+        self.trash.clear();
+        log("EMPTY", BIN);
     }
 }

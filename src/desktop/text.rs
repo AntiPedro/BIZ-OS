@@ -14,16 +14,82 @@ pub struct Document {
     pub body: String,
     pub dirty: bool,
     cursor: usize,
+    anchor: Option<usize>,
+    pub shift: bool,
+    undo: Option<(String, usize)>,
 }
 impl Document {
     pub fn load(&mut self, id: Id, text: &str) {
+        self.undo = None;
+        self.anchor = None;
         self.body.clear();
         self.body.push_str(text);
         self.cursor = text.len();
         self.id = Some(id);
         self.dirty = false;
     }
+    fn selection(&self) -> core::ops::Range<usize> {
+        let a = self.anchor.unwrap_or(self.cursor);
+        a.min(self.cursor)..a.max(self.cursor)
+    }
+    fn replace(&mut self, value: &str) -> bool {
+        let range = self.selection();
+        if self.body.len() - range.len() + value.len() > LIMIT {
+            return false;
+        }
+        self.undo = Some((self.body.clone(), self.cursor));
+        self.cursor = range.start + value.len();
+        self.body.replace_range(range, value);
+        self.anchor = None;
+        self.dirty = true;
+        true
+    }
+    pub fn clipboard(&mut self, key: Key, clip: &mut String) {
+        match key {
+            Key::SelectAll => {
+                self.anchor = Some(0);
+                self.cursor = self.body.len();
+            }
+            Key::Copy | Key::Cut => {
+                let range = self.selection();
+                if !range.is_empty() {
+                    clip.clear();
+                    clip.push_str(&self.body[range]);
+                    if matches!(key, Key::Cut) {
+                        self.replace("");
+                    }
+                }
+            }
+            Key::Paste if !clip.is_empty() => {
+                self.replace(clip);
+            }
+            Key::Undo => {
+                if let Some((body, cursor)) = self.undo.take() {
+                    self.body = body;
+                    self.cursor = cursor;
+                    self.dirty = true;
+                    self.anchor = None;
+                }
+            }
+            _ => {}
+        }
+    }
     pub fn edit(&mut self, key: Key) -> bool {
+        match key {
+            Key::Text(ch) => return self.replace(ch.encode_utf8(&mut [0; 4])),
+            Key::Enter => return self.replace("\n"),
+            Key::Backspace | Key::Delete => {
+                if !self.selection().is_empty() {
+                    return self.replace("");
+                }
+                self.undo = Some((self.body.clone(), self.cursor));
+                self.anchor = None;
+            }
+            _ if self.shift => {
+                self.anchor.get_or_insert(self.cursor);
+            }
+            _ => self.anchor = None,
+        }
         let before = &self.body[..self.cursor];
         let left = before.char_indices().next_back().map_or(0, |(i, _)| i);
         let right = self.cursor
@@ -71,15 +137,6 @@ impl Document {
                 self.body.remove(self.cursor);
                 self.dirty = true
             }
-            Key::Enter => return self.edit(Key::Text('\n')),
-            Key::Text(ch) => {
-                if self.body.len() + ch.len_utf8() > LIMIT {
-                    return false;
-                }
-                self.body.insert(self.cursor, ch);
-                self.cursor += ch.len_utf8();
-                self.dirty = true
-            }
             _ => {}
         }
         true
@@ -108,6 +165,18 @@ impl Document {
             let end = starts.get(row + 1).copied().unwrap_or(self.body.len());
             let s = self.body[start..end].trim_end_matches('\n');
             let y = r.y + 21 * (row - first) as i32;
+            let range = self.selection();
+            let l = range.start.max(start);
+            let h = range.end.min(end);
+            if l < h {
+                let left = r.x + font::width(Face::Body, &self.body[start..l]);
+                c.round(
+                    Rect::new(left, y, font::width(Face::Body, &self.body[l..h]), 20),
+                    2,
+                    0x277bec,
+                    200,
+                );
+            }
             font::draw(c, r.x, y, s, 0xf2f3f6, Face::Body);
             if row == line {
                 let cx = r.x + font::width(Face::Body, &self.body[start..self.cursor]);

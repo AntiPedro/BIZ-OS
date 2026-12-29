@@ -27,6 +27,7 @@ pub struct Pointer {
 pub struct Mouse {
     pub id: Option<u8>,
     pub state: Pointer,
+    pub speed: i32,
     packet: [u8; 4],
     count: usize,
     max: (i32, i32),
@@ -41,12 +42,18 @@ impl Mouse {
                 y: (height / 2) as i32,
                 ..Pointer::default()
             },
+            speed: 100,
             packet: [0; 4],
             count: 0,
             max: (width as i32 - 1, height as i32 - 1),
         }
     }
 
+    pub fn viewport(&mut self, w: i32, h: i32) {
+        self.max = (w - 1, h - 1);
+        self.state.x = self.state.x.min(w - 1);
+        self.state.y = self.state.y.min(h - 1);
+    }
     pub fn decode(&mut self, byte: u8) -> Option<Pointer> {
         let id = self.id?;
         if self.count == 0 && byte & 8 == 0 {
@@ -64,11 +71,17 @@ impl Mouse {
         // Nine-bit two's complement. Ignore overflow on the affected axis only.
         if flags & 64 == 0 {
             let dx = i32::from(x) - i32::from(flags & 16) * 16;
-            p.x = p.x.saturating_add(dx).clamp(0, self.max.0);
+            p.x = p
+                .x
+                .saturating_add((dx * self.speed / 100).abs().max(dx.signum().abs()) * dx.signum())
+                .clamp(0, self.max.0);
         }
         if flags & 128 == 0 {
             let dy = i32::from(y) - i32::from(flags & 32) * 8;
-            p.y = p.y.saturating_sub(dy).clamp(0, self.max.1);
+            p.y = p
+                .y
+                .saturating_sub((dy * self.speed / 100).abs().max(dy.signum().abs()) * dy.signum())
+                .clamp(0, self.max.1);
         }
         let dz = match id {
             3 => z as i8,

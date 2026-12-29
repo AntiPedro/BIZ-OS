@@ -18,7 +18,7 @@ pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
     }
 }
 
-const ATLAS: &[u8; 281600] = include_bytes!("../../build/icons.rgba");
+const ATLAS: &[u8; 13 * 80 * 80 * 4] = include_bytes!("../../build/icons.rgba");
 
 fn sample(base: usize, x: usize, y: usize) -> u32 {
     let start = base + 4 * (y * 80 + x);
@@ -28,12 +28,11 @@ fn sample(base: usize, x: usize, y: usize) -> u32 {
 
 // Filter at pixel centers so small scale changes don't make thin details jump.
 pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
-    use crate::graphics::color::mix;
     let visible = c.visible(Rect::new(r.x - 5, r.y - 5, r.w + 10, r.h + 11));
     if r.w <= 0 || r.h <= 0 || visible.w == 0 || visible.h == 0 {
         return;
     }
-    let base = match app {
+    let index = match app {
         App::Terminal => 0,
         App::About => 1,
         App::Info => 2,
@@ -45,10 +44,44 @@ pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
         App::Files => 8,
         App::Text => 9,
         App::Tasks => 10,
-    } * 80
-        * 80
-        * 4;
+    };
+    paint(c, index, r);
+}
+pub fn document(c: &mut Canvas<'_>, app: App, r: Rect) {
+    match app {
+        App::Text => paint(c, 11, r),
+        App::Launcher => paint(c, 12, r),
+        _ => icon(c, app, r),
+    }
+}
+fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
+    use crate::graphics::color::mix;
+    let visible = c.visible(r);
+    if visible.w == 0 || visible.h == 0 {
+        return;
+    }
+    let base = index * 80 * 80 * 4;
     c.shadow(r, r.w / 4, 4);
+    // Size-specific Lanczos layers are generated once in CI.
+    const SIZES: [usize; 7] = [18, 21, 26, 34, 40, 42, 48];
+    const STRIDE: usize = 18 * 18 + 21 * 21 + 26 * 26 + 34 * 34 + 40 * 40 + 42 * 42 + 48 * 48;
+    static CACHE: &[u8; STRIDE * 13 * 4] = include_bytes!("../../build/icon-cache.rgba");
+    if r.w == r.h {
+        let mut offset = index * STRIDE;
+        for side in SIZES {
+            if side == r.w as usize {
+                for y in visible.y..visible.bottom() {
+                    for x in visible.x..visible.right() {
+                        let i = 4 * (offset + (y - r.y) as usize * side + (x - r.x) as usize);
+                        let p = &CACHE[i..i + 4];
+                        c.blend(x, y, u32::from_be_bytes([0, p[0], p[1], p[2]]), p[3]);
+                    }
+                }
+                return;
+            }
+            offset += side * side;
+        }
+    }
     let uv = |p: i32, size: i32| {
         let v = (((2 * p + 1) * 80 * 128 / size) - 128).clamp(0, 79 * 256);
         ((v >> 8) as usize, (v & 255) as u8)

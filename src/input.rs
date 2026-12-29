@@ -11,7 +11,7 @@ pub enum Event {
 
 pub struct Input {
     pending: Option<Event>,
-    keyboard: Decoder,
+    pub keyboard: Decoder,
     pub mouse: Mouse,
 }
 

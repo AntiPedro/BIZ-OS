@@ -32,7 +32,7 @@ fn tab(r: Rect, windows: bool) -> Rect {
     Rect::new(r.x + 16 + 112 * i32::from(windows), r.y + 43, 110, 28)
 }
 fn row(r: Rect, i: usize, windows: bool) -> Rect {
-    let h = if windows { 32 } else { 58 };
+    let h = if windows { 29 } else { 58 };
     Rect::new(r.x + 12, r.y + 101 + i as i32 * h, r.w - 24, h - 2)
 }
 fn action(b: Rect) -> Rect {
@@ -74,16 +74,17 @@ impl Desktop<'_> {
                 .wm
                 .windows
                 .iter()
-                .rev()
-                .filter(|w| w.app != App::Tasks)
                 .enumerate()
-                .find_map(|(i, w)| {
+                .rev()
+                .filter(|(_, w)| w.app != App::Tasks)
+                .enumerate()
+                .find_map(|(i, (index, _))| {
                     let b = row(r, i, true);
                     b.contains(x, y)
-                        .then_some((w.app, action(b).contains(x, y)))
+                        .then_some((index, action(b).contains(x, y)))
                 });
-            if let Some((app, close)) = target {
-                self.wm.launch(app, self.bounds);
+            if let Some((index, close)) = target {
+                self.wm.focus(index);
                 // Use the ordinary close path, including unsaved document checks.
                 if close {
                     self.window_action(2);

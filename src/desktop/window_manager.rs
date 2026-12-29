@@ -52,6 +52,7 @@ pub struct Window {
     pub rect: Rect,
     pub hidden: bool,
     restore: Option<Rect>,
+    full: Option<Rect>,
 }
 #[derive(Default)]
 pub struct Manager {
@@ -72,13 +73,22 @@ impl Manager {
         self.windows.iter().any(|w| w.app == a)
     }
     pub fn launch(&mut self, a: App, b: Rect) {
+        self.show(a, b, false);
+    }
+    fn show(&mut self, a: App, b: Rect, new: bool) {
         let area = work(b);
-        let mut w = if let Some(i) = self.windows.iter().position(|w| w.app == a) {
+        let mut w = if let Some(i) = self.windows.iter().rposition(|w| w.app == a && !new) {
             self.windows.remove(i)
         } else {
             let (width, height) = if matches!(
                 a,
-                App::Folders | App::Photos | App::Launcher | App::Files | App::Text | App::Tasks
+                App::Folders
+                    | App::Photos
+                    | App::Launcher
+                    | App::Files
+                    | App::Text
+                    | App::Tasks
+                    | App::Settings
             ) {
                 (760, 460)
             } else if a == App::Terminal {
@@ -95,6 +105,7 @@ impl Manager {
                 rect: Rect::new(x, y, width, height),
                 hidden: false,
                 restore: None,
+                full: None,
             }
         };
         w.hidden = false;
@@ -119,7 +130,9 @@ impl Manager {
                 serial::send("MINIMIZED\n")
             }
             1 => {
-                if let Some(old) = w.restore.take() {
+                if let Some(old) = w.full.take() {
+                    w.rect = old;
+                } else if let Some(old) = w.restore.take() {
                     w.rect = old
                 } else {
                     w.restore = Some(w.rect);
@@ -134,11 +147,118 @@ impl Manager {
             _ => {}
         }
     }
+    pub fn focus(&mut self, i: usize) {
+        if i >= self.windows.len() {
+            return;
+        }
+        let mut w = self.windows.remove(i);
+        w.hidden = false;
+        let _ = writeln!(
+            serial::Log,
+            "FOCUS {:?} {} {} {} {}",
+            w.app,
+            w.rect.x,
+            w.rect.y,
+            w.rect.w,
+            w.rect.h
+        );
+        self.windows.push(w);
+    }
+    pub fn duplicate(&mut self, b: Rect) {
+        if let Some(a @ (App::Clock | App::Info | App::Photos | App::About)) = self.active() {
+            if self.windows.len() < 12 {
+                self.show(a, b, true);
+            }
+        }
+    }
+    pub fn cycle(&mut self, _b: Rect) {
+        if self.windows.len() > 1 {
+            if let Some(i) = self.windows.iter().rposition(|w| !w.hidden) {
+                let w = self.windows.remove(i);
+                self.windows.insert(0, w);
+            }
+            self.focus(self.windows.len() - 1);
+        }
+    }
+    pub fn fullscreen(&self) -> bool {
+        self.front().is_some_and(|w| w.full.is_some())
+    }
+    pub fn full(&mut self, b: Rect) {
+        if let Some(w) = self.windows.iter_mut().rev().find(|w| !w.hidden) {
+            if let Some(old) = w.full.take() {
+                w.rect = old;
+            } else {
+                w.full = Some(w.rect);
+                w.rect = b;
+            }
+            serial::send("FULLSCREEN TOGGLE\n");
+        }
+    }
+    pub fn resize(&mut self, b: Rect, r: Rect, dx: i32, dy: i32, edge: i32) {
+        let a = work(b);
+        if let Some(w) = self.windows.last_mut() {
+            let (mw, mh) = match w.app {
+                App::Files | App::Tasks | App::Settings => (748, 448),
+                App::Launcher | App::Folders => (640, 446),
+                App::Terminal => (500, 310),
+                _ => (424, 250),
+            };
+            let mw = mw.min(r.w);
+            let mh = mh.min(r.h);
+            let mut next = r;
+            if edge & 1 != 0 {
+                next.x = (r.x + dx).clamp(a.x, r.right() - mw);
+                next.w = r.right() - next.x;
+            }
+            if edge & 2 != 0 {
+                next.w = (r.w + dx).clamp(mw, a.right() - r.x);
+            }
+            if edge & 4 != 0 {
+                next.y = (r.y + dy).clamp(a.y, r.bottom() - mh);
+                next.h = r.bottom() - next.y;
+            }
+            if edge & 8 != 0 {
+                next.h = (r.h + dy).clamp(mh, a.bottom() - r.y);
+            }
+            w.rect = next;
+            w.restore = None;
+        }
+    }
+    pub fn reflow(&mut self, b: Rect) {
+        let a = work(b);
+        for w in &mut self.windows {
+            for r in core::iter::once(&mut w.rect)
+                .chain(w.restore.iter_mut())
+                .chain(w.full.iter_mut())
+            {
+                r.w = r.w.min(a.w);
+                r.h = r.h.min(a.h);
+                r.x = r.x.clamp(a.x, a.right() - r.w);
+                r.y = r.y.clamp(a.y, a.bottom() - r.h);
+            }
+            if w.full.is_some() {
+                w.rect = b;
+            }
+        }
+    }
     pub fn move_to(&mut self, x: i32, y: i32, b: Rect) {
         if let (Some((dx, dy)), Some(w)) = (self.drag, self.windows.last_mut()) {
+            if w.full.is_some() {
+                return;
+            }
             let r = work(b);
             w.rect.x = (x - dx).clamp(r.x, r.right() - w.rect.w);
             w.rect.y = (y - dy).clamp(r.y, r.bottom() - w.rect.h);
+            if w.rect.x - r.x < 9 {
+                w.rect.x = r.x;
+            } else if r.right() - w.rect.right() < 9 {
+                w.rect.x = r.right() - w.rect.w;
+            }
+            if w.rect.y - r.y < 9 {
+                w.rect.y = r.y;
+            } else if r.bottom() - w.rect.bottom() < 9 {
+                w.rect.y = r.bottom() - w.rect.h;
+            }
         }
     }
 }

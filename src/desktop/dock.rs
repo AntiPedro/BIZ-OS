@@ -25,7 +25,12 @@ const APPS: [App; 11] = [
 ];
 #[derive(Default)]
 pub struct Dock {
-    order: Option<[App; APPS.len()]>,
+    order: Option<alloc::vec::Vec<App>>,
+    pub size: i32,
+    pub position: usize,
+    pub auto: bool,
+    pub hidden: bool,
+    pub still: bool,
     press: Option<(App, i32, i32)>,
     moving: bool,
     growth: [i32; APPS.len()],
@@ -62,15 +67,60 @@ pub fn step(b: Rect) -> i32 {
 }
 pub fn area(b: Rect) -> Rect {
     let s = step(b);
-    let w = s * APPS.len() as i32 + 16;
+    let w = s * 12 + 16;
     Rect::new((b.w - w) / 2, b.h - s - 15, w, s + 11)
 }
 impl Dock {
+    fn list(&self) -> &[App] {
+        self.order.as_deref().unwrap_or(&APPS)
+    }
+    pub fn busy(&self) -> bool {
+        self.press.is_some()
+    }
+    pub fn pinned(&self, a: App) -> bool {
+        self.list().contains(&a)
+    }
+    pub fn toggle(&mut self, a: App) {
+        let list = self.order.get_or_insert_with(|| APPS.to_vec());
+        if list.contains(&a) {
+            list.retain(|v| *v != a);
+        } else {
+            list.push(a);
+        }
+        self.growth.fill(0);
+    }
+    fn step(&self, b: Rect) -> i32 {
+        (step(b) + self.size).clamp(36, 58)
+    }
+    pub fn area(&self, b: Rect) -> Rect {
+        let s = self.step(b);
+        let w = s * (1 + self.list().len() as i32) + 16;
+        let margin = ((b.w - w) / 2).clamp(0, 42);
+        Rect::new(
+            match self.position {
+                1 => margin,
+                2 => b.w - w - margin,
+                _ => (b.w - w) / 2,
+            },
+            b.h - s - 15,
+            w,
+            s + 11,
+        )
+    }
+    pub fn trash_hit(&self, b: Rect, x: i32, y: i32) -> bool {
+        let r = self.area(b);
+        let left = r.right() - 8 - self.step(b) + self.growth.iter().sum::<i32>() / 2;
+        !self.hidden && Rect::new(left, r.y, self.step(b), r.h).contains(x, y)
+    }
+
     pub fn hit(&self, b: Rect, x: i32, y: i32) -> Option<App> {
-        let r = area(b);
+        if self.hidden {
+            return None;
+        }
+        let r = self.area(b);
         let mut left = r.x + 8 - self.growth.iter().sum::<i32>() / 2;
-        for (i, app) in self.order.as_ref().unwrap_or(&APPS).iter().enumerate() {
-            let width = step(b) + self.growth[i];
+        for (i, app) in self.list().iter().enumerate() {
+            let width = self.step(b) + self.growth[i];
             if (left..left + width).contains(&x) && (r.y - self.growth[i]..r.bottom()).contains(&y)
             {
                 return Some(*app);
@@ -89,9 +139,11 @@ impl Dock {
     pub fn gesture(&mut self, b: Rect, p: crate::mouse::Pointer) -> Option<Option<App>> {
         let (app, x, y) = self.press?;
         self.moving |= (p.x - x).abs().max((p.y - y).abs()) > 5;
-        if self.moving && (p.y - area(b).y).abs() < step(b) * 2 {
-            let order = self.order.get_or_insert(APPS);
-            let dest = ((p.x - area(b).x - 8) / step(b)).clamp(0, order.len() as i32 - 1) as usize;
+        if self.moving && (p.y - self.area(b).y).abs() < self.step(b) * 2 {
+            let left = self.area(b).x;
+            let step = self.step(b);
+            let order = self.order.get_or_insert_with(|| APPS.to_vec());
+            let dest = ((p.x - left - 8) / step).clamp(0, order.len() as i32 - 1) as usize;
             if let Some(src) = order.iter().position(|a| *a == app) {
                 if src < dest {
                     order[src..=dest].rotate_left(1)
@@ -112,7 +164,9 @@ impl Dock {
         Some(launch.then_some(app))
     }
     fn launch(&mut self, app: App) {
-        self.bounce = Some((app, crate::timer::ticks()))
+        if !self.still {
+            self.bounce = Some((app, crate::timer::ticks()))
+        }
     }
     pub fn animate(
         &mut self,
@@ -142,11 +196,12 @@ impl Dock {
         {
             self.bounce = None
         }
-        let s = step(bounds);
-        let first = area(bounds).x + 8 + s / 2;
+        let s = self.step(bounds);
+        let first = self.area(bounds).x + 8 + s / 2;
+        let len = self.list().len();
         for (i, g) in self.growth.iter_mut().enumerate() {
             let distance = (pointer_x - first - i as i32 * s).abs();
-            let u = if hover.is_some() {
+            let u = if hover.is_some() && i < len && !self.still {
                 (256 - distance * 128 / s).max(0)
             } else {
                 0
@@ -160,8 +215,11 @@ impl Dock {
     }
 
     pub fn draw(&self, c: &mut Canvas<'_>, wm: &Manager, t: Theme, hover: Option<App>) {
-        let s = step(c.bounds);
-        let mut r = area(c.bounds);
+        if self.hidden {
+            return;
+        }
+        let s = self.step(c.bounds);
+        let mut r = self.area(c.bounds);
         let extra = self.growth.iter().sum::<i32>();
         r.x -= extra / 2;
         r.w += extra;
@@ -186,10 +244,7 @@ impl Dock {
             height * 64 * (r.right() - x) / (r.right() - prev)
         });
         let mut left = r.x + 8;
-        for (i, &app) in self.order.as_ref().unwrap_or(&APPS).iter().enumerate() {
-            if i == APPS.len() - 1 {
-                c.round(Rect::new(left, r.y + 10, 1, r.h - 20), 0, 0xffffff, 95);
-            }
+        for (i, &app) in self.list().iter().enumerate() {
             let slot = s + self.growth[i];
             let x = left + slot / 2;
             left += slot;
@@ -237,12 +292,34 @@ impl Dock {
             }
             if self.press.is_none() && hover == Some(app) {
                 let width = font::width(Face::Small, app.title()) + 20;
-                let tip = Rect::new(x - width / 2, top - 34, width, 24);
+                let tip = Rect::new(
+                    (x - width / 2).clamp(0, c.bounds.w - width),
+                    top - 34,
+                    width,
+                    24,
+                );
                 c.shadow(tip, 8, 4);
                 c.lens(tip, 8, t.glass, |_| 0);
                 c.round(tip, 8, t.glass, 120);
-                center(c, x, tip.y + 5, app.title(), t.ink, Face::Small);
+                center(
+                    c,
+                    tip.x + width / 2,
+                    tip.y + 5,
+                    app.title(),
+                    t.ink,
+                    Face::Small,
+                );
             }
         }
+
+        c.round(Rect::new(left, r.y + 9, 1, r.h - 18), 0, t.ink, 85);
+        let x = left + s / 2;
+        let y = r.bottom() - s;
+        c.round(Rect::new(x - 12, y + 6, 24, s - 20), 6, 0xe3e9f4, 222);
+        for dx in [-6, 0, 6] {
+            c.round(Rect::new(x + dx - 1, y + 10, 2, s - 29), 1, 0x768397, 200);
+        }
+        c.round(Rect::new(x - 14, y + 2, 28, 3), 1, 0xf1f5ff, 245);
+        c.round(Rect::new(x - 5, y - 1, 10, 3), 1, 0xd7ddea, 230);
     }
 }

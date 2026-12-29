@@ -1,6 +1,5 @@
 use super::{
-    dock::{self, Dock},
-    events::shortcut,
+    dock::Dock,
     menu_bar::{self, Menu},
     theme::{self, THEMES},
     window_manager::{App, Manager},
@@ -25,6 +24,9 @@ use crate::{
 use core::fmt::Write;
 
 pub(super) struct Desktop<'a> {
+    pub(super) interaction: super::interaction::Interaction,
+    pub(super) prefs: super::preferences::Prefs,
+    motion: Option<(Rect, u64, bool)>,
     pub(super) tasks: super::tasks::Tasks,
     pub(super) files: super::files::Files,
     pub(super) library: super::library::Library,
@@ -45,19 +47,20 @@ pub(super) struct Desktop<'a> {
 }
 impl Desktop<'_> {
     fn paint(&self, c: &mut Canvas<'_>, dirty: Rect) {
-        let t = THEMES[self.theme];
+        let t = self.palette();
         c.clipped(dirty, |c| {
             c.restore(dirty);
             for (i, app) in [App::Folders, App::Launcher].into_iter().enumerate() {
-                let r = shortcut(self.bounds, i as i32);
+                let r = self.app_rect(i);
                 let x = r.x + r.w / 2;
-                let side = (self.bounds.w / 22).clamp(36, 48);
+                let side = self.files.side;
                 icon(c, app, Rect::new(x - side / 2, r.y, side, side));
                 let face = graphics::font::Face::Small;
                 center(c, x + 1, r.y + side + 6, app.title(), 0x131b2c, face);
                 center(c, x, r.y + side + 5, app.title(), t.ink, face);
             }
             self.files.icons(c);
+            self.draw_selection(c);
             for w in &self.wm.windows {
                 if !w.hidden
                     && w.rect.x - 16 < dirty.right()
@@ -68,28 +71,51 @@ impl Desktop<'_> {
                     self.window(c, w, t);
                 }
             }
+            if let Some((r, start, opening)) = self.motion {
+                let elapsed = timer::ticks().saturating_sub(start).min(14) as i32;
+                let gap = if opening { 0 } else { elapsed * elapsed / 8 };
+                let a = Rect::new(r.x + gap, r.y + gap, r.w - 2 * gap, r.h - 2 * gap);
+                c.round(
+                    a,
+                    12,
+                    t.glass,
+                    ((14 - elapsed) * if opening { 7 } else { 12 }) as u8,
+                );
+            }
             if let Some(search) = &self.search {
                 search.draw(c);
             }
-            if dirty.bottom() >= dock::area(self.bounds).y - 90 {
+            if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 90 {
                 self.dock.draw(c, &self.wm, t, self.hover);
             }
-            menu_bar::draw(c, &self.wm, t, self.menu, self.time, self.free);
+            if !self.wm.fullscreen() {
+                menu_bar::draw(c, &self.wm, t, self.menu, self.time, self.free);
+            }
             if self.menu == Some(Menu::Controls) {
                 self.controls(c, t)
             }
+            self.overlay(c, t);
         });
         c.present(dirty);
     }
     fn pointer(&mut self, p: Pointer, last: Pointer) -> Option<Rect> {
-        self.hover = self.dock.hit(self.bounds, p.x, p.y);
+        if let Some(dirty) = self.interact(p, last) {
+            return dirty;
+        }
+        self.hover = self
+            .dock
+            .hit(self.bounds, p.x, p.y)
+            .filter(|_| !self.wm.fullscreen());
         if let Some(launch) = self.dock.gesture(self.bounds, p) {
-            self.hover = self.dock.hit(self.bounds, p.x, p.y);
+            self.hover = self
+                .dock
+                .hit(self.bounds, p.x, p.y)
+                .filter(|_| !self.wm.fullscreen());
             if let Some(app) = launch {
                 self.wm.launch(app, self.bounds);
                 return Some(self.bounds);
             }
-            let tray = dock::area(self.bounds);
+            let tray = self.dock.area(self.bounds);
             return Some(Rect::new(0, tray.y - 90, self.bounds.w, tray.h + 100));
         }
         if p.buttons & 1 != 0 && last.buttons & 1 == 0 {
@@ -126,11 +152,15 @@ pub fn run(
     sys: &mut System,
     frames: &mut Frames,
 ) -> ! {
-    let bounds = c.bounds;
+    let physical = c.bounds;
+    let mut bounds = physical;
     term.windowed();
     let mut d = Desktop {
         bounds,
         wm: Manager::default(),
+        interaction: Default::default(),
+        prefs: Default::default(),
+        motion: None,
         tasks: Default::default(),
         files: Default::default(),
         library: Default::default(),
@@ -153,6 +183,10 @@ pub fn run(
     cursor::draw(c, pointer);
     serial::send("DESKTOP READY\n");
     let mut last_tick = timer::ticks();
+    let mut last_app = 0;
+    let mut frames_drawn = 0u64;
+    let mut painted = 0u64;
+    let mut render_ticks = 0u64;
     loop {
         sys.service();
         let mut dirty = None;
@@ -162,13 +196,21 @@ pub fn run(
             && d.search.is_none()
             && matches!(d.wm.active(), Some(App::Text | App::Files));
         input.text_layout(editing && d.files.tr);
-        match input.poll() {
+        input.mouse.speed = d.prefs.speed;
+        let before = d.wm.windows.len();
+        let previous = d.wm.front().map(|w| w.rect);
+        let event = input.poll();
+        d.interaction.ctrl = input.keyboard.ctrl;
+        d.interaction.shift = input.keyboard.shift != 0;
+        d.files.doc.shift = d.interaction.shift;
+        match event {
             Some(Event::Pointer(p)) => {
                 cursor::erase(c, pointer);
                 dirty = d.pointer(p, pointer);
                 pointer = p;
                 moved = true;
             }
+            Some(Event::Key(key)) if d.shortcut_key(key) => dirty = Some(bounds),
             Some(Event::Key(crate::keyboard::Key::Search)) => {
                 d.toggle_search();
                 dirty = Some(bounds);
@@ -197,7 +239,7 @@ pub fn run(
             Some(Event::Key(key)) if d.search.is_some() => {
                 if let Some(app) = d.search.as_mut().and_then(|s| s.key(key)) {
                     d.search = None;
-                    d.wm.launch(app, bounds);
+                    d.search_open(app);
                 }
                 dirty = Some(bounds);
             }
@@ -264,12 +306,62 @@ pub fn run(
             }
             Some(Event::Key(_)) | None => {}
         }
+        let next = if d.prefs.large {
+            Rect::new(0, 0, physical.w * 5 / 6, physical.h * 5 / 6)
+        } else {
+            physical
+        };
+        if next.w < 800 || next.h < 570 {
+            if d.prefs.large {
+                d.prefs.large = false;
+                d.notify("120% için en az 960 x 684 gerekir.".into());
+            }
+        } else if bounds.w != next.w {
+            bounds = next;
+            d.bounds = next;
+            c.viewport(next);
+            input.mouse.viewport(next.w, next.h);
+            pointer = input.mouse.state;
+            d.wm.reflow(next);
+            d.prefs.app_positions = [None; 2];
+            d.recache = true;
+            d.motion = None;
+        }
         if d.recache {
-            theme::wallpaper(c, THEMES[d.theme]);
+            d.wallpaper(c);
             d.recache = false;
             dirty = Some(bounds)
         }
         let now = timer::ticks();
+        let hidden = d.dock.auto
+            && pointer.y < bounds.h - 4
+            && (d.dock.hidden || pointer.y < d.dock.area(bounds).y - 24);
+        if hidden != d.dock.hidden {
+            d.dock.hidden = hidden;
+            dirty = Some(bounds);
+        }
+        c.blur = d.prefs.blur;
+        c.opacity = d.prefs.opacity;
+        if d.wm.windows.len() != before && !d.dock.still {
+            let opening = d.wm.windows.len() > before;
+            let r = if opening {
+                d.wm.front().map(|w| w.rect)
+            } else {
+                previous
+            };
+            d.motion = r.map(|r| (r, now, opening));
+        }
+        if let Some((r, start, _)) = d.motion {
+            if now.saturating_sub(start) >= 14 {
+                d.motion = None;
+            }
+            if dirty.is_none() {
+                dirty = Some(r);
+            }
+        }
+        if d.expire(now) {
+            dirty = Some(bounds);
+        }
         if now - last_tick >= 25 || dirty.is_some() {
             if let Some(r) = d.refresh_tasks() {
                 dirty = Some(if dirty.is_some() { bounds } else { r });
@@ -277,6 +369,22 @@ pub fn run(
         }
         if now - last_tick >= 25 {
             last_tick = now;
+            if let Some(s) = crate::process::snapshot()
+                .iter()
+                .filter(|s| {
+                    s.pid > last_app && s.user() && !s.stoppable() && s.name().ends_with(".biz")
+                })
+                .max_by_key(|s| s.pid)
+            {
+                last_app = s.pid;
+                let outcome = if s.fault == 0 {
+                    alloc::format!("{}   Sonuç: {}", s.name(), s.result)
+                } else {
+                    alloc::format!("{}   Hata #{}", s.name(), s.fault)
+                };
+                d.notify(outcome);
+                dirty = Some(bounds);
+            }
             let time = crate::scheduler::time();
             if d.time != time {
                 d.time = time;
@@ -301,12 +409,23 @@ pub fn run(
         if d.dock.animate(bounds, pointer.x, d.hover, now)
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {
-            let r = dock::area(bounds);
+            let r = d.dock.area(bounds);
             d.paint(c, Rect::new(0, r.y - 82, bounds.w, r.h + 94));
             cursor::draw(c, pointer);
         }
         if let Some(r) = dirty {
+            let start = timer::ticks();
             d.paint(c, r);
+            let region = bounds.intersect(r);
+            painted += region.w as u64 * region.h as u64;
+            frames_drawn += 1;
+            render_ticks += timer::ticks().saturating_sub(start);
+            if frames_drawn.is_multiple_of(32) {
+                let _ = writeln!(
+                    serial::Log,
+                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks}"
+                );
+            }
             if moved && d.wm.active() == Some(App::Terminal) && pointer.buttons & 1 != 0 {
                 ready = true
             }

@@ -3,8 +3,10 @@ mod controls;
 mod dock;
 mod events;
 mod files;
+mod interaction;
 mod library;
 mod menu_bar;
+mod preferences;
 mod search;
 #[path = "desktop.rs"]
 mod shell;

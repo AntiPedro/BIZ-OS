@@ -19,17 +19,26 @@ impl Desktop<'_> {
         }
         self.wm.action(index, self.bounds)
     }
+    pub(super) fn search_open(&mut self, hit: super::search::Hit) {
+        match hit {
+            super::search::Hit::App(a) => self.wm.launch(a, self.bounds),
+            super::search::Hit::File(id) => {
+                self.files.locate(id);
+                self.open_item(id, false);
+            }
+        }
+    }
     pub fn toggle_search(&mut self) {
         self.menu = None;
         self.search = if self.search.is_some() {
             None
         } else {
-            Some(Default::default())
+            Some(super::search::Search::new(&self.files.fs))
         };
     }
     pub fn click(&mut self, p: Pointer) {
         let (x, y, b) = (p.x, p.y, self.bounds);
-        if y < 26 {
+        if y < 26 && !self.wm.fullscreen() {
             if (b.w - 130..b.w - 100).contains(&x) {
                 self.toggle_search();
                 return;
@@ -54,7 +63,7 @@ impl Desktop<'_> {
         }
         if let Some(search) = self.search.take() {
             if let Some(app) = search.hit(b, x, y) {
-                self.wm.launch(app, b)
+                self.search_open(app)
             } else if super::search::Search::bar(b).contains(x, y) {
                 self.search = Some(search)
             }
@@ -79,22 +88,23 @@ impl Desktop<'_> {
             }
             return;
         }
-        if let Some(a) = self.dock.hit(b, x, y) {
+        if let Some(a) = self.dock.hit(b, x, y).filter(|_| !self.wm.fullscreen()) {
             self.dock.press(a, x, y);
             return;
         }
-        if let Some(w) = self
+        if let Some((index, w)) = self
             .wm
             .windows
             .iter()
+            .enumerate()
             .rev()
-            .find(|w| !w.hidden && w.rect.contains(x, y))
+            .find(|(_, w)| !w.hidden && w.rect.contains(x, y))
         {
             let (a, r) = (w.app, w.rect);
-            self.wm.launch(a, b);
+            self.wm.focus(index);
             if let Some(i) = button::controls(r).iter().position(|r| r.contains(x, y)) {
                 self.window_action([2, 0, 1][i])
-            } else if y < r.y + 32 {
+            } else if y < r.y + 32 && !self.wm.fullscreen() {
                 self.wm.drag = Some((x - r.x, y - r.y))
             } else if a == App::Tasks {
                 self.task_click(r, x, y)
@@ -107,19 +117,18 @@ impl Desktop<'_> {
                     self.wm.launch(next, b)
                 }
             } else if a == App::Settings {
+                self.preference_click(r, x, y);
                 for i in 0..2 {
                     if choices(r, i).contains(x, y) {
                         self.theme = i as usize;
+                        self.prefs.wall = None;
                         self.recache = true;
                     }
                 }
             }
             return;
         }
-        if let Some(app) = self.files.desktop_click(b, x, y) {
-            self.wm.launch(app, b);
-            return;
-        }
+
         for (i, a) in [App::Folders, App::Launcher].into_iter().enumerate() {
             if shortcut(b, i as i32).contains(x, y) {
                 self.wm.launch(a, b)

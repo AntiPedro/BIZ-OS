@@ -2,8 +2,8 @@ use super::canvas::Canvas;
 
 // CI rasterizes Inter and DejaVu Mono at 4x. No font parser or floating
 // point is needed at runtime. Advances are stored in quarter pixels.
-const DATA: &[u8; 337500] = include_bytes!("../../build/type.bin");
-const EXT: &str = "ÇçĞğİıÖöŞşÜü©";
+const DATA: &[u8; 5 * 109 * 625] = include_bytes!("../../build/type.bin");
+const EXT: &str = "ÇçĞğİıÖöŞşÜü©â";
 #[derive(Clone, Copy)]
 pub enum Face {
     Body,
@@ -18,7 +18,7 @@ fn tile(face: Face, ch: char) -> &'static [u8] {
     } else {
         EXT.chars().position(|v| v == ch).map_or(31, |i| 95 + i)
     };
-    let start = (face as usize * 108 + index) * 625;
+    let start = (face as usize * 109 + index) * 625;
     &DATA[start..start + 625]
 }
 pub fn width(face: Face, s: &str) -> i32 {
@@ -42,9 +42,14 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
         if left >= c.bounds.w {
             break;
         }
-        mask(face, ch, |dx, dy, a| {
-            c.blend(left.saturating_add(dx), y.saturating_add(dy), color, a)
-        });
+        if left > c.clip.right() + 2 {
+            break;
+        }
+        if left + 24 >= c.clip.x && y + 26 >= c.clip.y && y < c.clip.bottom() + 2 {
+            mask(face, ch, |dx, dy, a| {
+                c.blend(left.saturating_add(dx), y.saturating_add(dy), color, a)
+            });
+        }
         advance += i32::from(tile(face, ch)[0]);
     }
 }

@@ -49,13 +49,13 @@ jobs:
         run: cargo +stable build --release --locked --target x86_64-unknown-none
       - name: Create release UEFI ISO
         run: bash ci/iso.sh build/biz-os.iso
-      - name: Test 1280x720 desktop, task manager, PS/2, memory, timer and Bız Terminal
+      - name: Test 1280x720 selection, context menus, drag, clipboard, windows, processes and terminal
         run: bash ci/boot.sh build/biz-os.iso
       - name: Test 800x600 task manager, framebuffer and mouse
         run: |
           bash ci/iso.sh build/small.iso 800x600x32
           bash ci/boot.sh build/small.iso
-      - name: Verify isolated virtio block checkpoint across a guest reset
+      - name: Check VFS transfers, trash recovery and isolated virtio checkpoint across reset
         run: |
           cargo +stable clippy --locked --release --features disk-tests -- -D warnings
           cargo +stable build --locked --release --features disk-tests
@@ -72,7 +72,9 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: biz-desktop-screenshots
-          path: build/*.png
+          path: |
+            build/*.png
+            build/render-*.txt
           if-no-files-found: error
       - name: Publish tested Bız OS applications
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

@@ -1,4 +1,5 @@
 use super::window_manager::{App, APPS};
+use crate::vfs::{Id, RamFs};
 use crate::{
     graphics::{
         canvas::{Canvas, Rect},
@@ -7,16 +8,28 @@ use crate::{
     keyboard::Key,
     ui::icon::icon,
 };
-use alloc::string::String;
+use alloc::{string::String, vec::Vec};
+#[derive(Clone, Copy)]
+pub(super) enum Hit {
+    App(App),
+    File(Id),
+}
+struct Entry {
+    hit: Hit,
+    title: String,
+    icon: App,
+}
 
 #[derive(Default)]
 pub struct Search {
+    entries: Vec<Entry>,
     query: String,
     selected: usize,
 }
 
 fn fold(ch: char) -> char {
     match ch {
+        'â' | 'Â' => 'a',
         'İ' | 'ı' => 'i',
         'Ş' | 'ş' => 's',
         'Ç' | 'ç' => 'c',
@@ -33,19 +46,53 @@ pub fn magnifier(c: &mut Canvas<'_>, x: i32, y: i32) {
 }
 
 impl Search {
-    fn results(&self) -> impl Iterator<Item = App> + '_ {
-        APPS.into_iter().filter(|app| {
-            let name = app.title();
-            name.char_indices().any(|(start, _)| {
-                name[start..]
+    pub(super) fn new(fs: &RamFs) -> Self {
+        let mut entries: Vec<_> = APPS
+            .into_iter()
+            .map(|a| Entry {
+                hit: Hit::App(a),
+                title: a.title().into(),
+                icon: a,
+            })
+            .collect();
+        entries.extend(fs.entries().map(|e| Entry {
+            hit: Hit::File(e.id),
+            title: e.name.clone(),
+            icon: super::files::file_icon(e),
+        }));
+        for title in [
+            "Duvar kâğıdı",
+            "Dock ayarları",
+            "Fare hızı",
+            "Görünüm",
+            "Vurgu rengi",
+        ] {
+            entries.push(Entry {
+                hit: Hit::App(App::Settings),
+                title: title.into(),
+                icon: App::Settings,
+            });
+        }
+        Self {
+            entries,
+            ..Self::default()
+        }
+    }
+    fn results(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|e| {
+            e.title.char_indices().any(|(start, _)| {
+                e.title[start..]
                     .chars()
                     .map(fold)
-                    .take(self.query.len())
+                    .take(self.query.chars().count())
                     .eq(self.query.chars().map(fold))
             })
         })
     }
-    pub fn key(&mut self, key: Key) -> Option<App> {
+    fn visible(&self) -> impl Iterator<Item = &Entry> {
+        self.results().skip(self.selected.saturating_sub(7)).take(8)
+    }
+    pub(super) fn key(&mut self, key: Key) -> Option<Hit> {
         match key {
             Key::Text(ch) if ch.is_ascii() && self.query.len() < 30 => {
                 self.query.push(ch);
@@ -60,7 +107,7 @@ impl Search {
                 let count = self.results().count();
                 self.selected = (self.selected + 1).min(count.saturating_sub(1))
             }
-            Key::Enter => return self.results().nth(self.selected),
+            Key::Enter => return self.results().nth(self.selected).map(|e| e.hit),
             _ => {}
         }
         None
@@ -71,30 +118,30 @@ impl Search {
     }
     fn row(b: Rect, i: usize) -> Rect {
         let r = Self::bar(b);
-        Rect::new(r.x + 8, r.bottom() + 18 + i as i32 * 38, r.w - 16, 38)
+        Rect::new(r.x + 8, r.bottom() + 18 + i as i32 * 36, r.w - 16, 36)
     }
-    pub fn hit(&self, b: Rect, x: i32, y: i32) -> Option<App> {
-        self.results()
+    pub(super) fn hit(&self, b: Rect, x: i32, y: i32) -> Option<Hit> {
+        self.visible()
             .enumerate()
-            .find_map(|(i, a)| Self::row(b, i).contains(x, y).then_some(a))
+            .find_map(|(i, a)| Self::row(b, i).contains(x, y).then_some(a.hit))
     }
     pub fn draw(&self, c: &mut Canvas<'_>) {
         let bar = Self::bar(c.bounds);
-        let count = self.results().count();
+        let count = self.visible().count();
         let list = Rect::new(
             bar.x,
             bar.bottom() + 10,
             bar.w,
-            16 + 38 * count.max(1) as i32,
+            16 + 36 * count.max(1) as i32,
         );
         for r in [bar, list] {
             let visible = c.visible(Rect::new(r.x - 14, r.y - 14, r.w + 28, r.h + 32));
             if visible.w == 0 || visible.h == 0 {
                 continue;
             }
-            c.shadow(r, 16, 12);
-            c.lens(r, 16, 0x191a1e, |_| 0);
-            c.round(r, 16, 0x191a1e, 213);
+            c.shadow(r, 22, 12);
+            c.lens(r, 22, 0x191a1e, |_| 0);
+            c.round(r, 22, 0x191a1e, 213);
         }
         magnifier(c, bar.x + 23, bar.y + 24);
         let x = bar.x + 46;
@@ -104,7 +151,11 @@ impl Search {
             c,
             x,
             y,
-            if empty { "Uygulama ara" } else { &self.query },
+            if empty {
+                "Bız Search   Uygulama, dosya veya ayar ara"
+            } else {
+                &self.query
+            },
             if empty { 0xaaaaae } else { 0xffffff },
             Face::Bold,
         );
@@ -120,14 +171,14 @@ impl Search {
                 Face::Body,
             )
         }
-        for (i, a) in self.results().enumerate() {
+        for (i, a) in self.visible().enumerate() {
             let r = Self::row(c.bounds, i);
-            if i == self.selected {
+            if i == self.selected.min(7) {
                 c.round(r, 9, 0x087afa, 238)
             }
-            icon(c, a, Rect::new(r.x + 10, r.y + 6, 26, 26));
-            font::draw(c, r.x + 48, r.y + 11, a.title(), 0xffffff, Face::Body);
-            if i == self.selected {
+            icon(c, a.icon, Rect::new(r.x + 10, r.y + 6, 26, 26));
+            font::draw(c, r.x + 48, r.y + 11, &a.title, 0xffffff, Face::Body);
+            if i == self.selected.min(7) {
                 font::draw(c, r.right() - 67, r.y + 11, "Enter", 0xe3eeff, Face::Small)
             }
         }

@@ -13,14 +13,14 @@ use alloc::format;
 impl Desktop<'_> {
     pub fn window(&self, c: &mut Canvas<'_>, w: &Window, t: Theme) {
         let r = w.rect;
-        let active = self.wm.active() == Some(w.app);
+        let active = self.wm.front().is_some_and(|front| core::ptr::eq(front, w));
         let x = r.x + 24;
         let y = r.y + 56;
         let content = Rect::new(r.x + 1, r.y + 32, r.w - 2, r.h - 33);
         c.shadow(r, 12, if active { 15 } else { 9 });
         c.round(r, 12, t.ink, if active { 110 } else { 60 });
         let inner = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-        c.round(inner, 11, 0x262527, 248);
+        c.round(inner, 11, t.glass, 248);
         if w.app == App::Folders {
             c.clipped(Rect::new(r.x + 1, r.y + 1, 162, r.h - 2), |c| {
                 c.round(inner, 11, 0x2d2b2c, 255)
@@ -32,6 +32,8 @@ impl Desktop<'_> {
                 11,
                 if w.app == App::Terminal {
                     0x18181a
+                } else if matches!(w.app, App::Files | App::Text | App::Folders | App::Launcher) {
+                    0x202126
                 } else {
                     t.glass
                 },
@@ -72,7 +74,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 logo(c, x, y, t.accent);
-                c.text(x + 32, y, "Bız OS  v0.7", t.ink);
+                c.text(x + 32, y, "Bız OS  v0.8", t.ink);
                 label(c, x, y + 46, "Bız Desktop", t.accent);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
@@ -95,6 +97,7 @@ impl Desktop<'_> {
                 }
             }
             App::Settings => {
+                self.draw_preferences(c, r, t);
                 use crate::graphics::font::{draw, Face};
                 use crate::ui::label::center;
                 draw(c, x, y, "Görünüm", t.ink, Face::Bold);

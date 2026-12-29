@@ -42,6 +42,8 @@ pub struct Canvas<'a> {
     count: usize,
     pub bounds: Rect,
     pub(super) clip: Rect,
+    pub blur: i32,
+    pub opacity: u8,
 }
 
 impl<'a> Canvas<'a> {
@@ -72,6 +74,8 @@ impl<'a> Canvas<'a> {
             count,
             bounds,
             clip: bounds,
+            blur: 7,
+            opacity: 60,
         };
         for y in 0..h {
             for x in 0..w {
@@ -110,8 +114,40 @@ impl<'a> Canvas<'a> {
         paint(self);
         self.clip = old;
     }
+    // Desktop scaling uses a smaller logical viewport in the existing pages.
+    pub fn viewport(&mut self, b: Rect) {
+        let (w, h) = self.screen.dimensions();
+        assert!(
+            b.x == 0 && b.y == 0 && b.w > 0 && b.h > 0 && b.w as usize <= w && b.h as usize <= h
+        );
+        self.bounds = b;
+        self.clip = b;
+    }
+    fn physical(&self, x: i32, y: i32) -> (usize, usize) {
+        let (w, h) = self.screen.dimensions();
+        (
+            (x as usize * w).div_ceil(self.bounds.w as usize),
+            (y as usize * h).div_ceil(self.bounds.h as usize),
+        )
+    }
     pub fn present(&self, area: Rect) {
         let r = self.bounds.intersect(area);
+        if r.w == 0 || r.h == 0 {
+            return;
+        }
+        let (w, h) = self.screen.dimensions();
+        if w != self.bounds.w as usize || h != self.bounds.h as usize {
+            let (left, top) = self.physical(r.x, r.y);
+            let (right, bottom) = self.physical(r.right(), r.bottom());
+            for y in top..bottom {
+                let row = y * self.bounds.h as usize / h * self.bounds.w as usize;
+                for x in left..right {
+                    self.screen
+                        .write_raw(x, y, self.load(row + x * self.bounds.w as usize / w));
+                }
+            }
+            return;
+        }
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
                 let i = y as usize * self.bounds.w as usize + x as usize;
@@ -238,17 +274,22 @@ impl Canvas<'_> {
                 let bend = (144 - inset).max(0);
                 let sx = x - dx * bend * bend / (radius * 32768);
                 let sy = y - dy * bend * bend / (radius * 32768);
-                let mut sum = [0u32; 4];
-                for j in [-7, 0, 7] {
-                    for i in [-7, 0, 7] {
-                        let source = sample(self, sx + i, sy + j);
-                        let weight = (if i == 0 { 2 } else { 1 }) * (if j == 0 { 2 } else { 1 });
-                        for (acc, byte) in sum.iter_mut().zip(source.to_le_bytes()) {
-                            *acc += u32::from(byte) * weight;
+                let blurred = if self.blur == 0 {
+                    sample(self, sx, sy)
+                } else {
+                    let mut sum = [0u32; 4];
+                    for j in [-self.blur, 0, self.blur] {
+                        for i in [-self.blur, 0, self.blur] {
+                            let source = sample(self, sx + i, sy + j);
+                            let weight =
+                                (if i == 0 { 2 } else { 1 }) * (if j == 0 { 2 } else { 1 });
+                            for (acc, byte) in sum.iter_mut().zip(source.to_le_bytes()) {
+                                *acc += u32::from(byte) * weight;
+                            }
                         }
                     }
-                }
-                let blurred = u32::from_le_bytes(sum.map(|v| (v / 16) as u8));
+                    u32::from_le_bytes(sum.map(|v| (v / 16) as u8))
+                };
                 let index = (y * self.bounds.w + x) as usize;
                 let back = self.load(index);
                 // Separate the two outer colour bands only on the bevel.
@@ -261,7 +302,7 @@ impl Canvas<'_> {
                         | (sample(self, sx + ox, sy + oy) & blue);
                     refracted = mix(blurred, split, (96 - inset) as u8);
                 }
-                let frosted = mix(mix(refracted, back, 30), tint, 60);
+                let frosted = mix(mix(refracted, back, 30), tint, self.opacity);
                 let rim = (24 - inset).max(0);
                 let sheen = (64 - inset).max(0);
                 let highlight = 7 + rim * 5 + sheen * sheen / 128 + (-dy).max(0) / 12;
@@ -341,11 +382,14 @@ impl Canvas<'_> {
     pub(super) fn overlay(&self, x: i32, y: i32, rgb: u32, alpha: u8) {
         if self.bounds.contains(x, y) {
             let bg = self.load((y * self.bounds.w + x) as usize);
-            self.screen.write_raw(
-                x as usize,
-                y as usize,
-                super::color::mix(bg, self.screen.color(rgb), alpha),
-            );
+            let (left, top) = self.physical(x, y);
+            let (right, bottom) = self.physical(x + 1, y + 1);
+            let pixel = super::color::mix(bg, self.screen.color(rgb), alpha);
+            for py in top..bottom {
+                for px in left..right {
+                    self.screen.write_raw(px, py, pixel);
+                }
+            }
         }
     }
 }

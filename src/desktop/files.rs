@@ -6,7 +6,7 @@ use crate::{
     },
     keyboard::Key,
     ui::{
-        icon::icon,
+        icon::document as icon,
         label::{center, label},
     },
     vfs::{Error, Id, RamFs, Vfs, ROOT},
@@ -16,6 +16,9 @@ use core::fmt::Write;
 
 #[derive(Clone, Copy)]
 enum Prompt {
+    Find,
+    Address,
+    Empty,
     Create(bool),
     Rename(Id),
     Delete(Id),
@@ -24,12 +27,23 @@ enum Prompt {
 }
 pub struct Files {
     pub(super) fs: RamFs,
-    dir: Id,
+    pub(super) dir: Id,
+    pub(super) picked: Vec<Id>,
+    pub(super) positions: Vec<(Id, i32, i32)>,
+    pub(super) clip: String,
+    pub(super) transfer: Vec<Id>,
+    pub(super) cut: bool,
+    pub(super) grid: bool,
+    pub(super) spacing: i32,
+    pub(super) side: i32,
+    view: usize,
+    sort: usize,
+    filter: String,
     back: Vec<Id>,
     forward: Vec<Id>,
     selected: usize,
     last: Option<(Id, u64)>,
-    doc: Document,
+    pub(super) doc: Document,
     prompt: Option<(App, Prompt)>,
     name: String,
     status: &'static str,
@@ -41,6 +55,17 @@ impl Default for Files {
         Self {
             fs: crate::biz::volume(),
             dir: ROOT,
+            picked: Vec::new(),
+            positions: Vec::new(),
+            clip: String::new(),
+            transfer: Vec::new(),
+            cut: false,
+            grid: true,
+            spacing: 82,
+            side: 40,
+            view: 0,
+            sort: 0,
+            filter: String::new(),
             back: Vec::new(),
             forward: Vec::new(),
             selected: 0,
@@ -73,13 +98,19 @@ pub(super) fn buttons(app: App) -> &'static [&'static str] {
 fn button(r: Rect, i: usize) -> Rect {
     Rect::new(r.x + 12 + i as i32 * 91, r.y + 40, 86, 28)
 }
-fn rows(r: Rect) -> usize {
-    ((r.h - 138) / 30).max(1) as usize
+fn side_button(r: Rect, i: i32) -> Rect {
+    Rect::new(r.x + 10, r.y + 103 + i * 31, 122, 28)
 }
-fn shortcut(b: Rect, i: usize) -> Rect {
-    let n = ((b.h - 142) / 83).max(1);
-    let i = i as i32 + 2;
-    Rect::new(b.w - 114 - i / n * 110, 42 + i % n * 83, 110, 74)
+pub(super) fn file_icon(e: &crate::vfs::Entry) -> App {
+    if e.directory {
+        App::Folders
+    } else if e.name.ends_with(".biz") {
+        App::Launcher
+    } else if e.name.ends_with(".ppm") {
+        App::Photos
+    } else {
+        App::Text
+    }
 }
 fn err(e: Error) -> &'static str {
     match e {
@@ -92,10 +123,12 @@ fn err(e: Error) -> &'static str {
     }
 }
 impl Files {
-    fn selected_id(&self) -> Option<Id> {
-        self.fs.list(self.dir).nth(self.selected).map(|e| e.id)
+    pub(super) fn selected_id(&self) -> Option<Id> {
+        self.items().get(self.selected).copied()
     }
-    fn goto(&mut self, id: Id) {
+    pub(super) fn goto(&mut self, id: Id) {
+        self.filter.clear();
+        self.picked.clear();
         if id != self.dir {
             if self.back.len() == 64 {
                 self.back.remove(0);
@@ -125,10 +158,18 @@ impl Files {
         }
         true
     }
-    fn open(&mut self, id: Id) -> Option<App> {
+    pub(super) fn open(&mut self, id: Id) -> Option<App> {
+        if self.fs.inside(id, crate::vfs::BIN) {
+            self.restore(Some(id));
+            return None;
+        }
         let e = self.fs.stat(id).ok()?;
         if e.directory {
             self.goto(id);
+            return Some(App::Files);
+        }
+        if e.name.ends_with(".ppm") {
+            self.locate(id);
             return Some(App::Files);
         }
         if e.name.ends_with(".biz") {
@@ -173,24 +214,62 @@ impl Files {
     }
     fn confirm(&mut self, p: Prompt) -> Result<(), Error> {
         match p {
+            Prompt::Find => {
+                self.filter.clone_from(&self.name);
+                self.selected = 0;
+                self.picked.clear();
+            }
+            Prompt::Empty => {
+                self.fs.empty_bin();
+                self.positions.retain(|v| self.fs.stat(v.0).is_ok());
+                self.picked.clear();
+                self.selected = 0;
+            }
+            Prompt::Address => {
+                let mut dir = ROOT;
+                for part in self.name.split('/').filter(|s| !s.is_empty()) {
+                    dir = self
+                        .fs
+                        .list(dir)
+                        .find(|e| e.directory && e.name == part)
+                        .ok_or(Error::Missing)?
+                        .id;
+                }
+                self.goto(dir);
+            }
             Prompt::Create(folder) => {
                 let id = self.fs.create(self.dir, &self.name, folder)?;
-                self.selected = self.fs.list(self.dir).position(|e| e.id == id).unwrap_or(0);
+                self.filter.clear();
+                self.picked.clear();
+                self.selected = self.items().iter().position(|&v| v == id).unwrap_or(0);
             }
             Prompt::Rename(id) => self.fs.rename(id, &self.name)?,
             Prompt::Delete(id) => {
                 if self.doc.id == Some(id) && self.doc.dirty {
                     return Err(Error::Denied);
                 }
-                self.fs.remove(id)?;
+                let ids = self.targets(id);
+                if self
+                    .doc
+                    .id
+                    .is_some_and(|item| ids.iter().any(|&v| self.fs.inside(item, v)))
+                {
+                    if self.doc.dirty {
+                        return Err(Error::Denied);
+                    }
+                    self.doc = Document::default();
+                }
+                self.fs.discard(&ids)?;
+                self.picked.clear();
+                self.back.retain(|&v| !self.fs.inside(v, crate::vfs::BIN));
+                self.forward
+                    .retain(|&v| !self.fs.inside(v, crate::vfs::BIN));
                 if self.doc.id == Some(id) {
                     self.doc = Document::default()
                 }
                 self.back.retain(|v| *v != id);
                 self.forward.retain(|v| *v != id);
-                self.selected = self
-                    .selected
-                    .min(self.fs.list(self.dir).count().saturating_sub(1));
+                self.selected = self.selected.min(self.items().len().saturating_sub(1));
             }
             Prompt::SaveAs => {
                 let id = self.fs.create(self.dir, &self.name, false)?;
@@ -229,6 +308,10 @@ impl Files {
                 _ => {}
             }
         } else {
+            if i <= 2 {
+                self.filter.clear();
+                self.picked.clear();
+            }
             match i {
                 0 => {
                     if let Some(prev) = self.back.pop() {
@@ -249,6 +332,7 @@ impl Files {
                         self.goto(e.parent)
                     }
                 }
+                3..=6 if self.dir == crate::vfs::BIN => self.status = "Geri yüklemek için Enter",
                 3 | 4 => self.ask(app, Prompt::Create(i == 3)),
                 5 => self.ask(app, Prompt::Rename(id?)),
                 6 => self.ask(app, Prompt::Delete(id?)),
@@ -288,6 +372,10 @@ impl Files {
         }
         if app == App::Text {
             match key {
+                Key::Copy | Key::Cut | Key::Paste | Key::SelectAll | Key::Undo => {
+                    self.transfer.clear();
+                    self.doc.clipboard(key, &mut self.clip);
+                }
                 Key::New => return self.action(app, 0),
                 Key::Open => return self.action(app, 1),
 
@@ -298,8 +386,21 @@ impl Files {
                 }
             }
         } else {
-            let end = self.fs.list(self.dir).count().saturating_sub(1);
+            let end = self.items().len().saturating_sub(1);
+            if matches!(key, Key::Up | Key::Down) {
+                self.picked.clear();
+            }
             match key {
+                Key::Find => self.ask(app, Prompt::Find),
+                Key::Address => self.ask(app, Prompt::Address),
+                Key::SelectAll => self.picked = self.items(),
+                Key::Copy | Key::Cut => {
+                    if let Some(id) = self.selected_id() {
+                        self.copy_files(id, matches!(key, Key::Cut))
+                    }
+                }
+                Key::Paste => self.paste_files(self.dir),
+                Key::Undo => self.restore(None),
                 Key::Up => self.selected = self.selected.saturating_sub(1),
                 Key::Down => self.selected = (self.selected + 1).min(end),
                 Key::Left => return self.action(app, 0),
@@ -323,8 +424,9 @@ impl Files {
         }
         None
     }
-    fn double(&mut self, id: Id) -> Option<App> {
+    pub(super) fn double(&mut self, id: Id) -> Option<App> {
         let now = crate::timer::ticks();
+        self.status = "";
         if self
             .last
             .is_some_and(|(prev, t)| prev == id && now.saturating_sub(t) <= 55)
@@ -342,29 +444,40 @@ impl Files {
                 return self.action(app, i);
             }
         }
-        if app == App::Files
-            && y >= r.y + 102
-            && x >= r.x + 10
-            && y < r.y + 102 + rows(r) as i32 * 30
-        {
-            let i = self.selected / rows(r) * rows(r) + ((y - r.y - 102) / 30) as usize;
-            let id = self.fs.list(self.dir).nth(i)?.id;
-            self.selected = i;
-            return self.double(id);
+        if app == App::Files {
+            if y >= r.y + 72 && y < r.y + 100 {
+                self.ask(app, Prompt::Address);
+                return None;
+            }
+            for i in 0..8 {
+                if (i == 5 || i == 6) && self.dir != crate::vfs::BIN {
+                    continue;
+                }
+                if side_button(r, i).contains(x, y) {
+                    match i {
+                        0 => self.goto(ROOT),
+                        1 => self.goto(crate::vfs::BIN),
+                        2 => self.ask(app, Prompt::Find),
+                        3 => self.view = (self.view + 1) % 3,
+                        4 => self.sort = (self.sort + 1) % 4,
+                        5 => self.restore(self.selected_id()),
+                        6 => self.ask(app, Prompt::Empty),
+                        _ => self.filter.clear(),
+                    }
+                    self.selected = 0;
+                    self.picked.clear();
+                    return None;
+                }
+            }
         }
         None
     }
-    pub fn desktop_click(&mut self, b: Rect, x: i32, y: i32) -> Option<App> {
-        let id = self
-            .fs
-            .list(ROOT)
-            .enumerate()
-            .find_map(|(i, e)| shortcut(b, i).contains(x, y).then_some(e.id))?;
-        self.double(id)
-    }
     pub fn icons(&self, c: &mut Canvas<'_>) {
         for (i, e) in self.fs.list(ROOT).enumerate() {
-            let r = shortcut(c.bounds, i);
+            let r = self.place(c.bounds, i, e.id);
+            if self.picked.contains(&e.id) {
+                c.round(r, 9, 0x559aff, 115);
+            }
             if r.x < 0 {
                 break;
             }
@@ -374,12 +487,26 @@ impl Files {
             }
             icon(
                 c,
-                if e.directory { App::Folders } else { App::Text },
-                Rect::new(r.x + 35, r.y, 40, 40),
+                file_icon(e),
+                Rect::new(r.x + (110 - self.side) / 2, r.y + 2, self.side, self.side),
             );
             let name: String = e.name.chars().take(10).collect();
-            center(c, r.x + 55, r.y + 46, &name, 0x151619, Face::Small);
-            center(c, r.x + 55, r.y + 45, &name, 0xffffff, Face::Small);
+            center(
+                c,
+                r.x + 55,
+                r.y + self.side + 8,
+                &name,
+                0x151619,
+                Face::Small,
+            );
+            center(
+                c,
+                r.x + 55,
+                r.y + self.side + 7,
+                &name,
+                0xffffff,
+                Face::Small,
+            );
         }
     }
     pub fn draw(&self, c: &mut Canvas<'_>, app: App, r: Rect) {
@@ -394,7 +521,16 @@ impl Files {
         } else {
             self.dir
         };
-        let path = self.fs.path(id).unwrap_or_default();
+        let path = if id == crate::vfs::BIN {
+            "Çöp Kutusu".into()
+        } else {
+            self.fs.path(id).unwrap_or_default()
+        };
+        let path = if app == App::Files && !self.filter.is_empty() {
+            format!("{path}    Ara: {}", self.filter)
+        } else {
+            path
+        };
         let tail = path.char_indices().rev().nth(49).map_or(0, |(i, _)| i);
         let marker = if app == App::Text && self.doc.dirty {
             " *"
@@ -412,36 +548,7 @@ impl Files {
             let body = Rect::new(x, r.y + 104, r.w - 36, r.h - 144);
             c.clipped(body, |c| self.doc.draw(c, body));
         } else {
-            let count = rows(r);
-            let first = self.selected / count * count;
-            for (i, e) in self.fs.list(self.dir).enumerate().skip(first).take(count) {
-                let y = r.y + 102 + (i - first) as i32 * 30;
-                if i == self.selected {
-                    c.round(Rect::new(x - 6, y, r.w - 24, 29), 6, 0x087aff, 238)
-                }
-                icon(
-                    c,
-                    if e.directory { App::Folders } else { App::Text },
-                    Rect::new(x + 3, y + 4, 21, 21),
-                );
-                label(c, x + 36, y + 6, &e.name, 0xffffff);
-                label(
-                    c,
-                    r.right() - 115,
-                    y + 6,
-                    if !e.writable {
-                        "Salt okunur"
-                    } else if e.directory {
-                        "Klasör"
-                    } else {
-                        "Metin"
-                    },
-                    0xffffff,
-                );
-            }
-            if self.selected_id().is_none() {
-                label(c, x, r.y + 115, "Bu klasör boş.", 0xb0b4ba)
-            }
+            self.browser(c, r);
         }
         let y = r.bottom() - 29;
         let layout = if self.tr { "TR" } else { "US" };
@@ -449,6 +556,9 @@ impl Files {
         if let Some((owner, p)) = self.prompt {
             if owner == app {
                 let mode = match p {
+                    Prompt::Find => "Ara",
+                    Prompt::Address => "Klasör yolu",
+                    Prompt::Empty => "Çöp kutusu boşaltılsın mı?",
                     Prompt::Create(true) => "Klasör adı",
                     Prompt::Create(false) => "Dosya adı",
                     Prompt::SaveAs => "Farklı kaydet",
@@ -469,7 +579,7 @@ impl Files {
             } else {
                 let _ = write!(
                     msg,
-                    "F10 {layout}   Ctrl+N Dosya   F3 Ad değiştir   F4 İzin   Del Sil   {} öğe",
+                    "F10 {layout}   Ctrl+F Ara   Ctrl+L Yol   F2 Ad değiştir   Del Sil   {} öğe",
                     self.fs.list(self.dir).count()
                 );
             }
@@ -478,5 +588,314 @@ impl Files {
             msg = self.status.into()
         }
         label(c, x, y, &msg, 0xf4d694);
+    }
+}
+
+impl Files {
+    pub(super) fn feedback(&self) -> &str {
+        self.status
+    }
+    pub(super) fn reset_selection(&mut self) {
+        self.selected = 0;
+    }
+    fn items(&self) -> Vec<Id> {
+        let query = self.filter.to_lowercase();
+        let mut items: Vec<_> = self
+            .fs
+            .list(self.dir)
+            .filter(|e| self.filter.is_empty() || e.name.to_lowercase().contains(&query))
+            .collect();
+        match self.sort {
+            1 => items.sort_by_key(|e| e.name.as_str()),
+            2 => items.sort_by_key(|e| file_icon(e) as usize),
+            3 => items.sort_by_key(|e| self.fs.size(e.id)),
+            _ => {}
+        }
+        items.into_iter().map(|e| e.id).collect()
+    }
+    pub(super) fn targets(&self, id: Id) -> Vec<Id> {
+        if self.picked.contains(&id) {
+            self.picked.clone()
+        } else {
+            alloc::vec![id]
+        }
+    }
+    pub(super) fn copy_files(&mut self, id: Id, cut: bool) {
+        self.clip.clear();
+        self.cut = cut;
+        self.transfer = self.targets(id);
+        self.status = if cut {
+            "Taşımak için yapıştırın."
+        } else {
+            "Kopyalandı."
+        };
+    }
+    pub(super) fn paste_files(&mut self, dest: Id) {
+        match self.fs.transfer(&self.transfer, dest, !self.cut) {
+            Ok(ids) => {
+                self.picked = ids;
+                if self.cut {
+                    self.transfer.clear();
+                }
+                self.status = "Yapıştırıldı.";
+                crate::serial::send("CLIP PASTE\n");
+            }
+            Err(e) => self.status = err(e),
+        }
+    }
+    pub(super) fn restore(&mut self, id: Option<Id>) {
+        self.status = match self.fs.restore(id) {
+            Ok(_) => "Geri yüklendi.",
+            Err(e) => err(e),
+        };
+        self.picked.clear();
+        self.selected = 0;
+    }
+    pub(super) fn place(&self, b: Rect, i: usize, id: Id) -> Rect {
+        let n = ((b.h - 140) / self.spacing).max(1);
+        let j = i as i32 + 2;
+        let (x, y) = self
+            .positions
+            .iter()
+            .find(|v| v.0 == id)
+            .map_or((b.w - 114 - j / n * 110, 42 + j % n * self.spacing), |v| {
+                (v.1, v.2)
+            });
+        Rect::new(x.clamp(0, b.w - 110), y.clamp(30, b.h - 80), 110, 74)
+    }
+    pub(super) fn choose(&mut self, id: Id, desktop: bool, ctrl: bool, shift: bool) {
+        let items: Vec<_> = if desktop {
+            self.fs.list(ROOT).map(|e| e.id).collect()
+        } else {
+            self.items()
+        };
+        self.picked.retain(|v| items.contains(v));
+        let i = items.iter().position(|&v| v == id).unwrap_or(0);
+        if shift {
+            let a = self
+                .picked
+                .first()
+                .and_then(|v| items.iter().position(|k| k == v))
+                .unwrap_or(self.selected.min(items.len().saturating_sub(1)));
+            self.picked = items
+                .into_iter()
+                .skip(a.min(i))
+                .take(a.abs_diff(i) + 1)
+                .collect();
+        } else if ctrl {
+            if self.picked.contains(&id) {
+                self.picked.retain(|v| *v != id);
+            } else {
+                self.picked.push(id);
+            }
+        } else if !self.picked.contains(&id) {
+            self.picked.clear();
+            self.picked.push(id);
+        }
+        if !desktop {
+            self.selected = i;
+        }
+    }
+    pub(super) fn locate(&mut self, id: Id) {
+        if let Ok(e) = self.fs.stat(id) {
+            let parent = e.parent;
+            let ids = self.targets(id);
+            self.goto(parent);
+            self.picked = ids;
+            self.selected = self.items().iter().position(|&v| v == id).unwrap_or(0);
+        }
+    }
+    pub(super) fn pending(&self) -> bool {
+        self.prompt.is_some()
+    }
+    pub(super) fn open_text(&mut self, id: Id) -> Option<App> {
+        if self.doc.dirty {
+            return Some(App::Text);
+        }
+        let bytes = self.fs.read(self.fs.open(id, false).ok()?).ok()?;
+        self.doc.load(id, core::str::from_utf8(bytes).ok()?);
+        Some(App::Text)
+    }
+    fn cells(&self, r: Rect) -> (usize, i32, i32) {
+        let w = r.w - 305;
+        let (cols, h) = match self.view {
+            1 => ((w / 90).max(1), 72),
+            2 => ((w / 130).max(1), 99),
+            _ => (1, 30),
+        };
+        ((cols * ((r.h - 138) / h).max(1)) as usize, cols, w / cols)
+    }
+    fn cell(&self, r: Rect, i: usize) -> Rect {
+        let (_, cols, w) = self.cells(r);
+        let h = [30, 72, 99][self.view];
+        Rect::new(
+            r.x + 140 + i as i32 % cols * w,
+            r.y + 102 + i as i32 / cols * h,
+            w - 2,
+            h - 2,
+        )
+    }
+    pub(super) fn hit(&self, r: Rect, x: i32, y: i32) -> Option<Id> {
+        let count = self.cells(r).0;
+        self.items()
+            .into_iter()
+            .skip(self.selected / count * count)
+            .take(count)
+            .enumerate()
+            .find_map(|(i, id)| self.cell(r, i).contains(x, y).then_some(id))
+    }
+    fn browser(&self, c: &mut Canvas<'_>, r: Rect) {
+        let muted = 0xb5c1d6;
+        c.round(
+            Rect::new(r.x + 5, r.y + 98, 130, r.h - 136),
+            10,
+            0xffffff,
+            12,
+        );
+        let views = ["Liste", "Küçük simge", "Büyük simge"];
+        let sort = ["Varsayılan", "İsim", "Tür", "Boyut"];
+        for (i, name) in [
+            "Masaüstü",
+            "Çöp Kutusu",
+            "Ara",
+            views[self.view],
+            sort[self.sort],
+            "Geri yükle",
+            "Çöpü boşalt",
+            "Filtreyi kaldır",
+        ]
+        .iter()
+        .enumerate()
+        {
+            if (i == 5 || i == 6) && self.dir != crate::vfs::BIN {
+                continue;
+            }
+            let a = side_button(r, i as i32);
+            c.round(
+                a,
+                7,
+                0x91b9fc,
+                if (i == 0 && self.dir == ROOT) || (i == 1 && self.dir == crate::vfs::BIN) {
+                    85
+                } else {
+                    20
+                },
+            );
+            label(c, a.x + 9, a.y + 6, name, 0xf3f5ff);
+        }
+        let items = self.items();
+        let count = self.cells(r).0;
+        let first = self.selected / count * count;
+        if items.is_empty() {
+            label(c, r.x + 150, r.y + 114, "Öğe yok", muted);
+        }
+        for (n, &id) in items.iter().skip(first).take(count).enumerate() {
+            let Ok(e) = self.fs.stat(id) else { continue };
+            let b = self.cell(r, n);
+            if self.picked.contains(&id) || (self.picked.is_empty() && first + n == self.selected) {
+                c.round(b, 7, 0x217aec, 210);
+            } else if self.view == 0 && n % 2 == 1 {
+                c.round(b, 5, 0xffffff, 11);
+            }
+            let size = [21, 33, 54][self.view];
+            c.clipped(b, |c| {
+                let x = if self.view == 0 {
+                    b.x + 4
+                } else {
+                    b.x + (b.w - size) / 2
+                };
+                icon(c, file_icon(e), Rect::new(x, b.y + 4, size, size));
+                if self.view == 0 {
+                    c.clipped(Rect::new(x + 30, b.y, b.w - 117, b.h), |c| {
+                        label(c, x + 30, b.y + 5, &e.name, 0xffffff)
+                    });
+                    label(
+                        c,
+                        b.right() - 78,
+                        b.y + 5,
+                        &if e.directory {
+                            "Klasör".into()
+                        } else {
+                            format!("{} B", self.fs.size(id))
+                        },
+                        0xffffff,
+                    );
+                } else {
+                    center(
+                        c,
+                        b.x + b.w / 2,
+                        b.y + size + 10,
+                        &e.name,
+                        0xffffff,
+                        Face::Small,
+                    );
+                }
+            });
+        }
+        let a = Rect::new(r.right() - 157, r.y + 102, 145, r.h - 145);
+        c.round(a, 10, 0xffffff, 13);
+        if let Some(e) = items
+            .get(self.selected)
+            .and_then(|&id| self.fs.stat(id).ok())
+        {
+            c.clipped(a, |c| {
+                icon(c, file_icon(e), Rect::new(a.x + 48, a.y + 14, 48, 48));
+                label(c, a.x + 9, a.y + 74, &e.name, 0xffffff);
+                let meta = if e.directory {
+                    format!("{} öğe", self.fs.list(e.id).count())
+                } else {
+                    format!("{} bayt", self.fs.size(e.id))
+                };
+                label(c, a.x + 9, a.y + 100, &meta, muted);
+                label(
+                    c,
+                    a.x + 9,
+                    a.y + 123,
+                    if e.writable {
+                        "Yazılabilir"
+                    } else {
+                        "Salt okunur"
+                    },
+                    muted,
+                );
+                if e.name.ends_with(".ppm") {
+                    if let Some((w, h, pixels)) = super::preferences::ppm(&self.fs, e.id) {
+                        for y in 0..100usize {
+                            for x in 0..128usize {
+                                let i = (y * h / 100 * w + x * w / 128) * 3;
+                                c.pixel(
+                                    a.x + 8 + x as i32,
+                                    a.y + 150 + y as i32,
+                                    u32::from_be_bytes([
+                                        0,
+                                        pixels[i],
+                                        pixels[i + 1],
+                                        pixels[i + 2],
+                                    ]),
+                                );
+                            }
+                        }
+                    } else {
+                        label(c, a.x + 9, a.y + 153, "P6 gerekli", muted);
+                    }
+                } else if let Some(s) = self
+                    .fs
+                    .open(e.id, false)
+                    .and_then(|h| self.fs.read(h))
+                    .ok()
+                    .and_then(|s| core::str::from_utf8(s).ok())
+                {
+                    for (i, line) in s.lines().take(6).enumerate() {
+                        label(
+                            c,
+                            a.x + 9,
+                            a.y + 153 + i as i32 * 21,
+                            &line.chars().take(17).collect::<String>(),
+                            0xffffff,
+                        );
+                    }
+                }
+            });
+        }
     }
 }

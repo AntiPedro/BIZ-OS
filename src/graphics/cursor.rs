@@ -10,41 +10,57 @@ pub fn erase(c: &Canvas<'_>, p: Pointer) {
 
 // Supersampled arrow with a contrasting perimeter, composited against the
 // clean buffered image so repeated cursor draws cannot accumulate opacity.
-pub fn draw(c: &Canvas<'_>, p: Pointer) {
-    for y in 0..20 {
-        for x in 0..14 {
+const fn coverage() -> [[(u8, u8); 14]; 20] {
+    let mut result = [[(0, 0); 14]; 20];
+    let mut y = 0;
+    while y < 20 {
+        let mut x = 0;
+        while x < 14 {
             let mut body = 0;
             let mut edge = 0;
-            for a in 0..4 {
-                for b in 0..4 {
-                    let u = x * 4 + a;
-                    let v = y * 4 + b;
+            let mut a = 0;
+            while a < 4 {
+                let mut b = 0;
+                while b < 4 {
+                    let u = x as i32 * 4 + a;
+                    let v = y as i32 * 4 + b;
                     let tail = u * 2 - v + 24;
                     let inner =
-                        (u >= 4 && (10..=49).contains(&v) && u * 5 <= v * 4 - 16 && u + v <= 87)
-                            || ((17..=23).contains(&tail) && (42..=69).contains(&v));
+                        (u >= 4 && matches!(v, 10..=49) && u * 5 <= v * 4 - 16 && u + v <= 87)
+                            || (matches!(tail, 17..=23) && matches!(v, 42..=69));
                     let outer = (u * 5 <= v * 4 + 4 && v <= 55 && u + v <= 100)
-                        || ((10..=30).contains(&tail) && (44..=74).contains(&v));
+                        || (matches!(tail, 10..=30) && matches!(v, 44..=74));
                     if inner {
                         body += 1
                     } else if outer {
                         edge += 1
                     }
+                    b += 1;
                 }
+                a += 1;
             }
             let n = body + edge;
             if n > 0 {
-                let color = if x == 0 && y == 0 {
-                    TEXT
-                } else {
-                    mix(TEXT, BACKGROUND, (body * 255 / n) as u8)
-                };
-                let opacity = if x == 0 && y == 0 {
-                    255
-                } else {
-                    (n * 255 / 16) as u8
-                };
-                c.overlay(p.x + x, p.y + y, color, opacity)
+                result[y][x] = ((body * 255 / n) as u8, (n * 255 / 16) as u8);
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    result[0][0] = (0, 255);
+    result
+}
+static MASK: [[(u8, u8); 14]; 20] = coverage();
+pub fn draw(c: &Canvas<'_>, p: Pointer) {
+    for (y, row) in MASK.iter().enumerate() {
+        for (x, &(shade, opacity)) in row.iter().enumerate() {
+            if opacity != 0 {
+                c.overlay(
+                    p.x + x as i32,
+                    p.y + y as i32,
+                    mix(TEXT, BACKGROUND, shade),
+                    opacity,
+                );
             }
         }
     }
