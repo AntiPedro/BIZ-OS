@@ -25,6 +25,6 @@ for path in [root/"desktop-1280x720.png", root/"desktop-1920x1080.png"]:
         strip=Image.new("RGB",(w,400))
         strip.paste(frame.crop((0,0,w,26)),(0,0))
         strip.paste(frame.crop((w-148,26,w,400)),(w-148,26))
-        strip.paste(frame.crop((w//2-340,h-90,w//2+340,h)),(0,40))
-        strip.paste(frame.crop((0,0,350,26)).resize((1050,78), Image.Resampling.NEAREST),(0,160))
+        strip.paste(frame.crop((w//2-420,h-110,w//2+420,h)),(0,40))
+        strip.paste(frame.crop((0,0,350,26)).resize((1050,78), Image.Resampling.NEAREST),(0,170))
         strip.save(root/f"type-detail-{w}x{h}.png")

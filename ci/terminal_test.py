@@ -94,7 +94,8 @@ def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
     step = min(54, max(46, width // 18)) + min(10, max(0, (width-1280)//64))
     first = (width - step * 12 - 16) // 2 + 8 + step // 2
-    dock_y = height - 16 - step // 2
+    bottom_offset = 24 if height >= 900 else 15
+    dock_y = height - bottom_offset - 1 - step // 2
     shot = pixels(vm, log, width, height, "desktop")
     if shot(first, dock_y) == shot(0, dock_y):
         raise AssertionError("Missing Dock icon")
@@ -130,12 +131,12 @@ def desktop(vm, log, width, height):
     move(first + step, dock_y)
     time.sleep(0.5)
     hover = pixels(vm, log, width, height, "dock-hover")
-    px, py = first + step, height - step - 20
+    px, py = first + step, height - step - bottom_offset - 5
     if hover(px, py) == shot(px, py):
         raise AssertionError("Dock did not expand on pointer hover")
     # The rounded tray has a bright upper rim and a distinct frosted interior.
     edge_x = first - step // 2 + 1
-    tray_y = height - step - 15
+    tray_y = height - step - bottom_offset
     if len({shot(edge_x, tray_y + dy) for dy in (8, 12, 19, 24, 30)}) < 2:
         raise AssertionError("Dock glass lost its tonal variation")
     move(width // 2, height // 2)
@@ -544,6 +545,21 @@ def native_release(vm, log, boot):
     desktop_image = pixels(vm, log, 1920, 1080, "desktop")
     if len({desktop_image(x, 540) for x in range(0, 1920, 120)}) < 4:
         raise AssertionError("Blank release desktop")
+    # Reach the middle of the 1080p tray through the real PS/2 path.
+    y = 540
+    for target in (1030, 540):
+        while y != target:
+            dy = max(-80, min(80, target-y))
+            offset = log.stat().st_size
+            monitor(vm, f"mouse_move 0 {dy}")
+            y += dy
+            expect(vm, log, offset, f"DESK 960 {y} 0\n")
+        time.sleep(0.8)
+        shot = pixels(vm, log, 1920, 1080, "dock-hover" if y == 1030 else "dock-restored")
+        changed = sum(shot(x, row) != desktop_image(x, row)
+                      for x in range(860, 1060, 4) for row in range(956, 991, 3))
+        if (y == 1030 and changed < 10) or (y == 540 and changed):
+            raise AssertionError(f"Unexpected Dock expansion or trail at y={y}: {changed}")
     samples = []
     for i in range(3):
         for command, marker in [("f1", "TERMINAL READY"), ("alt-f4", "CLOSED")]:

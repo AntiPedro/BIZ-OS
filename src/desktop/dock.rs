@@ -63,13 +63,20 @@ impl Spring {
     }
 }
 
+fn bottom_offset(b: Rect) -> i32 {
+    if b.h >= 900 {
+        24
+    } else {
+        15
+    }
+}
 pub fn step(b: Rect) -> i32 {
     (b.w / 18).clamp(46, 54) + ((b.w - 1280) / 64).clamp(0, 10)
 }
 pub fn area(b: Rect) -> Rect {
     let s = step(b);
     let w = s * 12 + 16;
-    Rect::new((b.w - w) / 2, b.h - s - 15, w, s + 11)
+    Rect::new((b.w - w) / 2, b.h - s - bottom_offset(b), w, s + 11)
 }
 impl Dock {
     fn list(&self) -> &[App] {
@@ -108,7 +115,7 @@ impl Dock {
                 2 => b.w - w - margin,
                 _ => (b.w - w) / 2,
             },
-            b.h - s - 15,
+            b.h - s - bottom_offset(b),
             w,
             s + 11,
         )
@@ -245,7 +252,7 @@ impl Dock {
         r.x -= extra / 2;
         r.w += extra;
         let radius = r.h * 7 / 20;
-        c.shadow(r, radius, 7);
+        c.shadow(r, radius, 10);
         // Interpolate the glass crest between moving slot centres.
         c.lens(r, radius, t.glass, |x| {
             let mut prev = r.x;
@@ -264,12 +271,19 @@ impl Dock {
             }
             height * 64 * (r.right() - x) / (r.right() - prev)
         });
+        // Stabilize contrast when the wallpaper has fine bright detail.
+        c.round(
+            r.pad(-1),
+            radius - 1,
+            if t.light() { 0xf0f4fa } else { 0x162033 },
+            68,
+        );
         let mut left = r.x + 8;
         for (i, &app) in self.list().iter().enumerate() {
             let slot = s + self.growth[i];
             let x = left + slot / 2;
             left += slot;
-            let w = slot - 6;
+            let w = slot - if s >= 60 { 8 } else { 6 };
             let lift = match self.bounce {
                 Some((a, start)) if a == app => {
                     let dt = self.last.saturating_sub(start).min(62) as i32;
@@ -335,7 +349,7 @@ impl Dock {
 
         c.round(Rect::new(left, r.y + 9, 1, r.h - 18), 0, t.ink, 85);
         let x = left + s / 2;
-        let side = s - 6;
+        let side = s - if s >= 60 { 8 } else { 6 };
         crate::ui::icon::trash(
             c,
             self.full_bin,

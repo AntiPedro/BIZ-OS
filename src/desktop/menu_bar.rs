@@ -61,17 +61,15 @@ pub fn draw(
     t: Theme,
     menu: Option<Menu>,
     time: Option<(u8, u8, u8)>,
-    free: u64,
 ) {
     let w = c.bounds.w;
-    // Tint the cached, blurred sky lightly. Text contrast comes from a
-    // narrow shadow rather than a solid strip across the wallpaper.
+    // Keep menu labels legible over the bright western sky.
     panel(
         c,
         Rect::new(0, 0, w, 26),
         0,
         t.glass,
-        if t.light() { 190 } else { 44 },
+        if t.light() { 206 } else { 105 },
     );
     let active = wm.active();
     let title = active.map_or("Masaüstü", App::title);
@@ -100,8 +98,7 @@ pub fn draw(
     if matches!(active, Some(App::Text | App::Files)) {
         entry(window + 70, "Dosya", Face::Menu);
     }
-    let ram = format!("{} MiB boş", free / 1048576);
-    entry(w - 202 - font::width(Face::Menu, &ram), &ram, Face::Menu);
+
     if let Some((h, m, s)) = time {
         let clock = format!("{:02}:{m:02}:{s:02}", (h + 3) % 24);
         // Reserve a common advance for all digits, including narrow ones.

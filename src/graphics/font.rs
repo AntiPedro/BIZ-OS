@@ -119,10 +119,11 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
     }
 }
 pub fn shadowed(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, face: Face) {
-    // Combine the 30% half-pixel and 55% one-pixel shadow passes.
+    // Spread the shadow across one row to avoid a second hard baseline.
     run(c, x, y, s, face, |c, x, y, a| {
-        c.blend(x, y + 2, 0, (u16::from(a) * 38 / 255) as u8);
-        c.blend(x, y + 1, 0, (u16::from(a) * 158 / 255) as u8);
+        for (dx, weight) in [(-1, 42u16), (0, 114), (1, 42)] {
+            c.blend(x + dx, y + 1, 0, (u16::from(a) * weight / 255) as u8);
+        }
     });
     draw(c, x, y, s, 0xffffff, face);
 }

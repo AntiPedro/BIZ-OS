@@ -64,7 +64,7 @@ fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
         return;
     }
     let base = index * 128 * 128 * 4;
-    c.shadow(r, r.w / 4, 4);
+    // The atlas contains a shadow derived from the actual silhouette.
     // Size-specific Lanczos layers are generated once in CI.
     const SIZES: [usize; 23] = [
         18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64, 44, 46, 50, 56, 60, 72, 80, 96, 58, 90, 116,

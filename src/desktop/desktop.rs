@@ -123,7 +123,7 @@ impl Desktop<'_> {
                 self.dock.draw(c, &self.wm, t, self.hover);
             }
             if !self.wm.fullscreen() {
-                menu_bar::draw(c, &self.wm, t, self.menu, self.time, self.free);
+                menu_bar::draw(c, &self.wm, t, self.menu, self.time);
             }
             if self.menu == Some(Menu::Controls) {
                 self.controls(c, t)
@@ -561,7 +561,7 @@ pub fn run(
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {
             let r = d.dock.area(bounds);
-            let tray = Rect::new(0, r.y - 106, bounds.w, r.h + 120);
+            let tray = Rect::new(0, r.y - 106, bounds.w, r.h + 126);
             // A small window and dock can be far apart at native 1080p.
             // Keep non-overlapping damage separate on the direct VGA path.
             if gpu.is_none() && dirty.is_some_and(|region| region.bottom() <= tray.y) {

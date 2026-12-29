@@ -89,6 +89,16 @@ with Path("build/icons.rgba").open("wb") as atlas, Path("build/icon-cache.rgba")
             base.paste(img, ((side-img.width)//2, (side-img.height)//2))
         else:
             base = finish(source())
+        # A soft contact shadow follows the actual shape, including folder tabs.
+        dim = base.width
+        pad = max(2, dim // 22)
+        layer = Image.new("RGBA", (dim+2*pad, dim+2*pad))
+        silhouette = Image.new("L", layer.size)
+        silhouette.paste(base.getchannel("A"), (pad, pad + pad//2))
+        layer.putalpha(silhouette.filter(ImageFilter.GaussianBlur(pad * 0.62))
+                       .point([round(a*0.32) for a in range(256)]))
+        layer.alpha_composite(base, (pad,pad))
+        base = layer
         for size in (128, 18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64, 44, 46, 50, 56, 60, 72, 80, 96, 58, 90, 116):
             resized = base.resize((size, size), Image.Resampling.LANCZOS)
             if size == 128:
