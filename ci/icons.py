@@ -153,6 +153,17 @@ def text_editor():
     return im
 
 
+def tasks():
+    im = tile((46, 73, 94), (13, 22, 39))
+    d = ImageDraw.Draw(im)
+    for i in (23, 39, 55, 71):
+        d.line(box(i, 14, i, 82), "#395469", S)
+        d.line(box(12, i, 84, i), "#395469", S)
+    d.line(box(9, 53, 26, 53, 35, 31, 46, 70, 57, 20, 66, 53, 87, 53),
+           "#67f1c8", 5*S, joint="curve")
+    return im
+
+
 with Path("build/icons.rgba").open("wb") as atlas:
-    for paint in (terminal, identity, monitor, settings, folders, launcher, clock, photos, files, text_editor):
+    for paint in (terminal, identity, monitor, settings, folders, launcher, clock, photos, files, text_editor, tasks):
         atlas.write(finish(paint()))

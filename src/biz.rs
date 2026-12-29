@@ -148,7 +148,7 @@ pub fn open(fs: &impl Vfs, id: Id) -> Result<u64> {
     if !modules().any(|(_, bytes)| bytes == data) {
         return Err("Untrusted .biz");
     }
-    let pid = crate::process::start_app(&image)?;
+    let pid = crate::process::start_app(&image, &file.name)?;
     let _ = writeln!(crate::serial::Log, "BIZ START {} PID={pid}", file.name);
     Ok(pid)
 }

@@ -93,7 +93,7 @@ def hotkey(vm, log):
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
     step = min(54, max(46, width // 18))
-    first = (width - step * 10 - 16) // 2 + 8 + step // 2
+    first = (width - step * 11 - 16) // 2 + 8 + step // 2
     dock_y = height - 16 - step // 2
     shot = pixels(vm, log, width, height, "desktop")
     if shot(first, dock_y) == shot(0, dock_y):
@@ -197,6 +197,16 @@ def desktop(vm, log, width, height):
         time.sleep(0.16)
     if "CLOSED" in click(tx + 17, ty + 16):
         raise AssertionError("Dirty document closed without confirmation")
+    # The task manager must route dirty text through the same close policy.
+    mx, my, mw, _ = launch(10, "Tasks")
+    click(mx + 170, my + 55)
+    attempted = click(mx + mw - 65, my + 116)
+    if "FOCUS Text" not in attempted or "CLOSED" in attempted:
+        raise AssertionError("Tasks bypassed unsaved text protection")
+    launch(10, "Tasks")
+    click(mx + 60, my + 55)
+    if "CLOSED" not in click(mx + 17, my + 16):
+        raise AssertionError("Tasks did not return to Text")
     saved = click(tx + 220, ty + 53)
     if "VFS WRITE" not in saved or "TEXT SAVE 4 bytes" not in saved:
         raise AssertionError(saved)
@@ -218,6 +228,31 @@ def desktop(vm, log, width, height):
     submit([], "VFS DELETE")
     if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Files close failed")
+    # Test the task manager against a real running PID, then restore the
+    # minimized terminal and independently check the result with ps.
+    tx, ty, _, _ = launch(2, "Terminal")
+    reply = check(vm, log, [*"run", "spc", *"pulse"], "Started PID ")
+    pid = re.search(r"Started PID ([0-9]+)", reply)[1]
+    if "MINIMIZED" not in click(tx + 36, ty + 16):
+        raise AssertionError("Terminal minimize failed")
+    mx, my, mw, _ = launch(10, "Tasks")
+    if "TASK PROTECTED PID=1" not in click(mx + mw - 65, my + 129):
+        raise AssertionError("Kernel protection missing")
+    pixels(vm, log, width, height, "tasks")
+    if f"TASK STOP PID={pid}" not in click(mx + mw - 65, my + 187):
+        raise AssertionError("Wrong task stopped")
+    click(mx + 170, my + 55)
+    pixels(vm, log, width, height, "task-windows")
+    if "FOCUS Terminal" not in click(mx + 75, my + 116):
+        raise AssertionError("Window restore failed")
+    check(vm, log, "ps", f"{pid} Pulse Exited")
+    launch(10, "Tasks")
+    closed = click(mx + mw - 65, my + 116)
+    if "FOCUS Terminal" not in closed or "CLOSED" not in closed:
+        raise AssertionError("Window close through Tasks failed")
+    click(mx + 60, my + 55)
+    if "CLOSED" not in click(mx + 17, my + 16):
+        raise AssertionError("Tasks close failed")
     left, top, w, h = launch(0, "Folders")
     pixels(vm, log, width, height, "folders")
     offset = log.stat().st_size
@@ -268,7 +303,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.4")
+    check(vm, log, "version", "Bız OS Kernel v0.7")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -296,7 +331,7 @@ def pixels(vm, log, width, height, name):
                 continue
             if parts[:3] != [b"P6", f"{width} {height}".encode(), b"255"]:
                 raise AssertionError("Unexpected QEMU display mode")
-            if name in ("files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name in ("tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -373,7 +408,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.7-alpha.4")
+    check(vm, log, "version", "Bız OS Kernel v0.7")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -448,11 +483,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.7-alpha.4\n")
+            check(vm, log, "version", "Bız OS Kernel v0.7\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7-alpha.4")
-            check(vm, log, ["up"], "Bız OS Kernel v0.7-alpha.4")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.7")
+            check(vm, log, ["up"], "Bız OS Kernel v0.7")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

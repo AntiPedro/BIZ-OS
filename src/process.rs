@@ -41,6 +41,7 @@ struct Slot {
     sp: usize,
     cuts: u64,
     fault: u64,
+    name: [u8; 40],
 }
 const EMPTY: Slot = Slot {
     pid: 0,
@@ -49,6 +50,7 @@ const EMPTY: Slot = Slot {
     sp: 0,
     cuts: 0,
     fault: 0,
+    name: [0; 40],
 };
 struct Table {
     kernel: u64,
@@ -109,16 +111,21 @@ extern "C" {
 }
 
 fn spawn(kind: Kind) -> Result<u64, &'static str> {
-    launch(kind, 0, None)
+    launch(kind, 0, None, "")
 }
-pub fn start_app(image: &crate::biz::Image<'_>) -> Result<u64, &'static str> {
-    launch(Kind::Biz, 0, Some(image))
+pub fn start_app(image: &crate::biz::Image<'_>, name: &str) -> Result<u64, &'static str> {
+    launch(Kind::Biz, 0, Some(image), name)
 }
 fn launch(
     kind: Kind,
     mode: usize,
     image: Option<&crate::biz::Image<'_>>,
+    title: &str,
 ) -> Result<u64, &'static str> {
+    let mut name = [0; 40];
+    name.get_mut(..title.len())
+        .ok_or("Name too long")?
+        .copy_from_slice(title.as_bytes());
     exclusive(|t| {
         let i = (1..N)
             .find(|&i| t.slots[i].state == State::Exited)
@@ -148,12 +155,13 @@ fn launch(
             sp,
             cuts: 0,
             fault: 0,
+            name,
         };
         Ok(pid)
     })
 }
 
-fn kill(pid: u64) -> Result<(), &'static str> {
+pub fn kill(pid: u64) -> Result<(), &'static str> {
     if pid <= 1 {
         return Err("Protected PID");
     }
@@ -311,18 +319,91 @@ extern "C" fn biz_job() -> ! {
     }
 }
 
+// Kernel-only view. Copy counters under the same IRQ mask as slot metadata.
+// Never hand the desktop stack pointers or mutable scheduler state.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Task {
+    pub pid: u64,
+    name: [u8; 40],
+    kind: Kind,
+    state: State,
+    pub switches: u64,
+    pub result: u64,
+    pub fault: u64,
+}
+impl Task {
+    pub fn name(&self) -> &str {
+        match self.kind {
+            Kind::Kernel => "Bız OS",
+            Kind::Counter => "counter",
+            Kind::Once => "once",
+            Kind::Pulse => "pulse",
+            Kind::User => "user",
+            Kind::Biz => core::str::from_utf8(&self.name)
+                .unwrap_or("")
+                .trim_end_matches('\0'),
+        }
+    }
+    pub fn status(&self) -> &'static str {
+        match self.state {
+            State::Ready => "Hazır",
+            State::Running => "Çalışıyor",
+            State::Sleeping(_) => "Uykuda",
+            State::Exited if self.fault != 0 => "Hata",
+            State::Exited => "Bitti",
+        }
+    }
+    pub fn stoppable(&self) -> bool {
+        self.pid > 1 && self.state != State::Exited
+    }
+    pub fn user(&self) -> bool {
+        self.kind.is_user()
+    }
+    // Assigned pages, not RSS. Exited slots no longer own the reserved pool.
+    pub fn assigned_kib(&self) -> Option<usize> {
+        if self.pid <= 1 {
+            return None;
+        }
+        if self.state == State::Exited {
+            return Some(0);
+        }
+        let private = if self.user() {
+            crate::user::SPACE_PAGES * crate::memory::PAGE as usize
+        } else {
+            0
+        };
+        Some((paging::STACK_BYTES + private) / 1024)
+    }
+}
+pub type Snapshot = [Task; N];
+pub fn snapshot() -> Snapshot {
+    exclusive(|t| {
+        core::array::from_fn(|i| {
+            let s = t.slots[i];
+            Task {
+                pid: s.pid,
+                name: s.name,
+                kind: s.kind,
+                state: s.state,
+                switches: s.cuts,
+                result: WORK[i].load(Relaxed),
+                fault: s.fault,
+            }
+        })
+    })
+}
 pub fn command(cmd: &str, args: &str, out: &mut impl Write) {
     let arg = args.trim();
     match cmd {
         "ps" => {
-            let (slots, work) = exclusive(|t| (t.slots, WORK.each_ref().map(|w| w.load(Relaxed))));
+            let slots = snapshot();
             let _ = writeln!(out, "PID Job State IRQ-switches Work/Result Fault");
-            for (i, s) in slots.iter().enumerate() {
+            for s in &slots {
                 if s.pid != 0 {
                     let _ = writeln!(
                         out,
                         "{} {:?} {:?} {} {} {}",
-                        s.pid, s.kind, s.state, s.cuts, work[i], s.fault
+                        s.pid, s.kind, s.state, s.switches, s.result, s.fault
                     );
                 }
             }
@@ -370,6 +451,11 @@ pub fn check() {
     let a = spawn(Kind::Counter).unwrap();
     let b = spawn(Kind::Counter).unwrap();
     let c = spawn(Kind::Pulse).unwrap();
+    let tasks = snapshot();
+    assert!(!tasks[0].stoppable());
+    assert_eq!(tasks[0].assigned_kib(), None);
+    assert_eq!(tasks[1].assigned_kib(), Some(32));
+    assert_eq!(tasks[3].name(), "pulse");
     assert!(spawn(Kind::Once).is_err());
     assert!(kill(1).is_err() && kill(0).is_err());
     wait(|| WORK[3].load(Relaxed) >= 2);
@@ -400,6 +486,9 @@ pub fn check() {
             asm!("cli");
         }
         let pair = (spawn(Kind::User).unwrap(), spawn(Kind::User).unwrap());
+        let tasks = snapshot();
+        assert!(tasks[1].user() && tasks[1].stoppable());
+        assert_eq!(tasks[1].assigned_kib(), Some(56));
         unsafe {
             asm!("sti");
         }
@@ -414,7 +503,7 @@ pub fn check() {
     }
     crate::serial::send("RING3 SYSCALL ISOLATION OK\n");
     for (mode, vector, error) in [(1, 14, 5), (2, 14, 7), (3, 14, 21), (4, 13, 0)] {
-        launch(Kind::User, mode, None).unwrap();
+        launch(Kind::User, mode, None, "").unwrap();
         wait(|| exclusive(|t| t.slots[1].state == State::Exited));
         assert_eq!(exclusive(|t| t.slots[1].fault), vector);
         assert_eq!(WORK[1].load(Relaxed), error);
@@ -431,6 +520,10 @@ pub fn check() {
         wait(|| exclusive(|t| t.slots[1].state == State::Exited));
         let slot = exclusive(|t| t.slots[1]);
         assert_eq!(slot.pid, pid);
+        let row = snapshot()[1];
+        assert_eq!(row.name(), "sum.biz");
+        assert_eq!(row.assigned_kib(), Some(0));
+        assert!(!row.stoppable());
         assert_eq!(slot.kind, Kind::Biz);
         assert_eq!(slot.fault, 0);
         assert_eq!(WORK[1].load(Relaxed), 55);

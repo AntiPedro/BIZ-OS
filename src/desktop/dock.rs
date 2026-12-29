@@ -10,7 +10,7 @@ use crate::{
     ui::{icon::icon, label::center},
 };
 
-const APPS: [App; 10] = [
+const APPS: [App; 11] = [
     App::Folders,
     App::Launcher,
     App::Terminal,
@@ -21,6 +21,7 @@ const APPS: [App; 10] = [
     App::About,
     App::Files,
     App::Text,
+    App::Tasks,
 ];
 #[derive(Default)]
 pub struct Dock {
@@ -29,6 +30,7 @@ pub struct Dock {
     moving: bool,
     growth: [i32; APPS.len()],
     motion: [Spring; APPS.len()],
+    background: usize,
     last_hover: Option<App>,
     last: u64,
     bounce: Option<(App, u64)>,
@@ -123,8 +125,16 @@ impl Dock {
         if elapsed == 0 {
             return false;
         }
-        self.last = ticks;
         let mut changed = self.bounce.is_some() || hover != self.last_hover;
+        if ticks / 25 != self.last / 25 {
+            let count = crate::process::snapshot()
+                .iter()
+                .filter(|s| s.stoppable())
+                .count();
+            changed |= self.background != count;
+            self.background = count;
+        }
+        self.last = ticks;
         self.last_hover = hover;
         if self
             .bounce
@@ -198,6 +208,18 @@ impl Dock {
             let held = self.press.is_some_and(|(a, _, _)| a == app);
             let top = r.bottom() - 12 - w - lift - if held && self.moving { 9 } else { 0 };
             icon(c, app, Rect::new(x - w / 2, top, w, w));
+            if app == App::Tasks && self.background > 0 {
+                let badge = x + w / 2 - 3;
+                c.round(Rect::new(badge - 9, top - 5, 18, 18), 9, 0x2366bb, 255);
+                center(
+                    c,
+                    badge,
+                    top - 3,
+                    &alloc::format!("{}", self.background),
+                    t.ink,
+                    Face::Small,
+                );
+            }
             if held {
                 c.round(Rect::new(x - w / 2, top, w, w), w / 4, 0x111117, 60);
             }

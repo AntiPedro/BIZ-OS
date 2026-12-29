@@ -1,0 +1,244 @@
+use super::{theme::Theme, window_manager::App, Desktop};
+use crate::{
+    graphics::{
+        canvas::{Canvas, Rect},
+        font::Face,
+    },
+    process, serial,
+    ui::{
+        icon::icon,
+        label::{center, label},
+    },
+};
+use alloc::format;
+use core::fmt::Write;
+
+const MUTED: u32 = 0xbcbfc9;
+pub(super) struct Tasks {
+    rows: process::Snapshot,
+    windows: bool,
+    message: &'static str,
+}
+impl Default for Tasks {
+    fn default() -> Self {
+        Self {
+            rows: process::snapshot(),
+            windows: false,
+            message: "",
+        }
+    }
+}
+fn tab(r: Rect, windows: bool) -> Rect {
+    Rect::new(r.x + 16 + 112 * i32::from(windows), r.y + 43, 110, 28)
+}
+fn row(r: Rect, i: usize, windows: bool) -> Rect {
+    let h = if windows { 32 } else { 58 };
+    Rect::new(r.x + 12, r.y + 101 + i as i32 * h, r.w - 24, h - 2)
+}
+fn action(b: Rect) -> Rect {
+    Rect::new(b.right() - 106, b.y + (b.h - 24) / 2, 96, 24)
+}
+fn button(c: &mut Canvas<'_>, b: Rect, text: &str) {
+    let a = action(b);
+    c.round(a, 7, 0xff837a, 34);
+    center(c, a.x + a.w / 2, a.y + 5, text, 0xffaba4, Face::Small);
+}
+impl Desktop<'_> {
+    pub(super) fn refresh_tasks(&mut self) -> Option<Rect> {
+        let w = self
+            .wm
+            .windows
+            .iter()
+            .find(|w| w.app == App::Tasks && !w.hidden)?;
+        if self.tasks.windows {
+            return None;
+        }
+        let next = process::snapshot();
+        if next == self.tasks.rows {
+            return None;
+        }
+        self.tasks.rows = next;
+        Some(w.rect)
+    }
+
+    pub(super) fn task_click(&mut self, r: Rect, x: i32, y: i32) {
+        for windows in [false, true] {
+            if tab(r, windows).contains(x, y) {
+                self.tasks.windows = windows;
+                self.tasks.message = "";
+                return;
+            }
+        }
+        if self.tasks.windows {
+            let target = self
+                .wm
+                .windows
+                .iter()
+                .rev()
+                .filter(|w| w.app != App::Tasks)
+                .enumerate()
+                .find_map(|(i, w)| {
+                    let b = row(r, i, true);
+                    b.contains(x, y)
+                        .then_some((w.app, action(b).contains(x, y)))
+                });
+            if let Some((app, close)) = target {
+                self.wm.launch(app, self.bounds);
+                // Use the ordinary close path, including unsaved document checks.
+                if close {
+                    self.window_action(2);
+                }
+            }
+            return;
+        }
+        // Resolve the PID from the last rendered view. A recycled slot must
+        // never redirect a click to its new owner.
+        for (i, task) in self.tasks.rows.iter().enumerate() {
+            if !action(row(r, i, false)).contains(x, y) {
+                continue;
+            }
+            if task.stoppable() {
+                self.tasks.message = if process::kill(task.pid).is_ok() {
+                    let _ = writeln!(serial::Log, "TASK STOP PID={}", task.pid);
+                    "Görev sonlandırıldı."
+                } else {
+                    "Görev artık çalışmıyor."
+                };
+            } else if task.pid == 1 {
+                self.tasks.message = "Çekirdek korunuyor.";
+                serial::send("TASK PROTECTED PID=1\n");
+            }
+            return;
+        }
+    }
+
+    pub(super) fn draw_tasks(&self, c: &mut Canvas<'_>, r: Rect, t: Theme) {
+        for (windows, name) in [(false, "Süreçler"), (true, "Pencereler")] {
+            let a = tab(r, windows);
+            c.round(
+                a,
+                8,
+                t.accent,
+                if self.tasks.windows == windows {
+                    75
+                } else {
+                    12
+                },
+            );
+            center(c, a.x + a.w / 2, a.y + 6, name, t.ink, Face::Body);
+        }
+        let x = r.x + 24;
+        let y = r.y + 79;
+        if self.tasks.windows {
+            label(c, x, y, "Uygulama", MUTED);
+            label(c, x + 300, y, "Pencere durumu", MUTED);
+            for (i, w) in self
+                .wm
+                .windows
+                .iter()
+                .rev()
+                .filter(|w| w.app != App::Tasks)
+                .enumerate()
+            {
+                let b = row(r, i, true);
+                c.round(b, 6, t.ink, 12);
+                icon(c, w.app, Rect::new(x, b.y + 4, 22, 22));
+                label(c, x + 35, b.y + 7, w.app.title(), t.ink);
+                label(
+                    c,
+                    x + 300,
+                    b.y + 7,
+                    if w.hidden {
+                        "Küçültüldü"
+                    } else {
+                        "Açık"
+                    },
+                    t.accent,
+                );
+                button(c, b, "Kapat");
+            }
+            if self.wm.windows.len() == 1 {
+                label(c, x, y + 38, "Başka açık pencere yok.", MUTED);
+            }
+            label(
+                c,
+                x,
+                r.bottom() - 28,
+                "Pencereyi öne getirmek için satıra tıklayın.",
+                MUTED,
+            );
+            return;
+        }
+        for (dx, title) in [
+            (0, "PID"),
+            (78, "Görev"),
+            (290, "Durum"),
+            (402, "Ayrılan RAM"),
+            (532, "Kesme"),
+        ] {
+            label(c, x + dx, y, title, MUTED);
+        }
+        for (i, s) in self.tasks.rows.iter().enumerate() {
+            if s.pid == 0 {
+                continue;
+            }
+            let b = row(r, i, false);
+            c.round(b, 8, t.ink, 13);
+            let top = b.y + 8;
+            c.clipped(Rect::new(x, top, 72, 21), |c| {
+                label(c, x, top, &format!("{}", s.pid), t.accent)
+            });
+            c.clipped(Rect::new(x + 78, top, 206, 21), |c| {
+                label(c, x + 78, top, s.name(), t.ink)
+            });
+            label(
+                c,
+                x + 78,
+                top + 21,
+                if s.user() { "Ring 3" } else { "Ring 0" },
+                MUTED,
+            );
+            label(c, x + 290, top, s.status(), t.ink);
+            if s.stoppable() {
+                label(c, x + 290, top + 21, &format!("Sayaç: {}", s.result), MUTED);
+            }
+            if s.pid > 1 && !s.stoppable() {
+                let detail = if s.fault == 0 {
+                    format!("Son sayaç / sonuç: {}", s.result)
+                } else {
+                    format!("Hata #{}  Kod {}", s.fault, s.result)
+                };
+                label(c, x + 290, top + 21, &detail, MUTED);
+            }
+            if let Some(kib) = s.assigned_kib() {
+                label(c, x + 402, top, &format!("{kib} KiB"), t.ink);
+            } else {
+                label(c, x + 402, top, "Ortak", MUTED);
+            }
+            c.clipped(Rect::new(x + 532, top, 75, 22), |c| {
+                label(c, x + 532, top, &format!("{}", s.switches), t.ink)
+            });
+            if s.stoppable() {
+                button(c, b, "Sonlandır");
+            } else if s.pid == 1 {
+                let a = action(b);
+                center(c, a.x + a.w / 2, a.y + 5, "Korumalı", t.accent, Face::Small);
+            }
+        }
+        label(
+            c,
+            x,
+            r.bottom() - 86,
+            "RAM, göreve ayrılan yığın ve özel sayfaları gösterir.",
+            MUTED,
+        );
+        label(
+            c,
+            x,
+            r.bottom() - 62,
+            "Kesme sütunu, zamanlayıcının görevi kaç kez duraklattığını gösterir.",
+            MUTED,
+        );
+        label(c, x, r.bottom() - 32, self.tasks.message, t.accent);
+    }
+}

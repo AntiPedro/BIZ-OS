@@ -8,6 +8,7 @@ mod menu_bar;
 mod search;
 #[path = "desktop.rs"]
 mod shell;
+mod tasks;
 mod text;
 pub(crate) mod theme;
 pub mod window_manager;

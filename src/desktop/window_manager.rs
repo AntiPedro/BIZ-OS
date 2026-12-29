@@ -15,8 +15,9 @@ pub enum App {
     Photos,
     Files,
     Text,
+    Tasks,
 }
-pub const APPS: [App; 10] = [
+pub const APPS: [App; 11] = [
     App::Terminal,
     App::About,
     App::Info,
@@ -27,10 +28,12 @@ pub const APPS: [App; 10] = [
     App::Photos,
     App::Files,
     App::Text,
+    App::Tasks,
 ];
 impl App {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Tasks => "Görev Yöneticisi",
             Self::Files => "Dosyalar",
             Self::Text => "Bız Text",
             Self::Folders => "Klasörler",
@@ -75,7 +78,7 @@ impl Manager {
         } else {
             let (width, height) = if matches!(
                 a,
-                App::Folders | App::Photos | App::Launcher | App::Files | App::Text
+                App::Folders | App::Photos | App::Launcher | App::Files | App::Text | App::Tasks
             ) {
                 (760, 460)
             } else if a == App::Terminal {

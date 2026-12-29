@@ -44,6 +44,7 @@ impl Library {
                 App::About,
                 App::Files,
                 App::Text,
+                App::Tasks,
             ];
         }
         match self.section {
@@ -83,7 +84,7 @@ impl Library {
             let w = (r.w - 190) / 4;
             Rect::new(r.x + 176 + i % 4 * w, r.y + 90 + i / 4 * 112, w, 98)
         } else {
-            Rect::new(r.x + 174, r.y + 86 + i * 38, r.w - 186, 36)
+            Rect::new(r.x + 174, r.y + 80 + i * 32, r.w - 186, 32)
         }
     }
     pub fn click(&mut self, app: App, r: Rect, x: i32, y: i32) -> Option<App> {
@@ -189,7 +190,7 @@ impl Library {
                 if image {
                     picture(c, Rect::new(b.x + 8, b.y + 5, 32, 26))
                 } else {
-                    icon(c, a, Rect::new(b.x + 10, b.y + 5, 26, 26))
+                    icon(c, a, Rect::new(b.x + 10, b.y + 3, 26, 26))
                 }
                 label(c, b.x + 50, b.y + 10, name, TEXT);
                 label(

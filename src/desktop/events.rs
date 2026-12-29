@@ -13,7 +13,7 @@ pub fn choices(r: Rect, i: i32) -> Rect {
 }
 
 impl Desktop<'_> {
-    fn window_action(&mut self, index: usize) {
+    pub(super) fn window_action(&mut self, index: usize) {
         if index == 2 && self.wm.active().is_some_and(|a| !self.files.close(a)) {
             return;
         }
@@ -96,6 +96,8 @@ impl Desktop<'_> {
                 self.window_action([2, 0, 1][i])
             } else if y < r.y + 32 {
                 self.wm.drag = Some((x - r.x, y - r.y))
+            } else if a == App::Tasks {
+                self.task_click(r, x, y)
             } else if matches!(a, App::Files | App::Text) {
                 if let Some(next) = self.files.click(a, r, x, y) {
                     self.wm.launch(next, b)

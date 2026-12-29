@@ -51,6 +51,7 @@ impl Desktop<'_> {
             crate::graphics::font::Face::Bold,
         );
         c.clipped(content, |c| match w.app {
+            App::Tasks => self.draw_tasks(c, r, t),
             App::Files | App::Text => self.files.draw(c, w.app, r),
             App::Folders | App::Launcher => self.library.draw(c, w.app, r),
             App::Clock => {
@@ -71,7 +72,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 logo(c, x, y, t.accent);
-                c.text(x + 32, y, "Bız OS  v0.7-alpha.4", t.ink);
+                c.text(x + 32, y, "Bız OS  v0.7", t.ink);
                 label(c, x, y + 46, "Bız Desktop", t.accent);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);

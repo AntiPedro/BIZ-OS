@@ -25,6 +25,7 @@ use crate::{
 use core::fmt::Write;
 
 pub(super) struct Desktop<'a> {
+    pub(super) tasks: super::tasks::Tasks,
     pub(super) files: super::files::Files,
     pub(super) library: super::library::Library,
     pub(super) bounds: Rect,
@@ -130,6 +131,7 @@ pub fn run(
     let mut d = Desktop {
         bounds,
         wm: Manager::default(),
+        tasks: Default::default(),
         files: Default::default(),
         library: Default::default(),
         menu: None,
@@ -268,6 +270,11 @@ pub fn run(
             dirty = Some(bounds)
         }
         let now = timer::ticks();
+        if now - last_tick >= 25 || dirty.is_some() {
+            if let Some(r) = d.refresh_tasks() {
+                dirty = Some(if dirty.is_some() { bounds } else { r });
+            }
+        }
         if now - last_tick >= 25 {
             last_tick = now;
             let time = crate::scheduler::time();

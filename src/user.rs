@@ -2,6 +2,7 @@
 use crate::memory::{Frames, PAGE};
 use core::arch::{asm, global_asm};
 
+pub const SPACE_PAGES: usize = 6;
 const CODE: usize = 0x400000;
 const TOP: usize = CODE + 4 * 4096;
 const NX: u64 = 1 << 63;
@@ -31,7 +32,8 @@ impl Space {
     pub fn reserve(frames: &mut Frames, kernel: u64) -> Self {
         let offset = frames.offset;
         let mut take = || frames.take().expect("user slot frames").address();
-        let [pml4, pdpt, pd, pt, code, stack] = core::array::from_fn(|_| take());
+        let [pml4, pdpt, pd, pt, code, stack]: [u64; SPACE_PAGES] =
+            core::array::from_fn(|_| take());
         let page = |p: u64| (offset + p) as *mut u64;
         // SAFETY: six distinct owned frames in the Limine direct map. The new
         // root is inactive. No user mappings are global or alias kernel frames.

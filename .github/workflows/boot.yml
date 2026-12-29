@@ -49,9 +49,9 @@ jobs:
         run: cargo +stable build --release --locked --target x86_64-unknown-none
       - name: Create release UEFI ISO
         run: bash ci/iso.sh build/biz-os.iso
-      - name: Test 1280x720 graphics, PS/2, memory, timer and Bız Terminal
+      - name: Test 1280x720 desktop, task manager, PS/2, memory, timer and Bız Terminal
         run: bash ci/boot.sh build/biz-os.iso
-      - name: Test 800x600 framebuffer and mouse
+      - name: Test 800x600 task manager, framebuffer and mouse
         run: |
           bash ci/iso.sh build/small.iso 800x600x32
           bash ci/boot.sh build/small.iso
