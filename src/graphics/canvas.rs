@@ -302,6 +302,21 @@ impl Canvas<'_> {
         }
     }
 
+    // Sample the cached wallpaper in its native channel order. Sampling
+    // the live surface would make text change color when selected.
+    pub fn bright(&self, r: Rect) -> bool {
+        let a = self.bounds.intersect(r);
+        let mut sum = 0u64;
+        let mut n = 0u64;
+        for y in (a.y..a.bottom()).step_by(2) {
+            for x in (a.x..a.right()).step_by(2) {
+                let p = self.load(self.count + (y * self.bounds.w + x) as usize);
+                sum += u64::from(self.screen.luminance(p));
+                n += 1;
+            }
+        }
+        sum * 100 > n * 255 * 72
+    }
     pub fn restore(&mut self, r: Rect) {
         let r = self.clip.intersect(r);
         for y in r.y..r.bottom() {

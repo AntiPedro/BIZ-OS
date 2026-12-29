@@ -16,3 +16,14 @@ for i,(title,path) in enumerate(rows):
         sheet.paste(tile,(x+(720-tile.width)//2,y+28))
     draw.text((x+10,y+7),title,fill="white")
 sheet.save(root/"display-modes.png")
+
+# Preserve the guest's original pixel grid for typography review.
+for path in [root/"desktop-1280x720.png", *root.glob("mode-1920x1080-*.png")]:
+    with Image.open(path) as frame:
+        w,h=frame.size
+        strip=Image.new("RGB",(w,400))
+        strip.paste(frame.crop((0,0,w,26)),(0,0))
+        strip.paste(frame.crop((w-148,26,w,400)),(w-148,26))
+        strip.paste(frame.crop((w//2-340,h-90,w//2+340,h)),(0,40))
+        strip.paste(frame.crop((0,0,350,26)).resize((1050,78), Image.Resampling.NEAREST),(0,160))
+        strip.save(root/f"type-detail-{w}x{h}.png")

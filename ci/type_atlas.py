@@ -10,9 +10,11 @@ with (out / "type.bin").open("wb") as atlas:
     for weight, size, baseline in [
         (490, 13, 12), (660, 13, 12),
         (0, 13, 12), (650, 18, 17), (520, 12, 11),
+        # Menu medium/bold at 13.5 logical pixels, desktop captions at 14.
+        (500, 13.5, 13), (700, 13.5, 13), (540, 14, 13),
     ]:
         path = out / "Inter.ttf" if weight else root / "DejaVuSansMono.ttf"
-        font = ImageFont.truetype(str(path), size * 4)
+        font = ImageFont.truetype(str(path), round(size * 4))
         if weight:
             font.set_variation_by_axes([max(14, size), weight])
         for ch in symbols:
@@ -22,5 +24,6 @@ with (out / "type.bin").open("wb") as atlas:
                 tile = Image.new("L", (96, 104))
                 ImageDraw.Draw(tile).text((8+phase, baseline*4+8), ch, font=font, anchor="ls", fill=255)
                 atlas.write(bytes([advance]))
-                atlas.write(tile.resize((24,26), Image.Resampling.LANCZOS).tobytes())
-assert (out / "type.bin").stat().st_size == 5 * 109 * 4 * 625
+                atlas.write(tile.resize((24,26), Image.Resampling.BOX if size <= 14
+                                        else Image.Resampling.LANCZOS).tobytes())
+assert (out / "type.bin").stat().st_size == 8 * 109 * 4 * 625

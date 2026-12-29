@@ -64,7 +64,7 @@ impl Spring {
 }
 
 pub fn step(b: Rect) -> i32 {
-    (b.w / 18).clamp(46, 54)
+    (b.w / 18).clamp(46, 54) + ((b.w - 1280) / 64).clamp(0, 10)
 }
 pub fn area(b: Rect) -> Rect {
     let s = step(b);
@@ -92,7 +92,7 @@ impl Dock {
         self.motion = Default::default();
     }
     fn step(&self, b: Rect) -> i32 {
-        (step(b) + self.size).clamp(36, 58)
+        (step(b) + self.size).clamp(36, 68)
     }
     pub fn area(&self, b: Rect) -> Rect {
         let s = self.step(b);

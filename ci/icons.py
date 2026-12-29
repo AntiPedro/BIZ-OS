@@ -89,7 +89,7 @@ with Path("build/icons.rgba").open("wb") as atlas, Path("build/icon-cache.rgba")
             base.paste(img, ((side-img.width)//2, (side-img.height)//2))
         else:
             base = finish(source())
-        for size in (128, 18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54):
+        for size in (128, 18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64):
             resized = base.resize((size, size), Image.Resampling.LANCZOS)
             if size == 128:
                 atlas.write(resized.convert("RGBa").tobytes())

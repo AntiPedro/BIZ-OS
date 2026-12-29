@@ -62,8 +62,8 @@ impl Default for Files {
             transfer: Vec::new(),
             cut: false,
             grid: true,
-            spacing: 82,
-            side: 40,
+            spacing: 0,
+            side: 64,
             view: 0,
             scroll: None,
             sort: 0,
@@ -483,39 +483,29 @@ impl Files {
     pub fn icons(&self, c: &mut Canvas<'_>) {
         for (i, e) in self.fs.list(ROOT).enumerate() {
             let r = self.place(c.bounds, i, e.id);
-            if self.picked.contains(&e.id) {
-                c.round(r, 9, 0x559aff, 115);
-            }
-            if r.x < 0 {
-                break;
-            }
-            let v = c.visible(r);
-            if v.w == 0 || v.h == 0 {
-                continue;
-            }
-            icon(
-                c,
-                file_icon(e),
-                Rect::new(r.x + (110 - self.side) / 2, r.y + 2, self.side, self.side),
-            );
-            let name: String = e.name.chars().take(10).collect();
-            center(
-                c,
-                r.x + 55,
-                r.y + self.side + 8,
-                &name,
-                0x151619,
-                Face::Small,
-            );
-            center(
-                c,
-                r.x + 55,
-                r.y + self.side + 7,
-                &name,
-                0xffffff,
-                Face::Small,
-            );
+            self.desktop_item(c, r, &e.name, self.picked.contains(&e.id), |c, tile| {
+                icon(c, file_icon(e), tile)
+            });
         }
+    }
+    pub(super) fn desktop_item(
+        &self,
+        c: &mut Canvas<'_>,
+        r: Rect,
+        name: &str,
+        selected: bool,
+        paint: impl FnOnce(&mut Canvas<'_>, Rect),
+    ) {
+        if c.visible(r).w == 0 || c.visible(r).h == 0 {
+            return;
+        }
+        let mid = r.x + r.w / 2;
+        let tile = Rect::new(mid - self.side / 2, r.y + 3, self.side, self.side);
+        if selected {
+            c.round(tile.pad(3), 10, 0x152031, 85);
+        }
+        paint(c, tile);
+        super::captions::draw(c, r, tile.bottom() + 4, name, selected);
     }
     pub fn draw(&self, c: &mut Canvas<'_>, app: App, r: Rect, t: super::theme::Theme) {
         c.round(Rect::new(r.x + 1, r.y + 32, r.w - 2, 39), 0, 0xffffff, 7);
@@ -670,17 +660,29 @@ impl Files {
         self.scroll = None;
         self.selected = 0;
     }
+    // Local mesa layout, including room for two caption lines.
+    pub(super) fn grid_size(&self) -> (i32, i32) {
+        (
+            self.side + 42 + self.spacing,
+            self.side + 12 + 38 + self.spacing,
+        )
+    }
+    pub(super) fn cell_at(&self, b: Rect, i: usize, saved: Option<(i32, i32)>) -> Rect {
+        let (w, h) = self.grid_size();
+        let rows = ((b.h - 118) / h).max(1);
+        let j = i as i32;
+        let (x, y) = saved.unwrap_or((b.w - 4 - w - j / rows * w, 42 + j % rows * h));
+        Rect::new(x.clamp(0, b.w - w), y.clamp(30, b.h - 76 - h), w, h)
+    }
     pub(super) fn place(&self, b: Rect, i: usize, id: Id) -> Rect {
-        let n = ((b.h - 140) / self.spacing).max(1);
-        let j = i as i32 + 2;
-        let (x, y) = self
-            .positions
-            .iter()
-            .find(|v| v.0 == id)
-            .map_or((b.w - 114 - j / n * 110, 42 + j % n * self.spacing), |v| {
-                (v.1, v.2)
-            });
-        Rect::new(x.clamp(0, b.w - 110), y.clamp(30, b.h - 80), 110, 74)
+        self.cell_at(
+            b,
+            i + 2,
+            self.positions
+                .iter()
+                .find(|v| v.0 == id)
+                .map(|v| (v.1, v.2)),
+        )
     }
     pub(super) fn choose(&mut self, id: Id, desktop: bool, ctrl: bool, shift: bool) {
         let items: Vec<_> = if desktop {

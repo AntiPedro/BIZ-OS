@@ -19,7 +19,6 @@ use crate::{
     system::System,
     terminal::Terminal,
     timer,
-    ui::{icon::icon, label::center},
 };
 use core::fmt::Write;
 
@@ -60,12 +59,13 @@ impl Desktop<'_> {
                 c.restore(dirty);
                 for (i, app) in [App::Folders, App::Launcher].into_iter().enumerate() {
                     let r = self.app_rect(i);
-                    let x = r.x + r.w / 2;
-                    let side = self.files.side;
-                    icon(c, app, Rect::new(x - side / 2, r.y, side, side));
-                    let face = graphics::font::Face::Small;
-                    center(c, x + 1, r.y + side + 6, app.title(), 0x131b2c, face);
-                    center(c, x, r.y + side + 5, app.title(), t.ink, face);
+                    self.files.desktop_item(
+                        c,
+                        r,
+                        app.title(),
+                        self.interaction.apps.contains(&app),
+                        |c, tile| crate::ui::icon::icon(c, app, tile),
+                    );
                 }
                 self.files.icons(c);
                 self.draw_selection(c);

@@ -97,15 +97,15 @@ impl Desktop<'_> {
             5 => {
                 self.files.side = match self.files.side {
                     40 => 52,
-                    52 => 32,
+                    52 => 64,
                     _ => 40,
                 }
             }
             6 => {
                 self.files.spacing = match self.files.spacing {
-                    82 => 96,
-                    96 => 76,
-                    _ => 82,
+                    0 => 12,
+                    12 => -6,
+                    _ => 0,
                 }
             }
             7 => self.files.grid = !self.files.grid,
@@ -158,7 +158,7 @@ impl Desktop<'_> {
                 3 => ["Orta", "Sol", "Sağ"][self.dock.position].into(),
                 4 => on(self.dock.auto).into(),
                 5 => format!("{} px", self.files.side),
-                6 => format!("{} px", self.files.spacing),
+                6 => format!("{} px", self.files.grid_size().1),
                 7 => on(self.files.grid).into(),
                 8 => on(!self.dock.still).into(),
                 9 => format!("{}%", u32::from(p.opacity) * 100 / 255),

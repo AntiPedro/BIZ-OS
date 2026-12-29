@@ -5,9 +5,6 @@ use super::{
 };
 use crate::{graphics::canvas::Rect, mouse::Pointer, ui::button};
 
-pub fn shortcut(b: Rect, i: i32) -> Rect {
-    Rect::new(b.w - 114, 42 + i * 82, 110, 74)
-}
 pub fn choices(r: Rect, i: i32) -> Rect {
     Rect::new(r.x + 22 + i * 198, r.y + 85, 186, 106)
 }
@@ -130,7 +127,7 @@ impl Desktop<'_> {
         }
 
         for (i, a) in [App::Folders, App::Launcher].into_iter().enumerate() {
-            if shortcut(b, i as i32).contains(x, y) {
+            if self.app_rect(i).contains(x, y) {
                 self.wm.launch(a, b)
             }
         }

@@ -19,8 +19,8 @@ pub enum Menu {
     Window,
 }
 fn positions(title: &str) -> (i32, i32) {
-    let apps = 48 + font::width(Face::Bold, title);
-    (apps, apps + font::width(Face::Body, "Uygulamalar") + 20)
+    let apps = 44 + font::width(Face::MenuBold, title);
+    (apps, apps + font::width(Face::Menu, "Uygulamalar") + 16)
 }
 impl Menu {
     pub fn hit(x: i32, active: Option<App>) -> Option<Self> {
@@ -84,22 +84,34 @@ pub fn draw(
     }
     crate::ui::icon::logo(c, 9, 5, t.ink);
     let mut entry = |x, s: &str, face| {
-        font::draw(c, x, 6, s, 0x55525a, face);
-        font::draw(c, x, 5, s, t.ink, face);
+        font::draw(c, x, 4, s, t.ink, face);
     };
-    entry(32, title, Face::Bold);
-    entry(apps, "Uygulamalar", Face::Body);
+    entry(32, title, Face::MenuBold);
+    entry(apps, "Uygulamalar", Face::Menu);
     if active.is_some() {
-        entry(window, "Pencere", Face::Body);
+        entry(window, "Pencere", Face::Menu);
     }
     if matches!(active, Some(App::Text | App::Files)) {
-        entry(window + 70, "Dosya", Face::Body);
+        entry(window + 70, "Dosya", Face::Menu);
     }
     let ram = format!("{} MiB boş", free / 1048576);
-    entry(w - 174 - font::width(Face::Small, &ram), &ram, Face::Small);
+    entry(w - 174 - font::width(Face::Menu, &ram), &ram, Face::Menu);
     if let Some((h, m, s)) = time {
         let clock = format!("{:02}:{m:02}:{s:02}", (h + 3) % 24);
-        entry(w - 14 - font::width(Face::Body, &clock), &clock, Face::Body)
+        // Reserve a common advance for all digits, including narrow ones.
+        let digit = (b'0'..=b'9')
+            .map(|d| font::width(Face::Menu, char::from(d).encode_utf8(&mut [0; 4])))
+            .max()
+            .unwrap_or(0);
+        let mut x = w - 14 - 6 * digit - 2 * font::width(Face::Menu, ":");
+        for ch in clock.chars() {
+            let mut bytes = [0; 4];
+            let text = ch.encode_utf8(&mut bytes);
+            let width = font::width(Face::Menu, text);
+            let slot = if ch == ':' { width } else { digit };
+            entry(x + (slot - width) / 2, text, Face::Menu);
+            x += slot;
+        }
     }
     super::search::magnifier(c, w - 117, 11);
     for (dy, dx) in [(7, 3), (14, 10)] {

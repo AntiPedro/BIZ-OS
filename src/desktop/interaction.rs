@@ -1,4 +1,4 @@
-use super::{events::shortcut, theme::Theme, window_manager::App, Desktop};
+use super::{theme::Theme, window_manager::App, Desktop};
 use crate::{
     graphics::{
         canvas::{Canvas, Rect},
@@ -43,7 +43,7 @@ pub(super) struct Interaction {
     menu: Option<Menu>,
     drag: Option<Drag>,
     point: (i32, i32),
-    apps: Vec<App>,
+    pub(super) apps: Vec<App>,
     last: Option<(App, u64)>,
     origin: Vec<Id>,
     notice: Option<(String, u64)>,
@@ -304,9 +304,9 @@ impl Desktop<'_> {
                 self.files.positions.clear();
                 self.prefs.app_positions = [None; 2];
             }
-            "Küçük simgeler" => self.files.side = 32,
-            "Orta simgeler" => self.files.side = 40,
-            "Büyük simgeler" => self.files.side = 52,
+            "Küçük simgeler" => self.files.side = 40,
+            "Orta simgeler" => self.files.side = 52,
+            "Büyük simgeler" => self.files.side = 64,
             "Izgaraya hizala" => self.files.grid = !self.files.grid,
             "Masaüstü ayarları" | "Dock ayarları" => {
                 self.interaction.desktop = false;
@@ -345,7 +345,11 @@ impl Desktop<'_> {
         Target::Desk
     }
     pub(super) fn app_rect(&self, i: usize) -> Rect {
-        self.prefs.app_positions[i].unwrap_or_else(|| shortcut(self.bounds, i as i32))
+        self.files.cell_at(
+            self.bounds,
+            i,
+            self.prefs.app_positions[i].map(|r| (r.x, r.y)),
+        )
     }
     pub(super) fn shortcut_key(&mut self, key: Key) -> bool {
         if matches!(key, Key::Escape) {
@@ -602,16 +606,17 @@ impl Desktop<'_> {
                             _ => None,
                         };
                         if dest == Some(ROOT) && desktop {
+                            let (w, h) = self.files.grid_size();
                             let snap = |r: Rect| {
                                 let mut px = r.x + x - ax;
                                 let mut py = r.y + y - ay;
+
                                 if self.files.grid {
-                                    px = b.w - 114 - ((b.w - 114 - px + 55) / 110) * 110;
-                                    py = 42
-                                        + ((py - 42 + self.files.spacing / 2) / self.files.spacing)
-                                            * self.files.spacing;
+                                    let right = b.w - 4 - w;
+                                    px = right - ((right - px + w / 2) / w) * w;
+                                    py = 42 + ((py - 42 + h / 2) / h) * h;
                                 }
-                                Rect::new(px.clamp(0, b.w - 110), py.clamp(30, b.h - 150), 110, 74)
+                                Rect::new(px.clamp(0, b.w - w), py.clamp(30, b.h - 76 - h), w, h)
                             };
                             for (i, e) in self.files.fs.list(ROOT).enumerate() {
                                 if self.files.picked.contains(&e.id) {
@@ -738,21 +743,16 @@ impl Desktop<'_> {
         Some(Some(b))
     }
     pub(super) fn draw_selection(&self, c: &mut Canvas<'_>) {
-        for (i, app) in SHORT.iter().enumerate() {
-            if self.interaction.apps.contains(app) {
-                c.round(self.app_rect(i), 10, 0x539bff, 94);
-            }
-        }
         if let Some(Drag::Box(x, y)) = self.interaction.drag {
             let a = area(x, y, self.interaction.point);
-            c.round(a, 0, 0x5faaff, 53);
+            c.round(a, 0, 0xffffff, 41);
             for r in [
                 Rect::new(a.x, a.y, a.w, 1),
                 Rect::new(a.x, a.bottom() - 1, a.w, 1),
                 Rect::new(a.x, a.y, 1, a.h),
                 Rect::new(a.right() - 1, a.y, 1, a.h),
             ] {
-                c.round(r, 0, 0xb3dcff, 220);
+                c.round(r, 0, 0xffffff, 140);
             }
         }
     }

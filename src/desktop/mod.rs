@@ -1,5 +1,6 @@
 mod animation;
 mod apps;
+mod captions;
 mod controls;
 mod dock;
 mod events;

@@ -92,7 +92,7 @@ def hotkey(vm, log):
 
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
-    step = min(54, max(46, width // 18))
+    step = min(54, max(46, width // 18)) + min(10, max(0, (width-1280)//64))
     first = (width - step * 12 - 16) // 2 + 8 + step // 2
     dock_y = height - 16 - step // 2
     shot = pixels(vm, log, width, height, "desktop")
@@ -402,7 +402,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("System menu did not launch About")
     if "FOCUS Terminal" not in click(left + 12, top + 55):
         raise AssertionError("Terminal did not come to front")
-    click(238, 12)
+    click(250, 12)
     if "MINIMIZED" not in click(200, 50):
         raise AssertionError("Active window menu failed")
     launch(2, "Terminal")
