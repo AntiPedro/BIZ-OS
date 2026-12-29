@@ -389,9 +389,10 @@ def desktop(vm, log, width, height):
         raise AssertionError("4K wallpaper selection failed")
     pixels(vm, log, width, height, "dawn")
     click(left + 290, top + 125)
-    for y, name in [(65, "light"), (65, None), (401, "rgb"), (401, None)]:
-        if "PREFERENCE CHANGED" not in click(left + 480, top + y):
-            raise AssertionError(f"Settings toggle failed at {y}")
+    # Keep the window offset separate from the live pointer coordinates in move().
+    for offset_y, name in [(65, "light"), (65, None), (401, "rgb"), (401, None)]:
+        if "PREFERENCE CHANGED" not in click(left + 480, top + offset_y):
+            raise AssertionError(f"Settings toggle failed at {offset_y}")
         if name:
             time.sleep(0.4)
             pixels(vm, log, width, height, name)
