@@ -66,7 +66,9 @@ fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
     let base = index * 128 * 128 * 4;
     c.shadow(r, r.w / 4, 4);
     // Size-specific Lanczos layers are generated once in CI.
-    const SIZES: [usize; 12] = [18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64];
+    const SIZES: [usize; 20] = [
+        18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64, 44, 46, 50, 56, 60, 72, 80, 96,
+    ];
     const STRIDE: usize = 18 * 18
         + 21 * 21
         + 26 * 26
@@ -78,12 +80,34 @@ fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
         + 33 * 33
         + 52 * 52
         + 54 * 54
-        + 64 * 64;
+        + 64 * 64
+        + 44 * 44
+        + 46 * 46
+        + 50 * 50
+        + 56 * 56
+        + 60 * 60
+        + 72 * 72
+        + 80 * 80
+        + 96 * 96;
     static CACHE: &[u8; STRIDE * 15 * 4] = include_bytes!("../../build/icon-cache.rgba");
     if r.w == r.h {
         let mut offset = index * STRIDE;
         for side in SIZES {
-            if side == r.w as usize {
+            if c.hd && side == r.w as usize * 2 {
+                for y in visible.y..visible.bottom() {
+                    for x in visible.x..visible.right() {
+                        let start = offset + 2 * ((y - r.y) as usize * side + (x - r.x) as usize);
+                        let pixels = [0, 1, side, side + 1].map(|d| {
+                            let j = 4 * (start + d);
+                            let p = &CACHE[j..j + 4];
+                            (u32::from_be_bytes([0, p[0], p[1], p[2]]), p[3])
+                        });
+                        c.detail_rgba(x, y, pixels);
+                    }
+                }
+                return;
+            }
+            if side == r.w as usize && (!c.hd || !SIZES.contains(&(side * 2))) {
                 for y in visible.y..visible.bottom() {
                     for x in visible.x..visible.right() {
                         let i = 4 * (offset + (y - r.y) as usize * side + (x - r.x) as usize);

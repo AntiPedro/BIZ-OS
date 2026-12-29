@@ -72,6 +72,9 @@ impl Screen {
     pub(super) fn color(&self, c: u32) -> u32 {
         ((c >> 16 & 255) << self.red) | ((c >> 8 & 255) << self.green) | ((c & 255) << self.blue)
     }
+    pub(super) fn decode(&self, p: u32) -> u32 {
+        ((p >> self.red & 255) << 16) | ((p >> self.green & 255) << 8) | (p >> self.blue & 255)
+    }
     pub(super) fn luminance(&self, p: u32) -> u32 {
         let channel = |shift: u8| (p >> shift) & 255;
         (2126 * channel(self.red) + 7152 * channel(self.green) + 722 * channel(self.blue)) / 10000

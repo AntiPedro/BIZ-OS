@@ -46,12 +46,13 @@ impl Animator {
         self.last = now;
         crate::serial::send("FADE START\n");
     }
-    pub fn advance(&mut self, now: u64) -> Option<Rect> {
+    pub fn advance(&mut self, now: u64, period: u64) -> Option<Rect> {
         let (r, start, duration) = self.fade?;
         // Pace animation work to PIT time, independent of input polling.
         // Quantize a 100 Hz PIT to 60 update slots/s without blocking input.
         if now.saturating_sub(start) < duration
-            && now.saturating_sub(start) * 3 / 5 == self.last.saturating_sub(start) * 3 / 5
+            && (now.saturating_sub(self.last) < period
+                || now.saturating_sub(start) * 3 / 5 == self.last.saturating_sub(start) * 3 / 5)
         {
             return None;
         }

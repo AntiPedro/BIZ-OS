@@ -23,6 +23,7 @@ use crate::{
 use core::fmt::Write;
 
 pub(super) struct Desktop<'a> {
+    pub(super) session: super::session::Session,
     pub(super) interaction: super::interaction::Interaction,
     pub(super) prefs: super::preferences::Prefs,
     motion: super::animation::Animator,
@@ -70,7 +71,18 @@ impl Desktop<'_> {
                 self.files.icons(c);
                 self.draw_selection(c);
             }
-            for w in &self.wm.windows[covered.unwrap_or(0)..] {
+            let mut used = 0;
+            let layers = &self.wm.windows[covered.unwrap_or(0)..];
+            for (index, w) in layers.iter().enumerate() {
+                let damage = w.rect.pad(22).intersect(dirty);
+                if layers[index + 1..].iter().any(|upper| {
+                    let r = upper.rect;
+                    !upper.hidden
+                        && Rect::new(r.x + 14, r.y + 33, r.w - 28, r.h - 47).intersect(damage)
+                            == damage
+                }) {
+                    continue;
+                }
                 if !w.hidden
                     && w.rect.x - 16 < dirty.right()
                     && w.rect.right() + 16 > dirty.x
@@ -96,7 +108,7 @@ impl Desktop<'_> {
                         }
                         c.composite(src, inner, 255);
                     } else {
-                        self.window(c, w, t);
+                        c.client(w.rect, &mut used, |c| self.window(c, w, t));
                     }
                 }
             }
@@ -114,6 +126,9 @@ impl Desktop<'_> {
             }
             self.overlay(c, t);
             self.motion.paint(c);
+            if self.session.panel {
+                self.session.draw_panel(c, t);
+            }
         });
         c.present(dirty);
     }
@@ -192,6 +207,7 @@ pub fn run(
     input.mouse.state.y = bounds.h / 2;
     term.windowed();
     let mut d = Desktop {
+        session: Default::default(),
         bounds,
         wm: Manager::default(),
         interaction: Default::default(),
@@ -224,12 +240,23 @@ pub fn run(
     theme::wallpaper(c, THEMES[0]);
     d.paint(c, bounds);
     cursor::draw(c, pointer);
+    let mut gpu = graphics::virtio_gpu::Gpu::attach(frames, c);
+    if let Some(device) = &mut gpu {
+        if device.flush(c, bounds) {
+            serial::send("VIRTIO GPU SCANOUT OK\n");
+        } else {
+            gpu = None;
+        }
+    }
+    d.free = frames.usable - frames.used;
+    d.session.push("Bız OS   /   Masaüstü hazır");
     serial::send("DESKTOP READY\n");
     let mut last_tick = timer::ticks();
     let mut last_app = 0;
     let epoch = last_tick;
     let mut frames_drawn = 0u64;
     let mut painted = 0u64;
+    let mut period = 1u64;
     let mut render_ticks = 0u64;
     loop {
         sys.service();
@@ -252,6 +279,33 @@ pub fn run(
         d.interaction.shift = input.keyboard.shift != 0;
         d.files.doc.shift = d.interaction.shift;
         match event {
+            Some(Event::Key(crate::keyboard::Key::Lock)) => {
+                d.motion = Default::default();
+                d.lock(c, input, sys, &mut gpu);
+                pointer = input.mouse.state;
+                dirty = Some(bounds);
+            }
+            Some(Event::Key(crate::keyboard::Key::Notices)) => {
+                d.menu = None;
+                d.search = None;
+                d.session.toggle();
+                dirty = Some(bounds);
+            }
+            Some(Event::Key(key)) if d.session.panel => {
+                if matches!(key, crate::keyboard::Key::Escape) {
+                    d.session.toggle();
+                    dirty = Some(bounds);
+                }
+            }
+            Some(Event::Pointer(p)) if d.session.panel => {
+                cursor::erase(c, pointer);
+                if p.buttons & 1 != 0 && pointer.buttons & 1 == 0 {
+                    d.session.panel_click(bounds, p.x, p.y);
+                    dirty = Some(bounds);
+                }
+                pointer = p;
+                moved = true;
+            }
             Some(Event::Pointer(p)) => {
                 cursor::erase(c, pointer);
                 dirty = d.pointer(p, pointer);
@@ -412,7 +466,12 @@ pub fn run(
                 d.dock.full_bin = d.files.fs.list(crate::vfs::BIN).next().is_some();
             }
         }
-        c.blur = d.prefs.blur;
+        c.lcd = d.prefs.lcd;
+        c.blur = if d.wm.drag.is_some() {
+            d.prefs.blur.min(3)
+        } else {
+            d.prefs.blur
+        };
         c.opacity = d.prefs.opacity;
         if d.files.advance_scroll(now) {
             if let Some(w) =
@@ -459,10 +518,9 @@ pub fn run(
                     let face = Rect::new(r.x + r.w / 2 - 110, r.y + r.h / 2 - 18, 220, 40);
                     dirty = Some(dirty.map_or(face, |region| region.union(face)));
                 }
-                if dirty.is_none() {
-                    dirty = Some(Rect::new(bounds.w - 100, 0, 100, 32))
-                } else {
-                    d.paint(c, Rect::new(bounds.w - 100, 0, 100, 32))
+                if !d.wm.fullscreen() {
+                    let clock = Rect::new(bounds.w - 100, 0, 100, 32);
+                    dirty = Some(dirty.map_or(clock, |r| r.union(clock)));
                 }
             }
         }
@@ -488,11 +546,11 @@ pub fn run(
                 d.motion.change(c, before, after, now);
                 dirty = Some(bounds);
             }
-            if let Some(area) = d.motion.advance(now) {
+            if let Some(area) = d.motion.advance(now, period) {
                 dirty = Some(dirty.map_or(area, |r| r.union(area)));
             }
         }
-        if d.dock.animate(bounds, pointer.x, d.hover, now)
+        if d.dock.animate(bounds, pointer.x, d.hover, now, period)
             && !d.wm.fullscreen()
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {
@@ -503,6 +561,12 @@ pub fn run(
         if let Some(r) = dirty {
             let start = timer::ticks();
             d.paint(c, r);
+            if let Some(device) = &mut gpu {
+                if !device.flush(c, r) {
+                    serial::send("GPU MIRROR STOPPED\n");
+                    gpu = None;
+                }
+            }
             if !dragging && d.wm.drag.is_some() {
                 if let Some(w) = d.wm.front() {
                     let a = w.rect;
@@ -514,11 +578,19 @@ pub fn run(
             let region = bounds.intersect(r);
             painted += region.w as u64 * region.h as u64;
             frames_drawn += 1;
-            render_ticks += timer::ticks().saturating_sub(start);
+            let cost = timer::ticks().saturating_sub(start);
+            render_ticks += cost;
+            period = if cost >= 5 {
+                5
+            } else if cost >= 3 {
+                3
+            } else {
+                period.saturating_sub(1).max(1)
+            };
             if frames_drawn.is_multiple_of(32) {
                 let _ = writeln!(
                     serial::Log,
-                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={}",
+                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={} min_ticks={period}",
                     timer::ticks().saturating_sub(epoch),crate::heap::used(),frames.used
                 );
             }
@@ -557,9 +629,8 @@ pub fn run(
                 serial::send("TERMINAL READY\n")
             }
         } else {
-            // The PIT wakes the CPU every 10 ms. Do not sleep in the middle
-            // of a queued PS/2 packet or while a button is being dragged.
-            if pointer.buttons == 0 && crate::system::input(0x64) & 1 == 0 {
+            // Sleep between PS/2 packets even when a button is held.
+            if crate::system::input(0x64) & 1 == 0 {
                 // IRQ0 is enabled by timer::start and the boot CPU owns input.
                 unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
             } else {

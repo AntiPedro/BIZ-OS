@@ -5,6 +5,7 @@ pub mod font;
 pub mod framebuffer;
 mod primitives;
 mod text;
+pub(crate) mod virtio_gpu;
 
 use crate::{
     input::{Event, Input},

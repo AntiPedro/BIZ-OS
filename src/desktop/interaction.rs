@@ -93,6 +93,7 @@ impl Desktop<'_> {
         matches!(self.interaction.drag, Some(Drag::Edge(..)))
     }
     pub(super) fn notify(&mut self, text: String) {
+        self.session.push(&text);
         self.interaction.notice = Some((text, crate::timer::ticks() + 220));
     }
     pub(super) fn expire(&mut self, now: u64) -> bool {
@@ -314,6 +315,7 @@ impl Desktop<'_> {
             }
             "Duvar kâğıdını değiştir" => {
                 self.theme ^= 1;
+                self.prefs.dawn = false;
                 self.prefs.wall = None;
                 self.recache = true;
             }
@@ -819,11 +821,17 @@ impl Desktop<'_> {
             let r = m.r;
             c.shadow(r, 15, 14);
             c.lens(r, 15, t.glass, |_| 0);
-            c.round(r, 15, t.glass, 195);
+            c.round(r, 15, t.ink, 54);
+            c.round(r.pad(-1), 14, t.glass, 219);
             for (i, &name) in m.items.iter().enumerate() {
                 let y = r.y + 7 + i as i32 * 29;
                 if m.hover == Some(i) {
-                    c.round(Rect::new(r.x + 6, y, r.w - 12, 28), 7, 0x127af5, 240);
+                    c.round(
+                        Rect::new(r.x + 6, y, r.w - 12, 28),
+                        8,
+                        crate::graphics::color::mix(t.accent, 0x0052be, 160),
+                        244,
+                    );
                 } else if matches!(
                     name,
                     "Kes" | "Özellikler" | "Simgeleri düzenle" | "Masaüstü ayarları"

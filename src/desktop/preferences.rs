@@ -17,6 +17,8 @@ pub(super) struct Prefs {
     light: bool,
     accent: usize,
     pub scale: i32,
+    pub lcd: bool,
+    pub dawn: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -29,10 +31,12 @@ impl Default for Prefs {
             light: false,
             accent: 0,
             scale: 100,
+            lcd: false,
+            dawn: false,
         }
     }
 }
-const OPTIONS: [&str; 13] = [
+const OPTIONS: [&str; 14] = [
     "Tema",
     "Vurgu",
     "Dock boyutu",
@@ -46,6 +50,7 @@ const OPTIONS: [&str; 13] = [
     "Bulanıklık",
     "Fare hızı",
     "Arayüz ölçeği",
+    "RGB yazı filtresi",
 ];
 fn choice(r: Rect, i: usize) -> Rect {
     let i = i as i32;
@@ -125,6 +130,7 @@ impl Desktop<'_> {
                     _ => 100,
                 }
             }
+            13 => p.lcd = !p.lcd,
             _ => {
                 p.scale = match p.scale {
                     100 => 120,
@@ -164,6 +170,13 @@ impl Desktop<'_> {
                 9 => format!("{}%", u32::from(p.opacity) * 100 / 255),
                 10 => format!("{} px", p.blur),
                 11 => format!("{}%", p.speed),
+                13 => {
+                    if c.hd {
+                        "HiDPI".into()
+                    } else {
+                        on(p.lcd).into()
+                    }
+                }
                 _ => format!("{}%", p.scale),
             };
             c.round(b, 8, t.ink, 18);
@@ -181,6 +194,7 @@ impl Desktop<'_> {
     pub(super) fn wall_from(&mut self, id: Id) {
         let parsed = ppm(&self.files.fs, id).map(|(w, h, data)| (w, h, data.to_vec()));
         if let Some(wall) = parsed {
+            self.prefs.dawn = false;
             self.prefs.wall = Some(wall);
             self.recache = true;
         } else {
@@ -188,7 +202,9 @@ impl Desktop<'_> {
         }
     }
     pub(super) fn wallpaper(&self, c: &mut Canvas<'_>) {
-        if let Some((w, h, data)) = &self.prefs.wall {
+        if self.prefs.dawn {
+            theme::dawn(c);
+        } else if let Some((w, h, data)) = &self.prefs.wall {
             let b = c.bounds;
             theme::cover(c, b, *w, *h, data);
             c.cache_background();

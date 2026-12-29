@@ -385,7 +385,16 @@ def desktop(vm, log, width, height):
     pixels(vm, log, width, height, "settings")
     if "PREFERENCE CHANGED" not in click(left + 480, top + 102):
         raise AssertionError("Accent control missing")
+    if "DAWN SELECTED" not in click(left + 110, top + 212):
+        raise AssertionError("4K wallpaper selection failed")
+    pixels(vm, log, width, height, "dawn")
     click(left + 290, top + 125)
+    for y, name in [(65, "light"), (65, None), (401, "rgb"), (401, None)]:
+        if "PREFERENCE CHANGED" not in click(left + 480, top + y):
+            raise AssertionError(f"Settings toggle failed at {y}")
+        if name:
+            time.sleep(0.4)
+            pixels(vm, log, width, height, name)
     if "CLOSED" not in click(left + 17, top + 16):
         raise AssertionError("Settings close failed")
     left, top, _, _ = launch(2, "Terminal")
@@ -393,7 +402,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.8.1")
+    check(vm, log, "version", "Bız OS Kernel v0.8.3")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -445,7 +454,7 @@ def pixels(vm, log, width, height, name):
                 if not (name == "mode-1366x768" and expected == (1366, 768)
                         and height == 768 and width in (1360, 1368)):
                     raise AssertionError(f"Expected {expected}, got {detail}")
-            if name.startswith("mode-") or name in ("fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -458,11 +467,12 @@ def pixels(vm, log, width, height, name):
 
 
 def expected_pool_kib(width, height):
-    # One MiB heap, three tables, seven guarded stacks, three private user spaces and three compositor planes.
+    # One MiB heap, three tables, seven guarded stacks, three private user spaces and three compositor planes plus up to 8 MiB of client surfaces.
     stack_pages = (4 + 3) * 8
     heap_pages = 256
     table_pages = 3 + 3 * 6
-    canvas_pages = (width * height * 4 * 3 + 4095) // 4096
+    surface = min(8 * 1024 * 1024, width * height * 4)
+    canvas_pages = (width * height * 4 * 3 + surface + 4095) // 4096
     return (heap_pages + table_pages + stack_pages + canvas_pages) * 4
 
 
@@ -523,7 +533,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.8.1")
+    check(vm, log, "version", "Bız OS Kernel v0.8.3")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -537,6 +547,34 @@ def main():
             for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP OK", "SCHEDULER READY"):
                 if marker not in boot:
                     raise AssertionError(marker)
+            if sys.argv[-1].endswith("file=build/parallel.iso"):
+                for marker in ("SMP FONT workers=1 completed=1", "VIRTIO GPU SCANOUT OK"):
+                    if marker not in boot:
+                        raise AssertionError(marker)
+                for key, marker, shot in [
+                    ("f9", "NOTICES OPEN", "notices"),
+                    ("f9", "NOTICES CLOSED", None),
+                    ("f12", "SESSION SETUP", None),
+                    ("2468", "SESSION LOCKED", "locked"),
+                    ("1357", "SESSION DENIED", None),
+                    ("2468", "SESSION RESUMED", None),
+                ]:
+                    offset = log.stat().st_size
+                    if key.startswith("f"):
+                        monitor(vm, f"sendkey {key} 30")
+                    else:
+                        enter(vm, key)
+                    expect(vm, log, offset, marker)
+                    if marker == "SESSION DENIED":
+                        expect(vm, log, offset, "SESSION RETRY READY")
+                    time.sleep(0.6)
+                    if shot:
+                        pixels(vm, log, 800, 600, shot)
+                hotkey(vm, log)
+                check(vm, log, "version", "Bız OS Kernel v0.8.3")
+                if "GPU MIRROR STOPPED" in log.read_text(errors="replace"):
+                    raise AssertionError("Secondary display stopped")
+                return
             mode = re.search(r"file=build/mode-(\d+x\d+)\.iso$", sys.argv[-1])
             if mode:
                 requested = mode[1]
@@ -629,11 +667,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.8.1\n")
+            check(vm, log, "version", "Bız OS Kernel v0.8.3\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8.1")
-            check(vm, log, ["up"], "Bız OS Kernel v0.8.1")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8.3")
+            check(vm, log, ["up"], "Bız OS Kernel v0.8.3")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

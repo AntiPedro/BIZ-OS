@@ -66,7 +66,13 @@ pub fn draw(
     let w = c.bounds.w;
     // Tint the cached, blurred sky lightly. Text contrast comes from a
     // narrow shadow rather than a solid strip across the wallpaper.
-    panel(c, Rect::new(0, 0, w, 26), 0, t.glass, 44);
+    panel(
+        c,
+        Rect::new(0, 0, w, 26),
+        0,
+        t.glass,
+        if t.light() { 190 } else { 44 },
+    );
     let active = wm.active();
     let title = active.map_or("Masaüstü", App::title);
     let (apps, window) = positions(title);
@@ -95,7 +101,7 @@ pub fn draw(
         entry(window + 70, "Dosya", Face::Menu);
     }
     let ram = format!("{} MiB boş", free / 1048576);
-    entry(w - 174 - font::width(Face::Menu, &ram), &ram, Face::Menu);
+    entry(w - 202 - font::width(Face::Menu, &ram), &ram, Face::Menu);
     if let Some((h, m, s)) = time {
         let clock = format!("{:02}:{m:02}:{s:02}", (h + 3) % 24);
         // Reserve a common advance for all digits, including narrow ones.
@@ -112,6 +118,14 @@ pub fn draw(
             entry(x + (slot - width) / 2, text, Face::Menu);
             x += slot;
         }
+    }
+    for (i, width) in [16, 16, 11].into_iter().enumerate() {
+        c.round(
+            Rect::new(w - 187, 7 + 5 * i as i32, width, 2),
+            1,
+            t.ink,
+            223,
+        );
     }
     super::search::magnifier(c, w - 117, 11);
     for (dy, dx) in [(7, 3), (14, 10)] {

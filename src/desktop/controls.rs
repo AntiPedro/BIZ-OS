@@ -31,6 +31,7 @@ impl Desktop<'_> {
         };
         if i < 2 {
             self.theme = i;
+            self.prefs.dawn = false;
             self.prefs.wall = None;
             self.recache = true;
         } else {

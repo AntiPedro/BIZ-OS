@@ -75,6 +75,10 @@ impl Dock {
     fn list(&self) -> &[App] {
         self.order.as_deref().unwrap_or(&APPS)
     }
+    pub fn cancel_press(&mut self) {
+        self.press = None;
+        self.moving = false;
+    }
     pub fn busy(&self) -> bool {
         self.press.is_some()
     }
@@ -176,6 +180,7 @@ impl Dock {
         pointer_x: i32,
         hover: Option<App>,
         ticks: u64,
+        period: u64,
     ) -> bool {
         if self.still && (self.bounce.is_some() || self.growth.iter().any(|&g| g != 0)) {
             self.bounce = None;
@@ -183,7 +188,7 @@ impl Dock {
             self.growth.fill(0);
         }
         let elapsed = ticks.saturating_sub(self.last).min(12);
-        if elapsed == 0 {
+        if elapsed < period {
             return false;
         }
         let mut changed = self.bounce.is_some() || hover != self.last_hover;
@@ -202,6 +207,10 @@ impl Dock {
             .is_some_and(|(_, start)| ticks.saturating_sub(start) >= 46)
         {
             self.bounce = None
+        }
+        if hover.is_none() && self.growth.iter().all(|&v| v == 0) {
+            self.motion = Default::default();
+            return changed;
         }
         let s = self.step(bounds);
         let first = self.area(bounds).x + 8 + s / 2;

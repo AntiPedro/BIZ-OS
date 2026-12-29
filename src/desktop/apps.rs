@@ -13,6 +13,7 @@ use alloc::format;
 impl Desktop<'_> {
     pub fn window(&self, c: &mut Canvas<'_>, w: &Window, t: Theme) {
         let r = w.rect;
+        let light = t.light();
         let active = self.wm.front().is_some_and(|front| core::ptr::eq(front, w));
         let x = r.x + 24;
         let y = r.y + 56;
@@ -31,7 +32,7 @@ impl Desktop<'_> {
         });
         if w.app == App::Folders {
             c.clipped(Rect::new(r.x + 1, r.y + 1, 162, r.h - 2), |c| {
-                c.round(inner, 11, 0x2d2b2c, 255)
+                c.round(inner, 11, if light { 0xe3eaf4 } else { 0x2d2b2c }, 255)
             });
         }
         c.clipped(content, |c| {
@@ -40,6 +41,8 @@ impl Desktop<'_> {
                 11,
                 if w.app == App::Terminal {
                     0x18181a
+                } else if light && matches!(w.app, App::Folders | App::Launcher) {
+                    0xf5f8fc
                 } else if matches!(w.app, App::Files | App::Text | App::Folders | App::Launcher) {
                     0x1f1f20
                 } else {
@@ -63,7 +66,7 @@ impl Desktop<'_> {
         c.clipped(content, |c| match w.app {
             App::Tasks => self.draw_tasks(c, r, t),
             App::Files | App::Text => self.files.draw(c, w.app, r, t),
-            App::Folders | App::Launcher => self.library.draw(c, w.app, r),
+            App::Folders | App::Launcher => self.library.draw(c, w.app, r, light),
             App::Clock => {
                 let clock = self.time.map_or_else(
                     || "Saat okunamadı".into(),
@@ -82,7 +85,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.8.1", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.8.3", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
@@ -110,6 +113,13 @@ impl Desktop<'_> {
             }
             App::Settings => {
                 self.draw_preferences(c, r, t);
+                label(
+                    c,
+                    x,
+                    y + 180,
+                    "F9 Bildirimler    F12 Oturumu kilitle",
+                    t.ink,
+                );
                 use crate::graphics::font::{draw, Face};
                 use crate::ui::label::center;
                 draw(c, x, y, "Görünüm", t.ink, Face::Bold);
@@ -128,7 +138,11 @@ impl Desktop<'_> {
                     c.round(
                         b,
                         11,
-                        if i == self.theme { t.accent } else { 0x494a50 },
+                        if i == self.theme && !self.prefs.dawn && self.prefs.wall.is_none() {
+                            t.accent
+                        } else {
+                            0x494a50
+                        },
                         255,
                     );
                     let card = Rect::new(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
@@ -167,14 +181,13 @@ impl Desktop<'_> {
                     }
                     center(c, b.x + b.w / 2, b.y + 79, name, t.ink, Face::Body);
                 }
-                draw(
-                    c,
-                    x,
-                    y + 154,
-                    "RAM oturumu / Yeniden başlatınca sıfırlanır.",
-                    t.ink,
-                    Face::Small,
+                c.round(
+                    Rect::new(r.x + 22, r.y + 199, 384, 29),
+                    9,
+                    t.accent,
+                    if self.prefs.dawn { 100 } else { 32 },
                 );
+                label(c, x + 10, r.y + 205, "Şafak   /   4K", t.ink);
             }
         });
     }

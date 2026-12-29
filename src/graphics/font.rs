@@ -2,7 +2,23 @@ use super::canvas::Canvas;
 
 // CI rasterizes Inter and DejaVu Mono at 4x. No font parser or floating
 // point is needed at runtime. Advances are stored in quarter pixels.
-const DATA: &[u8; 8 * 109 * 4 * 625] = include_bytes!("../../build/type.bin");
+static DATA: &[u8; 8 * 109 * 4 * 625] = include_bytes!("../../build/type.bin");
+static RETINA: &[u8; 8 * 109 * 48 * 52] = include_bytes!("../../build/retina.bin");
+use core::sync::atomic::{AtomicU32, Ordering};
+static SPANS: [AtomicU32; 8 * 109 * 4] = [const { AtomicU32::new(0) }; 8 * 109 * 4];
+// Pack the first and last nonempty row. A zero entry always falls back
+// to a full glyph scan, including when an AP is delayed.
+pub fn prepare(lane: usize, stride: usize) {
+    for i in (lane..SPANS.len()).step_by(stride) {
+        let mask = &DATA[i * 625 + 1..(i + 1) * 625];
+        let first = mask.iter().position(|&v| v > 2).unwrap_or(624) / 24;
+        let end = mask
+            .iter()
+            .rposition(|&v| v > 2)
+            .map_or(first, |n| n / 24 + 1);
+        SPANS[i].store(((first << 8) | end) as u32, Ordering::Release);
+    }
+}
 const EXT: &str = "ÇçĞğİıÖöŞşÜü©â";
 #[derive(Clone, Copy)]
 pub enum Face {
@@ -15,13 +31,16 @@ pub enum Face {
     MenuBold,
     Caption,
 }
-fn tile(face: Face, ch: char, phase: usize) -> &'static [u8] {
+fn index(face: Face, ch: char) -> usize {
     let index = if (' '..='~').contains(&ch) {
         ch as usize - 32
     } else {
         EXT.chars().position(|v| v == ch).map_or(31, |i| 95 + i)
     };
-    let start = ((face as usize * 109 + index) * 4 + phase) * 625;
+    face as usize * 109 + index
+}
+fn tile(face: Face, ch: char, phase: usize) -> &'static [u8] {
+    let start = (index(face, ch) * 4 + phase) * 625;
     &DATA[start..start + 625]
 }
 pub fn width(face: Face, s: &str) -> i32 {
@@ -35,14 +54,69 @@ pub fn mask(face: Face, ch: char, paint: impl FnMut(i32, i32, u8)) {
     coverage(tile(face, ch, 0), paint);
 }
 fn coverage(glyph: &[u8], mut paint: impl FnMut(i32, i32, u8)) {
-    for (i, a) in glyph[1..].iter().copied().enumerate() {
+    let id = (glyph.as_ptr() as usize - DATA.as_ptr() as usize) / 625;
+    let span = SPANS[id].load(Ordering::Acquire) as usize;
+    let start = (span >> 8) * 24;
+    let end = if span == 0 { 624 } else { (span & 255) * 24 };
+    for (j, a) in glyph[1 + start..1 + end].iter().copied().enumerate() {
+        let i = start + j;
         if a > 2 {
             paint(i as i32 % 24 - 2, i as i32 / 24 - 2, a)
         }
     }
 }
 pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face) {
-    run(c, x, y, s, face, |c, x, y, a| c.blend(x, y, color, a));
+    if !c.hd && !c.lcd {
+        run(c, x, y, s, face, |c, x, y, a| c.blend(x, y, color, a));
+        return;
+    }
+    let mut advance = 0;
+    for ch in s.chars() {
+        let left = x + advance / 4;
+        if left >= c.clip.right() + 2 {
+            break;
+        }
+        let glyph = tile(face, ch, (advance % 4) as usize);
+        if left + 24 >= c.clip.x && y + 26 >= c.clip.y && y < c.clip.bottom() {
+            if c.hd {
+                let start = index(face, ch) * 48 * 52;
+                let tex = &RETINA[start..start + 48 * 52];
+                let phase = (advance as usize % 4).div_ceil(2);
+                for row in 0..26 {
+                    for col in 0..24 {
+                        let p = row * 96 + col * 2;
+                        let sample = |d: usize| {
+                            if col * 2 + d % 48 < phase {
+                                0
+                            } else {
+                                tex[p + d - phase]
+                            }
+                        };
+                        let a = [sample(0), sample(1), sample(48), sample(49)];
+                        if a != [0; 4] {
+                            c.detail(left + col as i32 - 2, y + row as i32 - 2, color, a);
+                        }
+                    }
+                }
+            } else {
+                for (i, &v) in glyph[1..].iter().enumerate() {
+                    let prev = if i % 24 == 0 { 0 } else { glyph[i] };
+                    let next = if i % 24 == 23 { 0 } else { glyph[i + 2] };
+                    if prev | v | next == 0 {
+                        continue;
+                    }
+                    let weighted = |n: u8| ((u16::from(v) * 3 + u16::from(n)) / 4) as u8;
+                    c.lcd_pixel(
+                        left + i as i32 % 24 - 2,
+                        y + i as i32 / 24 - 2,
+                        color,
+                        [weighted(prev), v, weighted(next)],
+                    );
+                }
+            }
+        }
+        advance += i32::from(glyph[0]);
+    }
 }
 pub fn shadowed(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, face: Face) {
     // Combine the 30% half-pixel and 55% one-pixel shadow passes.

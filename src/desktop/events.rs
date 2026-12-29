@@ -41,6 +41,11 @@ impl Desktop<'_> {
                 return;
             }
             self.search = None;
+            if (b.w - 196..b.w - 162).contains(&x) {
+                self.menu = None;
+                self.session.toggle();
+                return;
+            }
             if x >= b.w - 100 {
                 self.wm.launch(App::Clock, b);
                 self.menu = None;
@@ -115,9 +120,16 @@ impl Desktop<'_> {
                 }
             } else if a == App::Settings {
                 self.preference_click(r, x, y);
+                if Rect::new(r.x + 22, r.y + 199, 384, 29).contains(x, y) {
+                    self.prefs.wall = None;
+                    self.prefs.dawn = true;
+                    self.recache = true;
+                    crate::serial::send("DAWN SELECTED\n");
+                }
                 for i in 0..2 {
                     if choices(r, i).contains(x, y) {
                         self.theme = i as usize;
+                        self.prefs.dawn = false;
                         self.prefs.wall = None;
                         self.recache = true;
                     }

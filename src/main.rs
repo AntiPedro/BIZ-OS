@@ -19,6 +19,7 @@ mod process;
 mod ps2;
 mod scheduler;
 mod serial;
+mod smp;
 #[cfg(feature = "disk-tests")]
 mod storage;
 mod system;
@@ -98,6 +99,7 @@ fn panic(info: &PanicInfo) -> ! {
 pub extern "C" fn _start() -> ! {
     serial::init();
     interrupts::init();
+    smp::start();
     let mut sys = system::System::new();
     let display = screen().expect("No supported framebuffer");
     // This is the only allocator initialization, on the boot CPU.
@@ -120,6 +122,7 @@ pub extern "C" fn _start() -> ! {
     let mut input = Input::new(display.dimensions()).expect("PS/2 keyboard initialization failed");
     display.describe(&mut serial::Log);
     if let Some(mut canvas) = graphics::canvas::Canvas::capture(display, &mut frames) {
+        smp::report();
         desktop::run(&mut canvas, term, &mut input, &mut sys, &mut frames)
     }
     serial::send("Desktop buffers unavailable, using text mode\n");

@@ -10,6 +10,7 @@ mod library;
 mod menu_bar;
 mod preferences;
 mod search;
+mod session;
 #[path = "desktop.rs"]
 mod shell;
 mod tasks;

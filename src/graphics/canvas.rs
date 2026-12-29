@@ -50,26 +50,30 @@ impl Rect {
 const PIXELS: usize = PAGE as usize / 4;
 pub struct Canvas<'a> {
     pub screen: &'a Screen,
-    pages: [Vec<Frame>; 3],
+    pages: [Vec<Frame>; 4],
+    target: Option<(Rect, usize)>,
     offset: u64,
     count: usize,
     pub bounds: Rect,
     pub(super) clip: Rect,
     pub blur: i32,
     pub opacity: u8,
+    pub lcd: bool,
+    pub hd: bool,
 }
 
 impl<'a> Canvas<'a> {
     pub fn capture(screen: &'a Screen, frames: &mut Frames) -> Option<Self> {
         let (w, h) = screen.dimensions();
         let count = w.checked_mul(h)?;
-        let n = count.checked_mul(3)?.div_ceil(PIXELS);
+        let surface_pixels = count.min(2048 * PIXELS);
+        let n = (count.checked_mul(3)?.checked_add(surface_pixels)?).div_ceil(PIXELS);
         // Heap allocations cannot span 64 KiB banks. Each bank holds
         // 8192 page tokens, enough for one 3840x2160 RGBA plane.
         if count > 8192 * PIXELS || frames.usable - frames.used < n as u64 * PAGE {
             return None;
         }
-        let mut pages = [Vec::new(), Vec::new(), Vec::new()];
+        let mut pages = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         for (i, bank) in pages.iter_mut().enumerate() {
             bank.try_reserve_exact(n.saturating_sub(i * 8192).min(8192))
                 .ok()?;
@@ -87,12 +91,15 @@ impl<'a> Canvas<'a> {
         let mut c = Self {
             screen,
             pages,
+            target: None,
             offset: frames.offset,
             count,
             bounds,
             clip: bounds,
             blur: 7,
             opacity: 60,
+            lcd: false,
+            hd: false,
         };
         for y in 0..h {
             for x in 0..w {
@@ -102,7 +109,44 @@ impl<'a> Canvas<'a> {
         Some(c)
     }
 
+    // Each visible client gets a disjoint damage surface for this pass.
+    // Decorations stay on the composition plane. Overflow draws directly.
+    pub fn client(&mut self, window: Rect, used: &mut usize, paint: impl FnOnce(&mut Self)) {
+        let r = self.visible(Rect::new(
+            window.x + 14,
+            window.y + 33,
+            window.w - 28,
+            window.h - 47,
+        ));
+        let len = (r.w * r.h) as usize;
+        if len == 0 || len > self.count.min(2048 * PIXELS) - *used {
+            paint(self);
+            return;
+        }
+        let base = self.count * 3 + *used;
+        *used += len;
+        self.target = Some((r, base));
+        paint(self);
+        self.target = None;
+        for y in 0..r.h {
+            let dst = ((r.y + y) * self.bounds.w + r.x) as usize;
+            let src = base + (y * r.w) as usize;
+            for x in 0..r.w as usize {
+                self.store(dst + x, self.load(src + x));
+            }
+        }
+    }
     fn address(&self, i: usize) -> *mut u32 {
+        let mut i = i;
+        if let Some((r, base)) = self.target {
+            if i < self.count {
+                let x = i as i32 % self.bounds.w;
+                let y = i as i32 / self.bounds.w;
+                if r.contains(x, y) {
+                    i = base + ((y - r.y) * r.w + x - r.x) as usize;
+                }
+            }
+        }
         let n = i / PIXELS;
         let page = &self.pages[n / 8192][n % 8192];
         ((self.offset + page.address()) as *mut u32).wrapping_add(i % PIXELS)
@@ -114,6 +158,14 @@ impl<'a> Canvas<'a> {
     fn load(&self, i: usize) -> u32 {
         // Frames are zeroed by Frames::take and retained until finish.
         unsafe { self.address(i).read() }
+    }
+    pub(super) fn output_rgb(&self, x: usize, y: usize) -> u32 {
+        self.screen.decode(self.resample(x, y))
+    }
+    pub(super) fn output_region(&self, area: Rect) -> Rect {
+        let area = area.pad(1).intersect(self.bounds);
+        let (x, y, w, h) = self.cursor_bounds(area);
+        Rect::new(x as i32, y as i32, w as i32, h as i32)
     }
     pub fn pixel(&mut self, x: i32, y: i32, rgb: u32) {
         if self.clip.contains(x, y) {
@@ -138,6 +190,12 @@ impl<'a> Canvas<'a> {
         assert!(
             b.x == 0 && b.y == 0 && b.w > 0 && b.h > 0 && b.w as usize <= w && b.h as usize <= h
         );
+        // The viewport, background and transition copy fit in two planes
+        // at 150% or above. Use the third plane for native subpixel detail.
+        self.hd = w <= b.w as usize * 2
+            && h <= b.h as usize * 2
+            && (b.w * b.h) as usize * 2 <= self.count
+            && self.screen.color(0xffffff) == 0xffffff;
         self.bounds = b;
         self.clip = b;
     }
@@ -148,12 +206,72 @@ impl<'a> Canvas<'a> {
             (y as usize * h).div_ceil(self.bounds.h as usize),
         )
     }
+    fn snapshot_base(&self) -> usize {
+        if self.hd {
+            self.count + (self.bounds.w * self.bounds.h) as usize
+        } else {
+            2 * self.count
+        }
+    }
+    // The high byte marks logical pixels with a physical-resolution overlay.
+    // Ordinary store and blend operations clear it, invalidating stale glyphs.
+    pub(super) fn detail(&mut self, x: i32, y: i32, ink: u32, coverage: [u8; 4]) {
+        self.detail_rgba(x, y, coverage.map(|a| (ink, a)));
+    }
+    pub(crate) fn detail_rgba(&mut self, x: i32, y: i32, pixels: [(u32, u8); 4]) {
+        if !self.clip.contains(x, y) {
+            return;
+        }
+        let i = (y * self.bounds.w + x) as usize;
+        let bg = self.load(i);
+        let (l, t, w, h) = self.cursor_bounds(Rect::new(x, y, 1, 1));
+        let stride = self.screen.dimensions().0;
+        let mut total = 0u64;
+        let expand = |p: u32| {
+            u64::from(p & 255)
+                | (u64::from((p >> 8) & 255) << 16)
+                | (u64::from((p >> 16) & 255) << 32)
+        };
+        let pack = |v: u64| ((v & 255) | ((v >> 8) & 0xff00) | ((v >> 16) & 0xff0000)) as u32;
+        for dy in 0..h {
+            for dx in 0..w {
+                let idx = 2 * self.count + (t + dy) * stride + l + dx;
+                let old = if bg >> 24 == 255 { self.load(idx) } else { bg };
+                let mut sum = 0;
+                for sy in 0..2 / h {
+                    for sx in 0..2 / w {
+                        let (ink, a) = pixels[2 * (dy + sy) + dx + sx];
+                        sum += expand(super::color::mix(old, self.screen.color(ink), a));
+                    }
+                }
+                total += sum;
+                self.store(idx, pack(sum * (w * h) as u64 / 4));
+            }
+        }
+        self.store(i, pack(total / 4) | 0xff000000);
+    }
+    pub(super) fn lcd_pixel(&mut self, x: i32, y: i32, rgb: u32, alpha: [u8; 3]) {
+        if !self.clip.contains(x, y) {
+            return;
+        }
+        let i = (y * self.bounds.w + x) as usize;
+        let bg = self.load(i);
+        let fg = self.screen.color(rgb);
+        let mut out = 0;
+        for (mask, a) in [0xff0000, 0xff00, 0xff].into_iter().zip(alpha) {
+            out |= super::color::mix(bg, fg, a) & self.screen.color(mask);
+        }
+        self.store(i, out);
+    }
     fn resample(&self, x: usize, y: usize) -> u32 {
         let (w, h) = self.screen.dimensions();
         let stride = self.bounds.w as usize;
         let rows = self.bounds.h as usize;
         if (stride, rows) == (w, h) {
             return self.load(y * w + x);
+        }
+        if self.hd && self.load((y * rows / h) * stride + x * stride / w) >> 24 == 255 {
+            return self.load(2 * self.count + y * w + x);
         }
         let axis = |v: usize, n: usize, out: usize| {
             let q = ((2 * v + 1) * 128 * n / out)
@@ -219,7 +337,10 @@ impl Canvas<'_> {
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
                 let i = (y * self.bounds.w + x) as usize;
-                self.store(2 * self.count + i, self.load(i));
+                self.store(
+                    self.snapshot_base() + i,
+                    self.load(i) & self.screen.color(0xffffff),
+                );
             }
         }
     }
@@ -236,11 +357,11 @@ impl Canvas<'_> {
                     continue;
                 }
                 let i = (y * self.bounds.w + x) as usize;
-                let p = self.load(2 * self.count + (sy * self.bounds.w + sx) as usize);
+                let p = self.load(self.snapshot_base() + (sy * self.bounds.w + sx) as usize);
                 self.store(
                     i,
                     if opacity == 255 {
-                        p
+                        p & self.screen.color(0xffffff)
                     } else {
                         super::color::mix(self.load(i), p, opacity)
                     },
@@ -259,7 +380,7 @@ impl Canvas<'_> {
             if alpha == 255 {
                 fg
             } else {
-                super::color::mix(self.load(i), fg, alpha)
+                super::color::mix(self.load(i), fg, alpha) & self.screen.color(0xffffff)
             },
         );
     }
@@ -445,22 +566,32 @@ impl Canvas<'_> {
     }
 
     pub fn shadow(&mut self, r: Rect, radius: i32, spread: i32) {
-        // Nested low-opacity contours. Skip the opaque interior.
-        for d in (1..=spread).rev() {
-            let a = Rect::new(r.x - d, r.y - d + spread / 3, r.w + 2 * d, r.h + 2 * d);
-            let opacity = ((spread + 1 - d) * 16 / spread) as u8;
-            for strip in [
-                Rect::new(a.x, a.y, a.w, spread + radius),
-                Rect::new(a.x, a.bottom() - spread - radius, a.w, spread + radius),
-                Rect::new(a.x, a.y + spread + radius, d, a.h - 2 * (spread + radius)),
-                Rect::new(
-                    r.right(),
-                    a.y + spread + radius,
-                    d,
-                    a.h - 2 * (spread + radius),
-                ),
-            ] {
-                self.clipped(strip, |c| c.round(a, radius + d, 0x050811, opacity))
+        if spread <= 0 {
+            return;
+        }
+        let radius = radius.min(r.w / 2).min(r.h / 2).max(0);
+        let cy = r.y + spread / 3;
+        let clip = self.visible(Rect::new(r.x, cy, r.w, r.h).pad(spread));
+        // One pass over the penumbra with quadratic opacity falloff.
+        for y in clip.y..clip.bottom() {
+            let dy = (cy + radius - y).max(y - (cy + r.h - 1 - radius)).max(0);
+            let mut x = clip.x;
+            while x < clip.right() {
+                if dy == 0 && x >= r.x && x < r.right() {
+                    x = r.right();
+                    continue;
+                }
+                let dx = (r.x + radius - x).max(x - (r.right() - 1 - radius)).max(0);
+                let distance = (dx * dx + dy * dy).isqrt() - radius;
+                if (0..spread).contains(&distance) {
+                    self.blend(
+                        x,
+                        y,
+                        0x050811,
+                        (88 * (spread - distance).pow(2) / (spread * spread)) as u8,
+                    );
+                }
+                x += 1;
             }
         }
     }

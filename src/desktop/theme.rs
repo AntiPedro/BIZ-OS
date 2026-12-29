@@ -11,6 +11,11 @@ pub struct Theme {
     pub accent: u32,
     pub sun: u32,
 }
+impl Theme {
+    pub fn light(self) -> bool {
+        self.ink < 0x808080
+    }
+}
 pub const THEMES: [Theme; 2] = [
     Theme {
         photo: true,
@@ -191,4 +196,32 @@ fn bridge(c: &mut Canvas<'_>, w: i32, h: i32, water: i32) {
             c.fill(Rect::new(x - size, yy, 2 * size, 3), 0x41343a);
         }
     }
+}
+
+pub fn dawn(c: &mut Canvas<'_>) {
+    static HEIGHTS: &[u8; 3840 * 6 * 2] = include_bytes!("../../build/ridges.bin");
+    let b = c.bounds;
+    let scale = (3840 * 1024 / b.w).min(2160 * 1024 / b.h);
+    let colors = [0xd78e89, 0xb56e81, 0x864f73, 0x544268, 0x34345a, 0x16253e];
+    for x in 0..b.w {
+        let u = 1920 + (2 * x - b.w) * scale / 2048;
+        let mut heights = [0; 6];
+        for (layer, v) in heights.iter_mut().enumerate() {
+            let k = 2 * (layer * 3840 + u as usize);
+            *v = i32::from(u16::from_le_bytes([HEIGHTS[k], HEIGHTS[k + 1]]));
+        }
+        for y in 0..b.h {
+            let v = 1080 + (2 * y - b.h) * scale / 2048;
+            let mut color = mix(0x536d9b, 0xffc69d, (v / 4) as u32);
+            if (u - 2540).pow(2) + (v - 680).pow(2) < 115 * 115 {
+                color = 0xffe2bc
+            }
+            if let Some(i) = heights.iter().rposition(|&h| h <= v) {
+                color = mix(colors[i], 0x171d37, ((v - heights[i]) / 3) as u32);
+            }
+            c.pixel(x, y, color);
+        }
+    }
+    c.cache_background();
+    c.soften_background(Rect::new(0, 0, b.w, 26));
 }
