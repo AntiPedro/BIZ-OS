@@ -43,6 +43,7 @@ impl Library {
                 App::Files,
                 App::Text,
                 App::Tasks,
+                App::Web,
             ];
         }
         match self.section {

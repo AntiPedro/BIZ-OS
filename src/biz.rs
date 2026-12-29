@@ -75,7 +75,7 @@ struct File {
     path: *const core::ffi::c_char,
 }
 
-fn modules() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+pub(crate) fn modules() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     // SAFETY: the trusted bootloader supplies permanent response records,
     // NUL-terminated paths and reserved module bytes. The allocator never reclaims them.
     unsafe {
@@ -104,6 +104,9 @@ fn modules() -> impl Iterator<Item = (&'static str, &'static [u8])> {
 pub fn volume() -> RamFs {
     let mut fs = RamFs::default();
     for (name, bytes) in modules() {
+        if name == "factor.biz" {
+            continue;
+        }
         if parse(bytes).is_err() {
             crate::serial::send("BIZ INVALID MODULE\n");
             continue;

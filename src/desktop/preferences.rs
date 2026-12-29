@@ -233,3 +233,50 @@ pub(super) fn ppm(fs: &crate::vfs::RamFs, id: Id) -> Option<(usize, usize, &[u8]
     }
     Some((w, h, pixels))
 }
+
+impl Desktop<'_> {
+    pub(super) fn export(&self) -> [u8; 16] {
+        let p = &self.prefs;
+        [
+            1,
+            self.theme as u8,
+            p.dawn as u8,
+            p.light as u8,
+            p.accent as u8,
+            p.blur as u8,
+            p.opacity,
+            p.speed as u8,
+            p.lcd as u8,
+            self.files.grid as u8,
+            self.files.side as u8,
+            self.dock.auto as u8,
+            self.dock.still as u8,
+            self.dock.position as u8,
+            self.dock.size as i8 as u8,
+            p.scale as u8,
+        ]
+    }
+    pub(super) fn import(&mut self, b: [u8; 16]) {
+        if b[0] != 1 {
+            return;
+        }
+        self.theme = usize::from(b[1] % 2);
+        let p = &mut self.prefs;
+        p.dawn = b[2] != 0;
+        p.light = b[3] != 0;
+        p.accent = usize::from(b[4] % 4);
+        p.blur = i32::from(b[5].min(14));
+        p.opacity = b[6];
+        p.speed = i32::from(b[7].clamp(75, 150));
+        p.lcd = b[8] != 0;
+        self.files.grid = b[9] != 0;
+        self.files.side = i32::from(b[10].clamp(40, 64));
+        self.dock.auto = b[11] != 0;
+        self.dock.still = b[12] != 0;
+        self.dock.position = usize::from(b[13] % 3);
+        self.dock.size = i32::from(b[14] as i8).clamp(-8, 4);
+        if matches!(b[15], 100 | 120 | 150 | 200) {
+            p.scale = i32::from(b[15]);
+        }
+    }
+}

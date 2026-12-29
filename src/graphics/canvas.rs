@@ -170,6 +170,18 @@ impl<'a> Canvas<'a> {
         // Frames are zeroed by Frames::take and retained until finish.
         unsafe { self.address(i).read() }
     }
+    // Direct native XRGB runs into pinned DMA memory without per-pixel decoding.
+    pub(super) fn native_xrgb(&self) -> bool {
+        self.screen.dimensions() == (self.bounds.w as usize, self.bounds.h as usize)
+            && self.screen.color(0x123456) == 0x123456
+            && self.target.is_none()
+    }
+    /// Destination is a disjoint, CPU-owned DMA page at the same pixel offset.
+    pub(super) unsafe fn stage_run(&self, start: usize, dst: *mut u32, n: usize) {
+        debug_assert!(start % PIXELS + n <= PIXELS && start + n <= self.count);
+        // The caller splits the run at the page and scanline boundaries.
+        unsafe { core::ptr::copy_nonoverlapping(self.address(start), dst, n) }
+    }
     pub(super) fn output_rgb(&self, x: usize, y: usize) -> u32 {
         self.screen.decode(self.resample(x, y))
     }

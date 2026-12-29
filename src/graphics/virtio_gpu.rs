@@ -178,6 +178,9 @@ impl Gpu {
         }
         g.submit(0x106, &entries, 0x1100)?;
         g.submit(0x103, &[0, 0, w as u32, h as u32, 0, 1], 0x1100)?;
+        if c.native_xrgb() {
+            crate::serial::send("GPU XRGB DMA READY\n");
+        }
         Some(g)
     }
     fn submit(&mut self, op: u32, args: &[u32], expected: u32) -> Option<()> {
@@ -255,16 +258,26 @@ impl Gpu {
         if r.w == 0 || r.h == 0 {
             return true;
         }
+        let native = c.native_xrgb();
         for y in r.y..r.bottom() {
-            for x in r.x..r.right() {
-                let i = y as usize * self.w + x as usize;
-                let addr = self.image[i / 1024].address() + self.offset;
-                // Every destination is in an owned backing page and in range.
+            let mut x = r.x as usize;
+            while x < r.right() as usize {
+                let i = y as usize * self.w + x;
+                let n = (1024 - i % 1024).min(r.right() as usize - x);
+                let dst = ((self.image[i / 1024].address() + self.offset) as *mut u32)
+                    .wrapping_add(i % 1024);
+                // DMA is idle between synchronous transfers. Page runs are
+                // bounded by the rectangular damage and the frame length.
                 unsafe {
-                    (addr as *mut u32)
-                        .add(i % 1024)
-                        .write(c.output_rgb(x as usize, y as usize))
+                    if native {
+                        c.stage_run(i, dst, n)
+                    } else {
+                        for j in 0..n {
+                            dst.add(j).write(c.output_rgb(x + j, y as usize))
+                        }
+                    }
                 }
+                x += n;
             }
         }
         if let Some(pointer) = self.cursor {

@@ -82,6 +82,7 @@ impl Desktop<'_> {
             crate::graphics::font::Face::Bold,
         );
         c.clipped(content, |c| match w.app {
+            App::Web => self.files.web.draw(c, r, t),
             App::Tasks => self.draw_tasks(c, r, t),
             App::Files | App::Text => self.files.draw(c, w.app, r, t),
             App::Folders | App::Launcher => self.library.draw(c, w.app, r, light),
@@ -103,7 +104,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.8.4", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.15.0", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
@@ -119,7 +120,8 @@ impl Desktop<'_> {
                     format!("Boş     {} KiB", self.free / 1024),
                     format!("Heap    {} / 1024 KiB", crate::heap::used() / 1024),
                     format!(
-                        "Giriş   PS/2 US  /  Fare {}",
+                        "Giriş   {}  /  Fare {}",
+                        if self.ps2 { "PS/2 US" } else { "COM1" },
                         if self.mouse { "var" } else { "yok" }
                     ),
                 ]

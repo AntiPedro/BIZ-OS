@@ -70,6 +70,24 @@ pub fn wallpaper(c: &mut Canvas<'_>, t: Theme) {
     c.soften_background(Rect::new(0, 0, w, 26));
 }
 
+// Fixed point horizontal taps for common photo draws. Each boot
+// worker initializes different columns. Missing entries fall back to math.
+use core::sync::atomic::{AtomicU32, Ordering};
+static TAPS: [AtomicU32; 4096] = [const { AtomicU32::new(0) }; 4096];
+static SIZE: AtomicU32 = AtomicU32::new(0);
+pub(crate) fn prepare_photo(lane: usize, stride: usize, width: usize, height: usize) {
+    if width == 0 || width > 4096 || height == 0 || height > 4096 {
+        return;
+    }
+    let scale = (1672 * 65536 / width).min(941 * 65536 / height);
+    for x in (lane..width).step_by(stride) {
+        let q = ((1672 * 65536 - width * scale + (2 * x + 1) * scale) / 2)
+            .saturating_sub(32768)
+            .min(1671 * 65536);
+        TAPS[x].store(q as u32 + 1, Ordering::Release);
+    }
+    SIZE.store((width * 65536 + height) as u32, Ordering::Release);
+}
 pub fn picture(c: &mut Canvas<'_>, dest: Rect) {
     static RGB: &[u8; 1672 * 941 * 3] = include_bytes!("../../build/strait.rgb");
     cover(c, dest, 1672, 941, RGB);
@@ -91,11 +109,27 @@ pub fn cover(c: &mut Canvas<'_>, dest: Rect, w: usize, h: usize, data: &[u8]) {
         u32::from_be_bytes([0, data[i], data[i + 1], data[i + 2]])
     };
     let r = c.visible(dest);
+    let cached = w == 1672
+        && h == 941
+        && dest.w <= 4096
+        && dest.h <= 4096
+        && SIZE.load(Ordering::Acquire) == (dest.w * 65536 + dest.h) as u32;
     let blend = crate::graphics::color::mix;
     for y in r.y..r.bottom() {
         let (a, b, fy) = axis(y - dest.y, h, dest.h);
         for x in r.x..r.right() {
-            let (u, v, fx) = axis(x - dest.x, w, dest.w);
+            let col = x - dest.x;
+            let tap = if cached {
+                TAPS[col as usize].load(Ordering::Acquire)
+            } else {
+                0
+            };
+            let (u, v, fx) = if tap == 0 {
+                axis(col, w, dest.w)
+            } else {
+                let q = (tap - 1) as usize;
+                (q >> 16, ((q >> 16) + 1).min(w - 1), (q >> 8) as u8)
+            };
             let row = |j| blend(at(u, j), at(v, j), fx);
             c.pixel(x, y, blend(row(a), row(b), fy));
         }

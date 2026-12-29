@@ -64,12 +64,9 @@ impl<'a> Terminal<'a> {
         self.ink = WHITE;
     }
     pub fn banner(&mut self) {
-        self.show(SKY,"  /==\\   Bız OS Kernel v0.8.4\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
+        self.show(SKY,"  /==\\   Bız OS Kernel v0.15.0\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
         self.show(MINT, "System initialized successfully.\n");
-        self.show(
-            WHITE,
-            "Type 'help' to see available commands.\nKeyboard: US (PS/2)\n\n",
-        );
+        self.show(WHITE, "Type 'help' to see available commands.\n\n");
     }
     pub fn prompt(&mut self) {
         self.show(MINT, "biz@os");
@@ -128,8 +125,8 @@ impl Write for Terminal<'_> {
 impl Terminal<'_> {
     pub fn windowed(&mut self) {
         self.history = Some(VecDeque::with_capacity(2048));
-        self.show(SKY, "Bız Terminal  /  v0.8.4\n");
-        self.show(WHITE, "Komut listesi için help yazın.  US klavye\n\n");
+        self.show(SKY, "Bız Terminal  /  v0.15.0\n");
+        self.show(WHITE, "Komut listesi için help yazın.\n\n");
         self.prompt();
     }
     fn record(&mut self, ch: char) {

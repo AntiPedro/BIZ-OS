@@ -26,6 +26,8 @@ enum Prompt {
     Discard(bool),
 }
 pub struct Files {
+    pub(super) guest: bool,
+    pub(super) web: super::browser::Browser,
     pub(super) fs: RamFs,
     pub(super) dir: Id,
     pub(super) picked: Vec<Id>,
@@ -54,6 +56,8 @@ pub struct Files {
 impl Default for Files {
     fn default() -> Self {
         Self {
+            guest: false,
+            web: Default::default(),
             fs: crate::biz::volume(),
             dir: ROOT,
             picked: Vec::new(),
@@ -171,11 +175,20 @@ impl Files {
             self.goto(id);
             return Some(App::Files);
         }
+        if e.name.ends_with(".html") || e.name.ends_with(".htm") {
+            let path = self.fs.path(id).ok()?;
+            self.web.visit(&self.fs, &path);
+            return Some(App::Web);
+        }
         if e.name.ends_with(".ppm") {
             self.locate(id);
             return Some(App::Files);
         }
         if e.name.ends_with(".biz") {
+            if self.guest {
+                self.status = "Misafir uygulama çalıştıramaz.";
+                return None;
+            }
             self.status = match crate::biz::open(&self.fs, id) {
                 Ok(_) => "Uygulama başlatıldı.",
                 Err(reason) => reason,

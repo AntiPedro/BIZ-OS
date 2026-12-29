@@ -16,8 +16,9 @@ pub enum App {
     Files,
     Text,
     Tasks,
+    Web,
 }
-pub const APPS: [App; 11] = [
+pub const APPS: [App; 12] = [
     App::Terminal,
     App::About,
     App::Info,
@@ -29,10 +30,12 @@ pub const APPS: [App; 11] = [
     App::Files,
     App::Text,
     App::Tasks,
+    App::Web,
 ];
 impl App {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Web => "Bız Web",
             Self::Tasks => "Görev Yöneticisi",
             Self::Files => "Dosyalar",
             Self::Text => "Bız Text",
@@ -87,7 +90,8 @@ impl Manager {
         } else {
             let (width, height) = if matches!(
                 a,
-                App::Folders
+                App::Web
+                    | App::Folders
                     | App::Photos
                     | App::Launcher
                     | App::Files

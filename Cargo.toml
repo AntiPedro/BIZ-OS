@@ -1,6 +1,6 @@
 [package]
 name = "biz-os"
-version = "0.8.4"
+version = "0.15.0"
 edition = "2021"
 publish = false
 
@@ -11,3 +11,8 @@ panic = "abort"
 fault-tests = []
 disk-tests = []
 scheduler-tests = []
+
+net-tests = ["dep:smoltcp"]
+
+[dependencies]
+smoltcp = { optional = true, version = "=0.11.0", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-dns"] }

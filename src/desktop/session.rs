@@ -14,6 +14,7 @@ use alloc::{collections::VecDeque, format, string::String};
 #[derive(Default)]
 pub(super) struct Session {
     history: VecDeque<String>,
+    pub(super) guest: bool,
     pub panel: bool,
     locked: bool,
     pin: Option<[u8; 4]>,
@@ -22,6 +23,19 @@ pub(super) struct Session {
     retry: u64,
 }
 impl Session {
+    pub(super) fn owner(&self) -> bool {
+        !self.guest
+    }
+    pub(super) fn name(&self) -> &'static str {
+        if self.guest {
+            "guest"
+        } else {
+            "owner"
+        }
+    }
+    pub(super) fn secured(&self) -> bool {
+        self.pin.is_some()
+    }
     pub fn push(&mut self, text: &str) {
         if self.history.len() == 8 {
             self.history.pop_front();
@@ -84,7 +98,14 @@ impl Session {
         c.shadow(card, 22, 12);
         c.lens(card, 22, 0x101725, |_| 0);
         c.round(card, 22, 0x111823, 193);
-        center(c, x, y - 57, "Bız OS   /   Misafir", 0xffffff, Face::Title);
+        center(
+            c,
+            x,
+            y - 57,
+            &format!("Bız OS   /   {}", self.name()),
+            0xffffff,
+            Face::Title,
+        );
         let msg = if now < self.retry {
             "Yanlış PIN. Üç saniye bekleyin."
         } else if self.locked {
@@ -190,7 +211,7 @@ impl Desktop<'_> {
                     _ => continue,
                 }
                 refresh = true;
-            } else if crate::system::input(0x64) & 1 == 0 {
+            } else if input.idle() && (input.ps2 || crate::timer::ticks() > 0) {
                 // IRQ0 is enabled and continues scheduling jobs while locked.
                 unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
             }

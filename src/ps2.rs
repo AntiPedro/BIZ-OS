@@ -54,6 +54,9 @@ pub fn mouse_id() -> Option<u8> {
 }
 
 pub fn init() -> Option<Option<u8>> {
+    if input(0x64) == 0xff {
+        return None;
+    }
     // Quiesce both ports before reading the controller configuration.
     write(0x64, 0xad)?;
     write(0x64, 0xa7)?;
@@ -73,6 +76,13 @@ pub fn init() -> Option<Option<u8>> {
         write(0x64, 0xa7)?;
     }
     write(0x64, 0xae)?;
-    write(0x60, 0xf4)?;
-    (response(false) == Some(0xfa)).then_some(mouse)
+    for _ in 0..3 {
+        write(0x60, 0xf4)?;
+        match response(false) {
+            Some(0xfa) => return Some(mouse),
+            Some(0xfe) => continue,
+            _ => break,
+        }
+    }
+    None
 }

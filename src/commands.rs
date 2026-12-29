@@ -11,7 +11,7 @@ pub fn run(
     sys: &mut System,
     frames: &mut memory::Frames,
     input: &mut crate::input::Input,
-    fs: &crate::vfs::RamFs,
+    fs: &mut crate::vfs::RamFs,
 ) {
     let line = line.trim_start();
     let (cmd, args) = line.split_once(' ').unwrap_or((line, ""));
@@ -20,6 +20,7 @@ pub fn run(
         "help" => {
             term.show(SKY, "Available commands\n");
             term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\nrun sum.biz\n");
+            term.show(WHITE,"ls cat mkdir write web browse calc beep apps install\nsync whoami profile owner | profile guest\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
         "run" if args.trim().ends_with(".biz") => match crate::biz::run(fs, args.trim()) {
@@ -62,10 +63,14 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.8.4\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.15.0\n"),
         "info" => term.show(
             WHITE,
-            "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n",
+            if input.ps2 {
+                "Bız OS / x86_64 / UEFI / Limine\nPS/2 polling / US keyboard\n"
+            } else {
+                "Bız OS / x86_64 / UEFI / Limine\nCOM1 fallback\n"
+            },
         ),
         "memory" => {
             let _ = writeln!(term,
@@ -124,6 +129,6 @@ pub fn run(
             term.show(RED, "Q35 power request did not complete.\n");
         }
         "panic" => panic!("Controlled terminal panic"),
-        _ => term.show(RED, "Unknown command. Type 'help'.\n"),
+        _ => crate::tools::command(term, fs, cmd, args),
     }
 }

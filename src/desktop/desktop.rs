@@ -1,7 +1,6 @@
 use super::{
     dock::Dock,
     menu_bar::{self, Menu},
-    theme::{self, THEMES},
     window_manager::{App, Manager},
 };
 use crate::{
@@ -23,10 +22,11 @@ use crate::{
 use core::fmt::Write;
 
 pub(super) struct Desktop<'a> {
+    pub(super) parked: Option<alloc::boxed::Box<super::profiles::Profile>>,
     pub(super) session: super::session::Session,
     pub(super) interaction: super::interaction::Interaction,
     pub(super) prefs: super::preferences::Prefs,
-    motion: super::animation::Animator,
+    pub(super) motion: super::animation::Animator,
     pub(super) tasks: super::tasks::Tasks,
     pub(super) files: super::files::Files,
     pub(super) library: super::library::Library,
@@ -40,9 +40,10 @@ pub(super) struct Desktop<'a> {
     pub(super) editor: Editor,
     pub(super) ram: u64,
     pub(super) free: u64,
+    pub(super) ps2: bool,
     pub(super) mouse: bool,
     pub(super) dock: Dock,
-    hover: Option<App>,
+    pub(super) hover: Option<App>,
     pub(super) time: Option<(u8, u8, u8)>,
 }
 impl Desktop<'_> {
@@ -211,6 +212,7 @@ pub fn run(
     input.mouse.state.y = bounds.h / 2;
     term.windowed();
     let mut d = Desktop {
+        parked: None,
         session: Default::default(),
         bounds,
         wm: Manager::default(),
@@ -228,6 +230,7 @@ pub fn run(
         editor: Editor::default(),
         ram: frames.mapped,
         free: frames.usable - frames.used,
+        ps2: input.ps2,
         mouse: input.mouse.id.is_some(),
         dock: Dock::default(),
         hover: None,
@@ -241,7 +244,24 @@ pub fn run(
         bounds.h
     );
     let mut pointer = input.mouse.state;
-    theme::wallpaper(c, THEMES[0]);
+    let mut saved = [0; 16];
+    let mut volume = crate::storage::Volume::open(frames, &mut d.files.fs, &mut saved);
+    d.import(saved);
+    if !input.ps2 {
+        d.wm.launch(App::Terminal, bounds);
+        let _=writeln!(d.term,"PS/2 bulunamadı. Hyper-V Gen 2 klavyesi desteklenmiyor.\nCOM1 bağlıysa 115200 8N1 ile yazın. Ctrl+T terminali açar.");
+        d.term.prompt();
+    }
+    #[cfg(feature = "net-tests")]
+    if let Some(page) = sys.page.take() {
+        use crate::vfs::{Vfs, ROOT};
+        if let Ok(file) = d.files.fs.create(ROOT, "lab.html", false) {
+            if let Ok(handle) = d.files.fs.open(file, true) {
+                let _ = d.files.fs.write(handle, page.as_bytes());
+            }
+        }
+    }
+    d.wallpaper(c);
     d.paint(c, bounds);
     cursor::draw(c, pointer);
     let mut gpu = graphics::virtio_gpu::Gpu::attach(frames, c);
@@ -394,6 +414,10 @@ pub fn run(
                     dirty = Some(bounds);
                 }
             }
+            Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Web) => {
+                d.files.web.key(&d.files.fs, key);
+                dirty = d.wm.front().map(|w| w.rect);
+            }
             Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Terminal) => {
                 let mut line = d.editor.handle(key);
                 for _ in 0..31 {
@@ -407,14 +431,61 @@ pub fn run(
                 }
                 if let Some(line) = line {
                     d.term.commit_line(&line);
-                    if line.split_whitespace().next() == Some("graphics") {
+                    let command = line.trim();
+                    if !d.session.owner()
+                        && matches!(
+                            command.split_whitespace().next(),
+                            Some("kill" | "shutdown" | "reboot" | "panic" | "sync" | "run")
+                        )
+                    {
+                        let _ = writeln!(d.term, "Permission denied");
+                    } else if command == "sync" {
+                        let msg = match &mut volume {
+                            Some(v) if d.session.owner() => {
+                                if v.save(&d.files.fs, d.export()) {
+                                    "Snapshot committed"
+                                } else {
+                                    "Snapshot failed"
+                                }
+                            }
+                            Some(_) => "Permission denied",
+                            None => "RAM only: no designated volume",
+                        };
+                        let _ = writeln!(d.term, "{msg}");
+                    } else if matches!(
+                        command.split_whitespace().next(),
+                        Some("reboot" | "shutdown")
+                    ) && d.session.owner()
+                        && volume
+                            .as_mut()
+                            .is_some_and(|v| !v.save(&d.files.fs, d.export()))
+                    {
+                        let _ = writeln!(d.term, "Snapshot failed; power action cancelled");
+                    } else if let Some(name) = command.strip_prefix("profile ") {
+                        if d.switch_profile(name, c, input, sys, &mut gpu) {
+                            pointer = input.mouse.state;
+                            dirty = Some(bounds);
+                        }
+                    } else if let Some(path) = command.strip_prefix("web ") {
+                        d.files.web.visit(&d.files.fs, path);
+                        d.wm.launch(App::Web, bounds);
+                        dirty = Some(bounds);
+                    } else if command == "whoami" {
+                        let _ = writeln!(d.term, "Profile {}", d.session.name());
+                    } else if command == "graphics" {
                         input.mouse.state.x = bounds.w / 2;
                         input.mouse.state.y = bounds.h / 2;
                         graphics::test_scene(c, input, sys);
                         pointer = input.mouse.state;
                         dirty = Some(bounds);
                     } else {
-                        commands::run(&mut d.term, &line, sys, frames, input, &d.files.fs)
+                        commands::run(&mut d.term, &line, sys, frames, input, &mut d.files.fs);
+                        if matches!(
+                            command.split_whitespace().next(),
+                            Some("mkdir" | "write" | "install")
+                        ) {
+                            dirty = Some(bounds);
+                        }
                     }
                     d.term.prompt();
                 }
@@ -649,7 +720,7 @@ pub fn run(
             }
         } else {
             // Sleep between PS/2 packets even when a button is held.
-            if crate::system::input(0x64) & 1 == 0 {
+            if input.idle() && (input.ps2 || crate::timer::ticks() > 0) {
                 // IRQ0 is enabled by timer::start and the boot CPU owns input.
                 unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
             } else {

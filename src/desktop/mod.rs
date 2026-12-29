@@ -1,5 +1,6 @@
 mod animation;
 mod apps;
+mod browser;
 mod captions;
 mod controls;
 mod dock;
@@ -9,6 +10,7 @@ mod interaction;
 mod library;
 mod menu_bar;
 mod preferences;
+mod profiles;
 mod search;
 mod session;
 #[path = "desktop.rs"]

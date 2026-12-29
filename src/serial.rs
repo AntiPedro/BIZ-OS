@@ -6,6 +6,10 @@ pub fn init() {
         out(COM + offset, value)
     }
 }
+pub fn available() -> bool {
+    let status = input(COM + 5);
+    status != 0xff && status & 1 != 0
+}
 pub fn send(text: &str) {
     for byte in text.bytes() {
         if !(0..10000).any(|_| input(COM + 5) & 0x20 != 0) {

@@ -23,6 +23,8 @@ fn lpc(offset: u32) -> u32 {
     read32(0xcfc)
 }
 pub struct System {
+    #[cfg(feature = "net-tests")]
+    pub page: Option<alloc::string::String>,
     pub scheduler: crate::scheduler::Scheduler,
     pm: Option<u16>,
     pub clock: crate::timer::Clock,
@@ -37,12 +39,20 @@ impl System {
             None
         };
         Self {
+            #[cfg(feature = "net-tests")]
+            page: None,
             pm,
             scheduler: crate::scheduler::Scheduler::new(),
             clock: crate::timer::Clock::new(pm),
         }
     }
     pub fn service(&mut self) {
+        let deadline = STOP.load(core::sync::atomic::Ordering::Relaxed);
+        if deadline != 0 && crate::timer::ticks() >= deadline {
+            out(0x61, input(0x61) & !3);
+            STOP.store(0, core::sync::atomic::Ordering::Relaxed);
+            crate::serial::send("PIT2 STOP\n");
+        }
         self.clock.sample();
         self.scheduler.run_one();
     }
@@ -95,4 +105,18 @@ pub fn halt() -> ! {
         // Stop this single CPU after a fatal error.
         unsafe { asm!("cli", "hlt") }
     }
+}
+
+// Channel 2 drives only the PC speaker, IRQ0 uses channel 0.
+static STOP: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+pub fn beep() {
+    let divisor = 1193182u32 / 880;
+    out(0x43, 0xb6);
+    out(0x42, divisor as u8);
+    out(0x42, (divisor >> 8) as u8);
+    out(0x61, input(0x61) | 3);
+    STOP.store(
+        crate::timer::ticks() + 15,
+        core::sync::atomic::Ordering::Relaxed,
+    );
 }

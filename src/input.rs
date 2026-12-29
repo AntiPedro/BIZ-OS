@@ -11,17 +11,33 @@ pub enum Event {
 
 pub struct Input {
     pending: Option<Event>,
+    pub ps2: bool,
+    last_cr: bool,
     pub keyboard: Decoder,
     pub mouse: Mouse,
 }
 
 impl Input {
-    pub fn new(size: (usize, usize)) -> Option<Self> {
-        Some(Self {
+    pub fn new(size: (usize, usize)) -> Self {
+        let devices = ps2::init();
+        if devices.is_none() {
+            crate::serial::send("PS/2 unavailable, COM1 fallback\n");
+        }
+        Self {
+            ps2: devices.is_some(),
+            last_cr: false,
             pending: None,
             keyboard: Decoder::default(),
-            mouse: Mouse::new(ps2::init()?, size),
-        })
+            mouse: Mouse::new(devices.flatten(), size),
+        }
+    }
+    pub fn idle(&self) -> bool {
+        self.pending.is_none()
+            && if self.ps2 {
+                crate::system::input(0x64) & 1 == 0
+            } else {
+                !crate::serial::available()
+            }
     }
     pub fn text_layout(&mut self, tr: bool) {
         self.keyboard.turkish = tr;
@@ -43,7 +59,7 @@ impl Input {
                     self.pending = Some(event);
                     break;
                 }
-                None if crate::system::input(0x64) & 1 == 0 => break,
+                None if self.idle() => break,
                 None => {}
             }
         }
@@ -57,7 +73,7 @@ impl Input {
             other => return Some(other),
         };
         for _ in 0..24 {
-            if crate::system::input(0x64) & 1 == 0 {
+            if self.idle() {
                 break;
             }
             match self.poll() {
@@ -74,6 +90,23 @@ impl Input {
     pub fn poll(&mut self) -> Option<Event> {
         if self.pending.is_some() {
             return self.pending.take();
+        }
+        if !self.ps2 {
+            if !crate::serial::available() {
+                return None;
+            }
+            let byte = crate::system::input(0x3f8);
+            let cr = core::mem::replace(&mut self.last_cr, byte == b'\r');
+            return Some(Event::Key(match byte {
+                b'\n' if cr => return None,
+                b'\r' | b'\n' => Key::Enter,
+                8 | 127 => Key::Backspace,
+                9 => Key::Tab,
+                20 => Key::LaunchTerminal,
+                27 => Key::Escape,
+                32..=126 => Key::Text(byte as char),
+                _ => return None,
+            }));
         }
         match ps2::read()? {
             (Port::Keyboard, b) => self.keyboard.decode(b).map(Event::Key),

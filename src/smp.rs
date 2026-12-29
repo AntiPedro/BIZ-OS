@@ -29,6 +29,7 @@ struct Reply {
     count: usize,
     cpus: *const *mut Cpu,
 }
+static SIZE: AtomicUsize = AtomicUsize::new(0);
 static DONE: AtomicUsize = AtomicUsize::new(0);
 static WORKERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -36,11 +37,19 @@ extern "C" fn worker(cpu: *const Cpu) -> ! {
     // Limine passes this CPU's stable boot record after observing entry.
     let lane = unsafe { (*cpu).argument } as usize;
     crate::graphics::font::prepare(lane, WORKERS.load(Ordering::Acquire) + 1);
+    let packed = SIZE.load(Ordering::Acquire);
+    crate::desktop::theme::prepare_photo(
+        lane,
+        WORKERS.load(Ordering::Acquire) + 1,
+        packed >> 32,
+        packed & 0xffff_ffff,
+    );
     DONE.fetch_add(1, Ordering::Release);
     crate::system::halt()
 }
 
-pub fn start() {
+pub fn start((width, height): (usize, usize)) {
+    SIZE.store((width << 32) | height, Ordering::Release);
     let mut aps = [core::ptr::null_mut::<Cpu>(); 7];
     let mut n = 0;
     // Bootloader records remain reserved. No AP shares BSP state other
@@ -67,6 +76,7 @@ pub fn start() {
         }
     }
     crate::graphics::font::prepare(0, n + 1);
+    crate::desktop::theme::prepare_photo(0, n + 1, width, height);
 }
 pub fn report() {
     let _ = writeln!(

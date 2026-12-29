@@ -108,6 +108,8 @@ impl Desktop<'_> {
                 self.window_action([2, 0, 1][i])
             } else if y < r.y + 32 && !self.wm.fullscreen() {
                 self.wm.drag = Some((x - r.x, y - r.y))
+            } else if a == App::Web {
+                self.files.web.click(&self.files.fs, r, x, y);
             } else if a == App::Tasks {
                 self.task_click(r, x, y)
             } else if matches!(a, App::Files | App::Text) {

@@ -3,7 +3,7 @@ set -euo pipefail
 mkdir -p build/root/{boot,EFI/BOOT}
 cp /usr/share/doc/fonts-dejavu-core/copyright build/root/DejaVu-LICENSE.txt
 cp LICENSE assets/tahoe/NOTICE.md build/root/
-cp build/sum.biz build/root/boot/
+cp build/sum.biz build/factor.biz build/root/boot/
 cp build/Inter-OFL.txt build/root/
 cp target/x86_64-unknown-none/release/biz-os build/root/boot/
 mode=${2:-1280x720x32}

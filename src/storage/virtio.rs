@@ -1,5 +1,4 @@
-//! CI-only legacy Virtio PCI, split queue, one request at a time.
-//! The normal kernel never compiles this module.
+//! Only the designated project image is admitted. No discovery of other disks.
 use super::{Block, Fault, Result};
 use crate::{
     memory::{Frames, PAGE},
@@ -40,7 +39,7 @@ pub struct Disk {
 }
 impl Disk {
     pub fn attach(frames: &mut Frames) -> Result<Self> {
-        if pci(0) != 0x1001_1af4 {
+        if !cfg!(feature = "disk-tests") || pci(0) != 0x1001_1af4 {
             return Err(Fault::Device);
         }
         let bar = pci(0x10);
@@ -64,7 +63,7 @@ impl Disk {
         write16(port + 14, 0);
         if read16(port + 12) != 128
             || read32(port + 8) != 0
-            || read32(port + 20) != 16384
+            || read32(port + 20) != 8_388_608
             || read32(port + 24) != 0
         {
             return Err(Fault::Device);
@@ -101,7 +100,7 @@ impl Disk {
         Ok(disk)
     }
     fn request(&mut self, kind: u32, sector: u64, data: &mut [u8; 512]) -> Result<()> {
-        if !self.ready || sector >= 16384 || (kind == 1 && sector >= 512) {
+        if !self.ready || sector >= 8_388_608 || (kind == 1 && !(16424..17448).contains(&sector)) {
             return Err(Fault::Device);
         }
         self.ready = false;

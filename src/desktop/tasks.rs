@@ -98,7 +98,9 @@ impl Desktop<'_> {
             if !action(row(r, i, false)).contains(x, y) {
                 continue;
             }
-            if task.stoppable() {
+            if task.stoppable() && !self.session.owner() {
+                self.tasks.message = "Misafir görev durduramaz.";
+            } else if task.stoppable() {
                 self.tasks.message = if process::kill(task.pid).is_ok() {
                     let _ = writeln!(serial::Log, "TASK STOP PID={}", task.pid);
                     "Görev sonlandırıldı."

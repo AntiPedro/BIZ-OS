@@ -44,6 +44,19 @@ pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
         App::Files => 8,
         App::Text => 9,
         App::Tasks => 10,
+        App::Web => {
+            let mid = (r.x + r.w / 2, r.y + r.h / 2);
+            let a = r.w / 3;
+            c.round(r, r.w / 4, 0x236fa9, 255);
+            for x in [-a / 2, 0, a / 2] {
+                c.stroke((mid.0 + x, mid.1 - a), (mid.0 + x, mid.1 + a), 1, 0xe0f6ff);
+            }
+            for y in [-a / 2, 0, a / 2] {
+                c.stroke((mid.0 - a, mid.1 + y), (mid.0 + a, mid.1 + y), 1, 0xe0f6ff);
+            }
+            c.circle(mid.0, mid.1, a as u16, 0xffffff);
+            return;
+        }
     };
     paint(c, index, r);
 }

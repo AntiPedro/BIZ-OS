@@ -404,7 +404,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.8.4")
+    check(vm, log, "version", "Bız OS Kernel v0.15.0")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -456,7 +456,7 @@ def pixels(vm, log, width, height, name):
                 if not (name == "mode-1366x768" and expected == (1366, 768)
                         and height == 768 and width in (1360, 1368)):
                     raise AssertionError(f"Expected {expected}, got {detail}")
-            if name.startswith("mode-") or name in ("light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -535,7 +535,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.8.4")
+    check(vm, log, "version", "Bız OS Kernel v0.15.0")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -585,18 +585,41 @@ def native_release(vm, log, boot):
                            f"animation_fps={frames*100/ticks:.2f} mean_render_ms={cost*10/frames:.2f}")
             if command == "f1" and i == 0:
                 pixels(vm, log, 1920, 1080, "terminal-window")
-                check(vm, log, "version", "Bız OS Kernel v0.8.4")
+                check(vm, log, "version", "Bız OS Kernel v0.15.0")
             time.sleep(0.3)
     Path("build/render-1080p-timings.txt").write_text("\n".join(samples)+"\n")
     print(*samples, sep="\n")
 
 
 def main():
+    import os
     log = Path(sys.argv[1])
     log.touch()
     with subprocess.Popen(sys.argv[2:], stdin=subprocess.PIPE,
                           stdout=subprocess.DEVNULL) as vm:
         try:
+            if sys.argv[-1].endswith("file=build/serial.iso"):
+                import socket
+                with socket.socket(socket.AF_UNIX) as uart:
+                    for _ in range(100):
+                        try:
+                            uart.connect(str(log.parent / "com.sock"))
+                            break
+                        except (FileNotFoundError, ConnectionRefusedError):
+                            time.sleep(0.05)
+                    else:
+                        raise RuntimeError("COM1 socket missing")
+                    boot = expect(vm, log, 0, READY, 90)
+                    if "PS/2 unavailable, COM1 fallback" not in boot:
+                        raise AssertionError("Missing keyboard fallback")
+                    offset = log.stat().st_size
+                    for byte in b"versiox\x08n\r":
+                        uart.sendall(bytes([byte]))
+                        time.sleep(0.12)
+                    expect(vm, log, offset, "Bız OS Kernel v0.15.0")
+                    monitor(vm, "quit")
+                    vm.wait(timeout=10)
+                return
             boot = expect(vm, log, 0, READY, 90)
             for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP OK", "SCHEDULER READY"):
                 if marker not in boot:
@@ -604,8 +627,20 @@ def main():
             if sys.argv[-1].endswith("file=build/biz-os.iso"):
                 native_release(vm, log, boot)
                 return
+            if sys.argv[-1].endswith("file=build/network.iso"):
+                if "DNS A OK" not in boot or "BIZ HTTP OK" not in boot:
+                    raise AssertionError("DNS or TCP/HTTP fixture failed")
+                hotkey(vm, log)
+                check(vm, log, [*"browse","spc",*"lab","dot",*"html"], "BIZ HTTP OK")
+                offset = log.stat().st_size
+                enter(vm, [*"web","spc",*"lab","dot",*"html"])
+                expect(vm, log, offset, "WEB PAGE LOADED")
+                expect(vm, log, offset, "FOCUS Web")
+                expect(vm, log, offset, "FADE END")
+                pixels(vm, log, 1280, 720, "web")
+                return
             if sys.argv[-1].endswith("file=build/parallel.iso"):
-                for marker in ("SMP FONT workers=1 completed=1", "VIRTIO GPU SCANOUT OK"):
+                for marker in ("SMP FONT workers=1 completed=1", "GPU XRGB DMA READY", "VIRTIO GPU SCANOUT OK"):
                     if marker not in boot:
                         raise AssertionError(marker)
                 for key, marker, shot in [
@@ -631,7 +666,21 @@ def main():
                 monitor(vm, "mouse_move 33 -22")
                 expect(vm, log, offset, "DESK 433 278 0")
                 hotkey(vm, log)
-                check(vm, log, "version", "Bız OS Kernel v0.8.4")
+                check(vm, log, "version", "Bız OS Kernel v0.15.0")
+                check(vm, log, "whoami", "Profile owner")
+                check(vm, log, [*"profile","spc",*"guest"], "Profile guest")
+                check(vm, log, "sync", "Permission denied")
+                offset = log.stat().st_size
+                enter(vm, [*"profile","spc",*"owner"])
+                expect(vm, log, offset, "SESSION LOCKED")
+                enter(vm, "2468")
+                expect(vm, log, offset, "Profile owner")
+                offset = log.stat().st_size
+                check(vm, log, "beep", "PIT channel 2 programmed")
+                expect(vm, log, offset, "PIT2 STOP")
+                time.sleep(0.4)
+                monitor(vm, "quit")
+                vm.wait(timeout=10)
                 if "GPU MIRROR STOPPED" in log.read_text(errors="replace"):
                     raise AssertionError("Secondary display stopped")
                 return
@@ -706,13 +755,30 @@ def main():
                     raise AssertionError(report)
                 return
             if sys.argv[-1].endswith("file=build/storage.iso"):
-                if "TRANSFER TRASH OK" not in boot or "VFS OK" not in boot or "DISK COMMIT OK" not in boot or "VIRTIO OK" not in boot:
-                    raise AssertionError(boot)
+                for marker in ("TRANSFER TRASH OK","VFS OK","FAT32 VOLUME READY"):
+                    if marker not in boot:
+                        raise AssertionError(marker)
+                hotkey(vm, log)
+                if os.environ.get("BIZ_RECOVERY") == "1":
+                    if "DISK REOPEN" not in boot:
+                        raise AssertionError("No valid snapshot found")
+                    check(vm, log, [*"cat","spc",*"docs","slash",*"note"], "first")
+                    return
+                check(vm, log, [*"mkdir","spc",*"docs"], "Directory created")
+                for content in ("first", "second"):
+                    check(vm, log, [*"write","spc",*"docs","slash",*"note","spc",*content], "File written")
+                    check(vm, log, "sync", "Snapshot committed")
                 offset = log.stat().st_size
                 monitor(vm, "system_reset")
                 again = expect(vm, log, offset, READY, 90)
-                if "DISK REOPEN" not in again or "VIRTIO OK" not in again:
+                if "DISK REOPEN" not in again:
                     raise AssertionError(again)
+                hotkey(vm, log)
+                check(vm, log, [*"cat","spc",*"docs","slash",*"note"], "second")
+                check(vm, log, [*"browse","spc",*"docs","slash",*"note"], "second")
+                check(vm, log, [*"calc","spc","6","spc","shift-8","spc","7"], "Result 42")
+                check(vm, log, [*"install","spc",*"factor","dot",*"biz"], "Installed")
+                check(vm, log, [*"run","spc",*"factor","dot",*"biz"], "Started PID")
                 return
             if sys.argv[-1].endswith("file=build/probes.iso"):
                 hotkey(vm, log)
@@ -727,11 +793,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.8.4\n")
+            check(vm, log, "version", "Bız OS Kernel v0.15.0\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8.4")
-            check(vm, log, ["up"], "Bız OS Kernel v0.8.4")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.15.0")
+            check(vm, log, ["up"], "Bız OS Kernel v0.15.0")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

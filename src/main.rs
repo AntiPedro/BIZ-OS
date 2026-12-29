@@ -14,17 +14,19 @@ mod interrupts;
 mod keyboard;
 mod memory;
 mod mouse;
+#[cfg(feature = "net-tests")]
+mod network;
 mod paging;
 mod process;
 mod ps2;
 mod scheduler;
 mod serial;
 mod smp;
-#[cfg(feature = "disk-tests")]
 mod storage;
 mod system;
 mod terminal;
 mod timer;
+mod tools;
 mod ui;
 mod user;
 mod vfs;
@@ -99,9 +101,9 @@ fn panic(info: &PanicInfo) -> ! {
 pub extern "C" fn _start() -> ! {
     serial::init();
     interrupts::init();
-    smp::start();
     let mut sys = system::System::new();
     let display = screen().expect("No supported framebuffer");
+    smp::start(display.dimensions());
     // This is the only allocator initialization, on the boot CPU.
     let mut frames = unsafe { memory::Frames::init() };
     frames.check();
@@ -116,18 +118,25 @@ pub extern "C" fn _start() -> ! {
     #[cfg(feature = "disk-tests")]
     {
         vfs::check();
-        storage::check(&mut frames);
     }
+    #[cfg(feature = "net-tests")]
+    network::probe(&mut frames, &mut sys.page);
     let mut term = Terminal::new(display);
-    let mut input = Input::new(display.dimensions()).expect("PS/2 keyboard initialization failed");
+    let mut input = Input::new(display.dimensions());
     display.describe(&mut serial::Log);
     if let Some(mut canvas) = graphics::canvas::Canvas::capture(display, &mut frames) {
         smp::report();
         desktop::run(&mut canvas, term, &mut input, &mut sys, &mut frames)
     }
     serial::send("Desktop buffers unavailable, using text mode\n");
-    let fs = biz::volume();
+    let mut fs = biz::volume();
     term.banner();
+    if !input.ps2 {
+        term.show(
+            terminal::GOLD,
+            "PS/2 unavailable. Connect COM1 115200 8N1.\n",
+        );
+    }
     let mut editor = editor::Editor::default();
     term.prompt();
     serial::send("\nTERMINAL READY\n");
@@ -137,7 +146,7 @@ pub extern "C" fn _start() -> ! {
             if let Some(line) = editor.handle(key) {
                 term.redraw(&line, line.len());
                 term.submit();
-                commands::run(&mut term, &line, &mut sys, &mut frames, &mut input, &fs);
+                commands::run(&mut term, &line, &mut sys, &mut frames, &mut input, &mut fs);
                 term.prompt();
             } else {
                 term.redraw(&editor.line, editor.cursor);
