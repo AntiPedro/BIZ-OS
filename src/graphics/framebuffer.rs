@@ -32,7 +32,9 @@ impl Screen {
                 .checked_mul(self.pitch)
                 .is_some_and(|n| n <= isize::MAX as usize)
             && [self.red_size, self.green_size, self.blue_size] == [8; 3]
-            && [self.red, self.green, self.blue].iter().all(|&s| s <= 24)
+            && [self.red, self.green, self.blue]
+                .iter()
+                .all(|&s| s <= 24 && s.is_multiple_of(8))
             && self.red.abs_diff(self.green) >= 8
             && self.red.abs_diff(self.blue) >= 8
             && self.green.abs_diff(self.blue) >= 8

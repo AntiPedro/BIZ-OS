@@ -1,3 +1,4 @@
+mod animation;
 mod apps;
 mod controls;
 mod dock;

@@ -146,6 +146,21 @@ def desktop(vm, log, width, height):
             point = first + dx, tray_y + dy
             if restored(*point) != shot(*point):
                 raise AssertionError(f"Dock left a trail at {point}")
+    # Warm the window vector, then repeat the same open/close workload.
+    samples = []
+    for _ in range(5):
+        ax,ay,_,_ = launch(7,"About")
+        start = log.stat().st_size
+        if "CLOSED" not in click(ax+17,ay+16):
+            raise AssertionError("Close during allocation probe")
+        expect(vm,log,start,"COMPOSITOR IDLE ")
+        expect(vm,log,start,"FADE END")
+        report=log.read_bytes()[start:].decode("utf-8",errors="replace")
+        samples.append(tuple(map(int,re.findall(r"COMPOSITOR IDLE (\d+) (\d+)",report)[-1])))
+    move(width//2,height//2)
+    time.sleep(0.5)
+    if len(set(samples[1:])) != 1:
+        raise AssertionError(f"Heap or frame growth during repeated close: {samples}")
     # Reorder without opening, check the new slot, then restore it.
     for src, dest in [(2, 3), (3, 2)]:
         move(first + src * step, dock_y)
@@ -337,11 +352,14 @@ def desktop(vm, log, width, height):
     move(x + 18, y + 16)
     if "EDGE RESIZE" not in button(0):
         raise AssertionError("Resize handle failed")
-    for _ in range(2):
+    for index in range(2):
         start = log.stat().st_size
         monitor(vm, "sendkey f11 30")
         expect(vm, log, start, "FULLSCREEN TOGGLE")
-        time.sleep(0.2)
+        expect(vm, log, start, "FADE START")
+        expect(vm, log, start, "FADE END")
+        if index == 0 and pixels(vm, log, width, height, "fullscreen")(17, 16) != "ff605c":
+            raise AssertionError("Fullscreen window did not cover menu bar")
     move(left + 120, top + 18)
     button(1)
     move(x + 36, y + 24)
@@ -368,7 +386,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.8")
+    check(vm, log, "version", "Bız OS Kernel v0.8.1")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -384,6 +402,8 @@ def desktop(vm, log, width, height):
 
 
 def pixels(vm, log, width, height, name):
+    if name in {"settings","window","terminal-window","search","folders","files","launcher","context","selection","controls","text","tasks","photos","task-windows","fullscreen"}:
+        time.sleep(0.35)
     path = log.parent / (name + ".ppm")
     try:
         monitor(vm, f"screendump {path}")
@@ -396,7 +416,7 @@ def pixels(vm, log, width, height, name):
                 continue
             if parts[:3] != [b"P6", f"{width} {height}".encode(), b"255"]:
                 raise AssertionError("Unexpected QEMU display mode")
-            if name in ("selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -408,11 +428,11 @@ def pixels(vm, log, width, height, name):
 
 
 def expected_pool_kib(width, height):
-    # One MiB heap, three tables, seven guarded stacks, three private user spaces and two canvas images.
+    # One MiB heap, three tables, seven guarded stacks, three private user spaces and three compositor planes.
     stack_pages = (4 + 3) * 8
     heap_pages = 256
     table_pages = 3 + 3 * 6
-    canvas_pages = (width * height * 4 * 2 + 4095) // 4096
+    canvas_pages = (width * height * 4 * 3 + 4095) // 4096
     return (heap_pages + table_pages + stack_pages + canvas_pages) * 4
 
 
@@ -473,7 +493,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.8")
+    check(vm, log, "version", "Bız OS Kernel v0.8.1")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -487,6 +507,34 @@ def main():
             for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP OK", "SCHEDULER READY"):
                 if marker not in boot:
                     raise AssertionError(marker)
+            mode = re.search(r"file=build/mode-(\d+x\d+)\.iso$", sys.argv[-1])
+            if mode:
+                requested = mode[1]
+                match = re.search(r"Display: (\d+)x(\d+)x32 pitch=(\d+) bytes=(\d+)", boot)
+                if not match:
+                    raise AssertionError(boot)
+                w, h, pitch, size = map(int, match.groups())
+                if pitch < w*4 or pitch%4 or size != pitch*h:
+                    raise AssertionError(match[0])
+                actual = f"{w}x{h}"
+                status = "native" if requested == actual else "fallback"
+                if requested in ("1024x768","1920x1080") and status != "native":
+                    raise AssertionError(f"{requested} booted as {actual}")
+                viewport = re.search(r"VIEWPORT (\d+)x(\d+) scale=(\d+)", boot)
+                vw,vh,scale = map(int, viewport.groups())
+                if (vw,vh) != (w*100//scale,h*100//scale):
+                    raise AssertionError(viewport[0])
+                image = pixels(vm, log, w, h, "mode-"+requested)
+                if len({image(w*i//8,h//2) for i in range(8)})<3:
+                    raise AssertionError("Blank desktop")
+                start = log.stat().st_size
+                monitor(vm, "mouse_move 23 -17")
+                expect(vm, log, start, f"DESK {vw//2+23} {vh//2-17} 0")
+                result = f"{requested} {actual} {status} {viewport[0]}"
+                print(result)
+                with Path("build/render-modes.txt").open("a") as out:
+                    print(result,file=out)
+                return
             if sys.argv[-1].endswith("file=build/scheduler.iso"):
                 for marker in ("SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
                                "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK",
@@ -548,11 +596,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.8\n")
+            check(vm, log, "version", "Bız OS Kernel v0.8.1\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8")
-            check(vm, log, ["up"], "Bız OS Kernel v0.8")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8.1")
+            check(vm, log, ["up"], "Bız OS Kernel v0.8.1")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],
@@ -607,7 +655,13 @@ def main():
             batches = [line for line in serial.splitlines() if line.startswith("RENDER ")]
             if batches:
                 image = Path(sys.argv[-1].split("file=")[-1]).stem
-                Path(f"build/render-{image}.txt").write_text("\n".join(batches) + "\n")
+                summary = []
+                for line in batches:
+                    values = dict((key,int(val)) for key,val in re.findall(r"(\w+)=(\d+)",line))
+                    count = values["batches"]
+                    seconds = max(1,values["elapsed"])/100
+                    summary.append(f"{line} updates_per_s={count/seconds:.2f} mean_render_ms={values['ticks']*10/count:.2f} pixels_per_update={values['pixels']//count}")
+                Path(f"build/render-{image}.txt").write_text("\n".join(summary)+"\n")
             print(serial)
 
 

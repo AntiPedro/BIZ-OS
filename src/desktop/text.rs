@@ -141,7 +141,7 @@ impl Document {
         }
         true
     }
-    pub fn draw(&self, c: &mut Canvas<'_>, r: Rect) {
+    pub fn draw(&self, c: &mut Canvas<'_>, r: Rect, t: super::theme::Theme) {
         let mut starts: Vec<usize> = Vec::with_capacity(self.body.len() + 1);
         starts.push(0);
         let mut x = 0;
@@ -177,10 +177,10 @@ impl Document {
                     200,
                 );
             }
-            font::draw(c, r.x, y, s, 0xf2f3f6, Face::Body);
+            font::draw(c, r.x, y, s, t.ink, Face::Body);
             if row == line {
                 let cx = r.x + font::width(Face::Body, &self.body[start..self.cursor]);
-                c.round(Rect::new(cx, y, 2, 17), 1, 0x68acff, 255);
+                c.round(Rect::new(cx, y, 2, 17), 1, t.accent, 255);
             }
         }
     }

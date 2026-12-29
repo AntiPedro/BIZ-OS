@@ -228,11 +228,5 @@ pub fn picture(c: &mut Canvas<'_>, r: Rect) {
     let w = r.w.min(r.h * 1672 / 941);
     let h = w * 941 / 1672;
     let dest = Rect::new(r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
-    let visible = c.visible(dest);
-    for y in visible.y - dest.y..visible.bottom() - dest.y {
-        for x in visible.x - dest.x..visible.right() - dest.x {
-            let index = (y * 941 / h) * 1672 + x * 1672 / w;
-            c.pixel(dest.x + x, dest.y + y, theme::photo(index as usize));
-        }
-    }
+    theme::picture(c, dest);
 }

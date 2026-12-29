@@ -2,7 +2,7 @@ use super::framebuffer::Screen;
 use crate::memory::{Frame, Frames, PAGE};
 use alloc::vec::Vec;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,
@@ -22,6 +22,19 @@ impl Rect {
     pub fn contains(self, x: i32, y: i32) -> bool {
         (self.x..self.right()).contains(&x) && (self.y..self.bottom()).contains(&y)
     }
+    pub fn union(self, b: Self) -> Self {
+        let x = self.x.min(b.x);
+        let y = self.y.min(b.y);
+        Self::new(
+            x,
+            y,
+            self.right().max(b.right()) - x,
+            self.bottom().max(b.bottom()) - y,
+        )
+    }
+    pub fn pad(self, n: i32) -> Self {
+        Self::new(self.x - n, self.y - n, self.w + 2 * n, self.h + 2 * n)
+    }
     pub fn intersect(self, b: Self) -> Self {
         let x = self.x.max(b.x);
         let y = self.y.max(b.y);
@@ -37,7 +50,7 @@ impl Rect {
 const PIXELS: usize = PAGE as usize / 4;
 pub struct Canvas<'a> {
     pub screen: &'a Screen,
-    pages: Vec<Frame>,
+    pages: [Vec<Frame>; 3],
     offset: u64,
     count: usize,
     pub bounds: Rect,
@@ -50,21 +63,25 @@ impl<'a> Canvas<'a> {
     pub fn capture(screen: &'a Screen, frames: &mut Frames) -> Option<Self> {
         let (w, h) = screen.dimensions();
         let count = w.checked_mul(h)?;
-        let n = count.checked_mul(2)?.div_ceil(PIXELS);
-        // Reserve at most 24 KiB of the heap for page handles.
-        if n > 3072 || frames.usable - frames.used < n as u64 * PAGE {
+        let n = count.checked_mul(3)?.div_ceil(PIXELS);
+        // Heap allocations cannot span 64 KiB banks. Each bank holds
+        // 8192 page tokens, enough for one 3840x2160 RGBA plane.
+        if count > 8192 * PIXELS || frames.usable - frames.used < n as u64 * PAGE {
             return None;
         }
-        let mut pages = Vec::new();
-        pages.try_reserve_exact(n).ok()?;
-        for _ in 0..n {
+        let mut pages = [Vec::new(), Vec::new(), Vec::new()];
+        for (i, bank) in pages.iter_mut().enumerate() {
+            bank.try_reserve_exact(n.saturating_sub(i * 8192).min(8192))
+                .ok()?;
+        }
+        for i in 0..n {
             let Some(frame) = frames.take() else {
-                for page in pages {
+                for page in pages.into_iter().flatten() {
                     frames.release(page)
                 }
                 return None;
             };
-            pages.push(frame);
+            pages[i / 8192].push(frame);
         }
         let bounds = Rect::new(0, 0, w as i32, h as i32);
         let mut c = Self {
@@ -86,7 +103,8 @@ impl<'a> Canvas<'a> {
     }
 
     fn address(&self, i: usize) -> *mut u32 {
-        let page = &self.pages[i / PIXELS];
+        let n = i / PIXELS;
+        let page = &self.pages[n / 8192][n % 8192];
         ((self.offset + page.address()) as *mut u32).wrapping_add(i % PIXELS)
     }
     fn store(&mut self, i: usize, value: u32) {
@@ -130,6 +148,25 @@ impl<'a> Canvas<'a> {
             (y as usize * h).div_ceil(self.bounds.h as usize),
         )
     }
+    fn resample(&self, x: usize, y: usize) -> u32 {
+        let (w, h) = self.screen.dimensions();
+        let stride = self.bounds.w as usize;
+        let rows = self.bounds.h as usize;
+        if (stride, rows) == (w, h) {
+            return self.load(y * w + x);
+        }
+        let axis = |v: usize, n: usize, out: usize| {
+            let q = ((2 * v + 1) * 128 * n / out)
+                .saturating_sub(128)
+                .min((n - 1) * 256);
+            (q / 256, (q / 256 + 1).min(n - 1), q as u8)
+        };
+        let (x0, x1, fx) = axis(x, stride, w);
+        let (y0, y1, fy) = axis(y, rows, h);
+        let mix = super::color::mix;
+        let row = |j| mix(self.load(j * stride + x0), self.load(j * stride + x1), fx);
+        mix(row(y0), row(y1), fy)
+    }
     pub fn present(&self, area: Rect) {
         let r = self.bounds.intersect(area);
         if r.w == 0 || r.h == 0 {
@@ -137,13 +174,12 @@ impl<'a> Canvas<'a> {
         }
         let (w, h) = self.screen.dimensions();
         if w != self.bounds.w as usize || h != self.bounds.h as usize {
+            let r = self.bounds.intersect(r.pad(1));
             let (left, top) = self.physical(r.x, r.y);
             let (right, bottom) = self.physical(r.right(), r.bottom());
             for y in top..bottom {
-                let row = y * self.bounds.h as usize / h * self.bounds.w as usize;
                 for x in left..right {
-                    self.screen
-                        .write_raw(x, y, self.load(row + x * self.bounds.w as usize / w));
+                    self.screen.write_raw(x, y, self.resample(x, y));
                 }
             }
             return;
@@ -163,7 +199,7 @@ impl<'a> Canvas<'a> {
                     .write_raw(x, y, self.load(self.count + y * w + x));
             }
         }
-        for page in self.pages {
+        for page in self.pages.into_iter().flatten() {
             frames.release(page)
         }
     }
@@ -172,8 +208,44 @@ impl<'a> Canvas<'a> {
 impl Canvas<'_> {
     // Reuse the second half of the frame pool as an immutable wallpaper cache.
     pub fn cache_background(&mut self) {
-        for i in 0..self.count {
+        for i in 0..(self.bounds.w * self.bounds.h) as usize {
             self.store(i + self.count, self.load(i))
+        }
+    }
+    // One reusable transition surface. Only the active window or overlay
+    // needs a snapshot, so opening multiple windows doesn't grow the heap.
+    pub fn snapshot(&mut self, r: Rect) {
+        let r = self.bounds.intersect(r);
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let i = (y * self.bounds.w + x) as usize;
+                self.store(2 * self.count + i, self.load(i));
+            }
+        }
+    }
+    pub fn composite(&mut self, src: Rect, dest: Rect, opacity: u8) {
+        if opacity == 0 {
+            return;
+        }
+        let area = self.visible(dest);
+        for y in area.y..area.bottom() {
+            let sy = src.y + y - dest.y;
+            for x in area.x..area.right() {
+                let sx = src.x + x - dest.x;
+                if !self.bounds.contains(sx, sy) {
+                    continue;
+                }
+                let i = (y * self.bounds.w + x) as usize;
+                let p = self.load(2 * self.count + (sy * self.bounds.w + sx) as usize);
+                self.store(
+                    i,
+                    if opacity == 255 {
+                        p
+                    } else {
+                        super::color::mix(self.load(i), p, opacity)
+                    },
+                );
+            }
         }
     }
     pub fn blend(&mut self, x: i32, y: i32, rgb: u32, alpha: u8) {
@@ -379,17 +451,16 @@ impl Canvas<'_> {
     }
 }
 impl Canvas<'_> {
-    pub(super) fn overlay(&self, x: i32, y: i32, rgb: u32, alpha: u8) {
-        if self.bounds.contains(x, y) {
-            let bg = self.load((y * self.bounds.w + x) as usize);
-            let (left, top) = self.physical(x, y);
-            let (right, bottom) = self.physical(x + 1, y + 1);
-            let pixel = super::color::mix(bg, self.screen.color(rgb), alpha);
-            for py in top..bottom {
-                for px in left..right {
-                    self.screen.write_raw(px, py, pixel);
-                }
-            }
+    pub(super) fn cursor_bounds(&self, r: Rect) -> (usize, usize, usize, usize) {
+        let (left, top) = self.physical(r.x, r.y);
+        let (right, bottom) = self.physical(r.right(), r.bottom());
+        (left, top, right - left, bottom - top)
+    }
+    pub(super) fn overlay(&self, x: usize, y: usize, rgb: u32, alpha: u8) {
+        let (w, h) = self.screen.dimensions();
+        if x < w && y < h {
+            let pixel = super::color::mix(self.resample(x, y), self.screen.color(rgb), alpha);
+            self.screen.write_raw(x, y, pixel);
         }
     }
 }

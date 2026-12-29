@@ -54,6 +54,11 @@ pub struct Window {
     restore: Option<Rect>,
     full: Option<Rect>,
 }
+impl Window {
+    pub fn is_full(&self) -> bool {
+        self.full.is_some()
+    }
+}
 #[derive(Default)]
 pub struct Manager {
     pub windows: Vec<Window>,

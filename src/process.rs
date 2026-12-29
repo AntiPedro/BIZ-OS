@@ -40,6 +40,7 @@ struct Slot {
     state: State,
     sp: usize,
     cuts: u64,
+    samples: u64,
     fault: u64,
     last_call: u64,
     name: [u8; 40],
@@ -50,6 +51,7 @@ const EMPTY: Slot = Slot {
     state: State::Exited,
     sp: 0,
     cuts: 0,
+    samples: 0,
     fault: 0,
     last_call: 0,
     name: [0; 40],
@@ -156,6 +158,7 @@ fn launch(
             state: State::Ready,
             sp,
             cuts: 0,
+            samples: 0,
             fault: 0,
             last_call: timer::ticks(),
             name,
@@ -248,6 +251,10 @@ extern "C" fn biz_schedule(sp: usize, reason: usize) -> usize {
     let old = t.current;
     validate(old, sp);
     let prev = &mut t.slots[old];
+    // Attribute only hardware timer samples, never software yields.
+    if reason == 0 {
+        prev.samples = prev.samples.saturating_add(1);
+    }
     prev.sp = sp;
     prev.state = match reason {
         1 if old != 0 => State::Sleeping(now.wrapping_add(10)),
@@ -333,6 +340,7 @@ pub struct Task {
     state: State,
     quiet: bool,
     pub switches: u64,
+    pub samples: u64,
     pub result: u64,
     pub fault: u64,
 }
@@ -395,6 +403,7 @@ pub fn snapshot() -> Snapshot {
                 kind: s.kind,
                 state: s.state,
                 switches: s.cuts,
+                samples: s.samples,
                 result: WORK[i].load(Relaxed),
                 fault: s.fault,
             }

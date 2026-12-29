@@ -64,7 +64,7 @@ impl<'a> Terminal<'a> {
         self.ink = WHITE;
     }
     pub fn banner(&mut self) {
-        self.show(SKY,"  /==\\   Bız OS Kernel v0.8\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
+        self.show(SKY,"  /==\\   Bız OS Kernel v0.8.1\n  |==<   Copyright © 2026 Bız OS\n  \\==/   Bız Terminal\n\n");
         self.show(MINT, "System initialized successfully.\n");
         self.show(
             WHITE,
@@ -128,7 +128,7 @@ impl Write for Terminal<'_> {
 impl Terminal<'_> {
     pub fn windowed(&mut self) {
         self.history = Some(VecDeque::with_capacity(2048));
-        self.show(SKY, "Bız Terminal  /  v0.8\n");
+        self.show(SKY, "Bız Terminal  /  v0.8.1\n");
         self.show(WHITE, "Komut listesi için help yazın.  US klavye\n\n");
         self.prompt();
     }
@@ -157,8 +157,8 @@ impl Terminal<'_> {
         e: &crate::editor::Editor,
     ) {
         let Some(h) = &self.history else { return };
-        let width = ((r.w - 20) / 8).max(1) as usize;
-        let rows = ((r.h - 14) / 17).max(1) as usize;
+        let width = ((r.w - 28) / 8).max(1) as usize;
+        let rows = ((r.h - 20) / 18).max(1) as usize;
         let data = || {
             h.iter()
                 .copied()
@@ -192,8 +192,8 @@ impl Terminal<'_> {
                 continue;
             }
             if row >= top {
-                let x = r.x + 10 + col as i32 * 8;
-                let y = r.y + 6 + (row - top) as i32 * 17;
+                let x = r.x + 14 + col as i32 * 8;
+                let y = r.y + 10 + (row - top) as i32 * 18;
                 let ink = [SKY, WHITE, MINT, GOLD, RED][(v >> 24) as usize];
                 crate::graphics::font::draw(
                     c,
@@ -204,7 +204,7 @@ impl Terminal<'_> {
                     crate::graphics::font::Face::Mono,
                 );
                 if i == h.len() + e.cursor {
-                    c.fill(crate::graphics::canvas::Rect::new(x, y + 14, 7, 2), SKY)
+                    c.round(crate::graphics::canvas::Rect::new(x, y, 2, 16), 1, SKY, 240)
                 }
             }
             col += 1;

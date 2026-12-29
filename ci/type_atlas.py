@@ -16,10 +16,11 @@ with (out / "type.bin").open("wb") as atlas:
         if weight:
             font.set_variation_by_axes([max(14, size), weight])
         for ch in symbols:
-            tile = Image.new("L", (96, 104))
-            ImageDraw.Draw(tile).text((8, baseline * 4 + 8), ch, font=font, anchor="ls", fill=255)
             advance = round(font.getlength(ch))
             assert 0 < advance < 96
-            atlas.write(bytes([advance]))
-            atlas.write(tile.resize((24, 26), Image.Resampling.LANCZOS).tobytes())
-assert (out / "type.bin").stat().st_size == 5 * 109 * 625
+            for phase in range(4):
+                tile = Image.new("L", (96, 104))
+                ImageDraw.Draw(tile).text((8+phase, baseline*4+8), ch, font=font, anchor="ls", fill=255)
+                atlas.write(bytes([advance]))
+                atlas.write(tile.resize((24,26), Image.Resampling.LANCZOS).tobytes())
+assert (out / "type.bin").stat().st_size == 5 * 109 * 4 * 625

@@ -26,7 +26,7 @@ use core::fmt::Write;
 pub(super) struct Desktop<'a> {
     pub(super) interaction: super::interaction::Interaction,
     pub(super) prefs: super::preferences::Prefs,
-    motion: Option<(Rect, u64, bool)>,
+    motion: super::animation::Animator,
     pub(super) tasks: super::tasks::Tasks,
     pub(super) files: super::files::Files,
     pub(super) library: super::library::Library,
@@ -49,41 +49,59 @@ impl Desktop<'_> {
     fn paint(&self, c: &mut Canvas<'_>, dirty: Rect) {
         let t = self.palette();
         c.clipped(dirty, |c| {
-            c.restore(dirty);
-            for (i, app) in [App::Folders, App::Launcher].into_iter().enumerate() {
-                let r = self.app_rect(i);
-                let x = r.x + r.w / 2;
-                let side = self.files.side;
-                icon(c, app, Rect::new(x - side / 2, r.y, side, side));
-                let face = graphics::font::Face::Small;
-                center(c, x + 1, r.y + side + 6, app.title(), 0x131b2c, face);
-                center(c, x, r.y + side + 5, app.title(), t.ink, face);
+            // Only opaque content can hide lower layers. Exclude translucent
+            // titles, corners, shadows and borders from the occlusion test.
+            let covered = self.wm.windows.iter().rposition(|w| {
+                let r = w.rect;
+                !w.hidden
+                    && Rect::new(r.x + 14, r.y + 32, r.w - 28, r.h - 46).intersect(dirty) == dirty
+            });
+            if covered.is_none() {
+                c.restore(dirty);
+                for (i, app) in [App::Folders, App::Launcher].into_iter().enumerate() {
+                    let r = self.app_rect(i);
+                    let x = r.x + r.w / 2;
+                    let side = self.files.side;
+                    icon(c, app, Rect::new(x - side / 2, r.y, side, side));
+                    let face = graphics::font::Face::Small;
+                    center(c, x + 1, r.y + side + 6, app.title(), 0x131b2c, face);
+                    center(c, x, r.y + side + 5, app.title(), t.ink, face);
+                }
+                self.files.icons(c);
+                self.draw_selection(c);
             }
-            self.files.icons(c);
-            self.draw_selection(c);
-            for w in &self.wm.windows {
+            for w in &self.wm.windows[covered.unwrap_or(0)..] {
                 if !w.hidden
                     && w.rect.x - 16 < dirty.right()
                     && w.rect.right() + 16 > dirty.x
                     && w.rect.y - 16 < dirty.bottom()
                     && w.rect.bottom() + 22 > dirty.y
                 {
-                    self.window(c, w, t);
+                    if let Some(src) = self.motion.drag.filter(|src| {
+                        src.w == w.rect.w - 28
+                            && src.h == w.rect.h - 47
+                            && self.wm.front().is_some_and(|front| core::ptr::eq(w, front))
+                    }) {
+                        // Reuse the captured opaque client area, but blend the
+                        // translucent title and shadow against the new location.
+                        let r = w.rect;
+                        let inner = Rect::new(r.x + 14, r.y + 33, r.w - 28, r.h - 47);
+                        for strip in [
+                            Rect::new(r.x - 22, r.y - 22, r.w + 44, 55),
+                            Rect::new(r.x - 22, inner.bottom(), r.w + 44, 36),
+                            Rect::new(r.x - 22, inner.y, 36, inner.h),
+                            Rect::new(inner.right(), inner.y, 36, inner.h),
+                        ] {
+                            c.clipped(strip, |c| self.window(c, w, t));
+                        }
+                        c.composite(src, inner, 255);
+                    } else {
+                        self.window(c, w, t);
+                    }
                 }
             }
-            if let Some((r, start, opening)) = self.motion {
-                let elapsed = timer::ticks().saturating_sub(start).min(14) as i32;
-                let gap = if opening { 0 } else { elapsed * elapsed / 8 };
-                let a = Rect::new(r.x + gap, r.y + gap, r.w - 2 * gap, r.h - 2 * gap);
-                c.round(
-                    a,
-                    12,
-                    t.glass,
-                    ((14 - elapsed) * if opening { 7 } else { 12 }) as u8,
-                );
-            }
             if let Some(search) = &self.search {
-                search.draw(c);
+                search.draw(c, t);
             }
             if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 90 {
                 self.dock.draw(c, &self.wm, t, self.hover);
@@ -95,6 +113,7 @@ impl Desktop<'_> {
                 self.controls(c, t)
             }
             self.overlay(c, t);
+            self.motion.paint(c);
         });
         c.present(dirty);
     }
@@ -126,6 +145,7 @@ impl Desktop<'_> {
             if self.wm.drag.take().is_some() {
                 if let Some(w) = self.wm.front() {
                     let _ = writeln!(serial::Log, "DROPPED {} {}", w.rect.x, w.rect.y);
+                    return Some(w.rect.pad(22));
                 }
             }
         } else if self.wm.drag.is_some() {
@@ -153,14 +173,30 @@ pub fn run(
     frames: &mut Frames,
 ) -> ! {
     let physical = c.bounds;
-    let mut bounds = physical;
+    let initial_scale = if physical.w >= 3840 && physical.h >= 2160 {
+        200
+    } else if physical.w >= 2560 && physical.h >= 1440 {
+        150
+    } else {
+        100
+    };
+    let mut bounds = Rect::new(
+        0,
+        0,
+        physical.w * 100 / initial_scale,
+        physical.h * 100 / initial_scale,
+    );
+    c.viewport(bounds);
+    input.mouse.viewport(bounds.w, bounds.h);
+    input.mouse.state.x = bounds.w / 2;
+    input.mouse.state.y = bounds.h / 2;
     term.windowed();
     let mut d = Desktop {
         bounds,
         wm: Manager::default(),
         interaction: Default::default(),
         prefs: Default::default(),
-        motion: None,
+        motion: Default::default(),
         tasks: Default::default(),
         files: Default::default(),
         library: Default::default(),
@@ -177,6 +213,13 @@ pub fn run(
         hover: None,
         time: crate::scheduler::time(),
     };
+    d.prefs.scale = initial_scale;
+    let _ = writeln!(
+        serial::Log,
+        "VIEWPORT {}x{} scale={initial_scale}",
+        bounds.w,
+        bounds.h
+    );
     let mut pointer = input.mouse.state;
     theme::wallpaper(c, THEMES[0]);
     d.paint(c, bounds);
@@ -184,6 +227,7 @@ pub fn run(
     serial::send("DESKTOP READY\n");
     let mut last_tick = timer::ticks();
     let mut last_app = 0;
+    let epoch = last_tick;
     let mut frames_drawn = 0u64;
     let mut painted = 0u64;
     let mut render_ticks = 0u64;
@@ -197,8 +241,11 @@ pub fn run(
             && matches!(d.wm.active(), Some(App::Text | App::Files));
         input.text_layout(editing && d.files.tr);
         input.mouse.speed = d.prefs.speed;
-        let before = d.wm.windows.len();
-        let previous = d.wm.front().map(|w| w.rect);
+        let before = d.scene();
+        let was_pressed = pointer.buttons != 0;
+        let dragging = d.wm.drag.is_some();
+        let resizing = d.resizing();
+        let current = bounds;
         let event = input.poll();
         d.interaction.ctrl = input.keyboard.ctrl;
         d.interaction.shift = input.keyboard.shift != 0;
@@ -306,26 +353,33 @@ pub fn run(
             }
             Some(Event::Key(_)) | None => {}
         }
-        let next = if d.prefs.large {
-            Rect::new(0, 0, physical.w * 5 / 6, physical.h * 5 / 6)
-        } else {
-            physical
-        };
+        let scale = d.prefs.scale;
+        let next = Rect::new(0, 0, physical.w * 100 / scale, physical.h * 100 / scale);
         if next.w < 800 || next.h < 570 {
-            if d.prefs.large {
-                d.prefs.large = false;
-                d.notify("120% için en az 960 x 684 gerekir.".into());
+            if scale != 100 {
+                d.prefs.scale = 100;
+                d.notify("Seçilen ölçek ekrana sığmıyor.".into());
             }
-        } else if bounds.w != next.w {
+        } else if bounds != next {
+            input.mouse.state.x = input.mouse.state.x * next.w / bounds.w;
+            input.mouse.state.y = input.mouse.state.y * next.h / bounds.h;
             bounds = next;
             d.bounds = next;
             c.viewport(next);
             input.mouse.viewport(next.w, next.h);
             pointer = input.mouse.state;
             d.wm.reflow(next);
-            d.prefs.app_positions = [None; 2];
+            d.wm.drag = None;
+            for r in d.prefs.app_positions.iter_mut().flatten() {
+                r.x = (r.x * next.w / current.w).clamp(0, next.w - r.w);
+                r.y = (r.y * next.h / current.h).clamp(30, next.h - r.h - 76);
+            }
+            for (_, x, y) in &mut d.files.positions {
+                *x = *x * next.w / current.w;
+                *y = *y * next.h / current.h;
+            }
             d.recache = true;
-            d.motion = None;
+            d.motion = Default::default();
         }
         if d.recache {
             d.wallpaper(c);
@@ -340,34 +394,30 @@ pub fn run(
             d.dock.hidden = hidden;
             dirty = Some(bounds);
         }
+        {
+            use crate::vfs::Vfs;
+            if dirty.is_some() {
+                d.dock.full_bin = d.files.fs.list(crate::vfs::BIN).next().is_some();
+            }
+        }
         c.blur = d.prefs.blur;
         c.opacity = d.prefs.opacity;
-        if d.wm.windows.len() != before && !d.dock.still {
-            let opening = d.wm.windows.len() > before;
-            let r = if opening {
-                d.wm.front().map(|w| w.rect)
-            } else {
-                previous
-            };
-            d.motion = r.map(|r| (r, now, opening));
-        }
-        if let Some((r, start, _)) = d.motion {
-            if now.saturating_sub(start) >= 14 {
-                d.motion = None;
-            }
-            if dirty.is_none() {
-                dirty = Some(r);
+        if d.files.advance_scroll(now) {
+            if let Some(w) =
+                d.wm.windows
+                    .iter()
+                    .find(|w| w.app == App::Files && !w.hidden)
+            {
+                dirty = Some(dirty.map_or(w.rect, |r| r.union(w.rect)));
             }
         }
         if d.expire(now) {
             dirty = Some(bounds);
         }
-        if now - last_tick >= 25 || dirty.is_some() {
-            if let Some(r) = d.refresh_tasks() {
-                dirty = Some(if dirty.is_some() { bounds } else { r });
-            }
-        }
         if now - last_tick >= 25 {
+            if let Some(r) = d.refresh_tasks() {
+                dirty = Some(dirty.map_or(r, |a| a.union(r)));
+            }
             last_tick = now;
             if let Some(s) = crate::process::snapshot()
                 .iter()
@@ -394,10 +444,8 @@ pub fn run(
                         .find(|w| w.app == App::Clock && !w.hidden)
                 {
                     let r = clock.rect;
-                    d.paint(
-                        c,
-                        Rect::new(r.x + r.w / 2 - 110, r.y + r.h / 2 - 18, 220, 40),
-                    );
+                    let face = Rect::new(r.x + r.w / 2 - 110, r.y + r.h / 2 - 18, 220, 40);
+                    dirty = Some(dirty.map_or(face, |region| region.union(face)));
                 }
                 if dirty.is_none() {
                     dirty = Some(Rect::new(bounds.w - 100, 0, 100, 32))
@@ -406,16 +454,51 @@ pub fn run(
                 }
             }
         }
+
+        if d.dock.still
+            || current != bounds
+            || resizing
+            || d.resizing()
+            || dragging
+            || d.wm.drag.is_some()
+        {
+            if !dragging || d.wm.drag.is_none() {
+                d.motion = Default::default();
+            }
+        } else {
+            let after = d.scene();
+            if before != after
+                && (pointer.buttons == 0
+                    || before.popup != after.popup
+                    || before.front != after.front
+                    || before.theme != after.theme)
+            {
+                d.motion.change(c, before, after, now);
+                dirty = Some(bounds);
+            }
+            if let Some(area) = d.motion.advance(now) {
+                dirty = Some(dirty.map_or(area, |r| r.union(area)));
+            }
+        }
         if d.dock.animate(bounds, pointer.x, d.hover, now)
+            && !d.wm.fullscreen()
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {
             let r = d.dock.area(bounds);
-            d.paint(c, Rect::new(0, r.y - 82, bounds.w, r.h + 94));
-            cursor::draw(c, pointer);
+            let tray = Rect::new(0, r.y - 82, bounds.w, r.h + 94);
+            dirty = Some(dirty.map_or(tray, |region| region.union(tray)));
         }
         if let Some(r) = dirty {
             let start = timer::ticks();
             d.paint(c, r);
+            if !dragging && d.wm.drag.is_some() {
+                if let Some(w) = d.wm.front() {
+                    let a = w.rect;
+                    let inner = Rect::new(a.x + 14, a.y + 33, a.w - 28, a.h - 47);
+                    c.snapshot(inner);
+                    d.motion.drag = Some(inner);
+                }
+            }
             let region = bounds.intersect(r);
             painted += region.w as u64 * region.h as u64;
             frames_drawn += 1;
@@ -423,7 +506,8 @@ pub fn run(
             if frames_drawn.is_multiple_of(32) {
                 let _ = writeln!(
                     serial::Log,
-                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks}"
+                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={}",
+                    timer::ticks().saturating_sub(epoch),crate::heap::used(),frames.used
                 );
             }
             if moved && d.wm.active() == Some(App::Terminal) && pointer.buttons & 1 != 0 {
@@ -439,6 +523,14 @@ pub fn run(
                     pointer.x,
                     pointer.y,
                     pointer.buttons
+                );
+            }
+            if d.wm.windows.is_empty() && moved && was_pressed && pointer.buttons == 0 {
+                let _ = writeln!(
+                    serial::Log,
+                    "COMPOSITOR IDLE {} {}",
+                    crate::heap::used(),
+                    frames.used
                 );
             }
             if ready {

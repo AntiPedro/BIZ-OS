@@ -1,5 +1,4 @@
-"""Original Bız artwork, drawn on a 96-unit grid at four times resolution."""
-from math import sin, cos, pi
+"""Local GPL artwork and Bız-specific fallback tiles. See assets/tahoe/NOTICE.md."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -30,17 +29,7 @@ def finish(image):
     draw.arc(box(3, 2, 93, 30), 203, 334, (255, 255, 255, 45), S)
     image = Image.alpha_composite(image, rim)
     image.putalpha(mask)
-    return image.resize((80, 80), Image.Resampling.LANCZOS).tobytes()
-
-
-def terminal():
-    im = tile((102, 107, 119), (28, 29, 35))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle(box(4, 4, 92, 92), 20*S, "#15171c")
-    d.rounded_rectangle(box(7, 7, 89, 89), 18*S, "#202227")
-    d.line(box(22, 27, 42, 45, 22, 63), "white", 6*S, joint="curve")
-    d.rounded_rectangle(box(45, 61, 73, 67), 2*S, "white")
-    return im
+    return image
 
 
 def identity():
@@ -68,102 +57,6 @@ def monitor():
     return im
 
 
-def settings():
-    im = tile((231, 235, 242), (130, 138, 151))
-    d = ImageDraw.Draw(im)
-    def ring(radius, color):
-        d.ellipse(box(48-radius, 48-radius, 48+radius, 48+radius), color)
-    for r, color in [(41, "#eef1f6"), (39, "#555d6c"), (37, "#353b46")]:
-        ring(r, color)
-    for i in range(24):
-        a = i*pi/12
-        d.line(box(48+25*cos(a), 48+25*sin(a), 48+36*cos(a), 48+36*sin(a)), "#d7dde4", 4*S)
-    for r, color in [(29, "#f5f6fa"), (26, "#929dae"), (23, "#454e5d")]:
-        ring(r, color)
-    for i in range(6):
-        a = i*pi/3
-        d.line(box(48, 48, 48+24*cos(a), 48+24*sin(a)), "#c2cad5", 6*S)
-    ring(13, "#f2f4f9")
-    ring(10, "#687382")
-    ring(7, "#333945")
-    return im
-
-
-def folders():
-    im = tile((102, 203, 255), (14, 100, 220))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle(box(11, 22, 45, 56), 7*S, "#ddf6ff")
-    d.rounded_rectangle(box(11, 29, 85, 75), 7*S, "#ebfaff")
-    d.rounded_rectangle(box(11, 39, 85, 76), 7*S, "#83daff")
-    d.line(box(17, 39, 79, 39), "white", S)
-    return im
-
-
-def launcher():
-    im = tile((255, 255, 255), (223, 225, 234))
-    d = ImageDraw.Draw(im)
-    for i, color in enumerate(["#24acfa", "#fa5449", "#ffbd14", "#27c56a", "#9163f4",
-                               "#3796ff", "#fb9833", "#fb4573", "#455269"]):
-        x, y = 15 + i % 3 * 24, 15 + i // 3 * 24
-        d.rounded_rectangle(box(x, y, x+18, y+18), 5*S, color)
-    return im
-
-
-def clock():
-    im = tile((65, 66, 70), (10, 10, 11))
-    d = ImageDraw.Draw(im)
-    d.ellipse(box(5, 5, 91, 91), "#fafafc")
-    for i in range(60):
-        a = i*pi/30
-        r = 33 if i % 5 == 0 else 37
-        d.line(box(48+r*cos(a), 48+r*sin(a), 48+40*cos(a), 48+40*sin(a)), "#28282a", S)
-    d.line(box(30, 35, 48, 48, 72, 30), "#141414", 4*S)
-    d.line(box(46, 42, 60, 81), "#ff6927", 2*S)
-    d.ellipse(box(44, 44, 52, 52), "#ff6927")
-    return im
-
-
-def photos():
-    im = tile((255, 255, 255), (237, 238, 242))
-    for i, color in enumerate(["#ffa800", "#ff5722", "#eb3178", "#8c47cb",
-                               "#377cff", "#00bfde", "#59c650", "#ffdc00"]):
-        petal = Image.new("RGBA", im.size)
-        ImageDraw.Draw(petal).ellipse(box(36, 7, 60, 48), color+"cf")
-        im = Image.alpha_composite(im, petal.rotate(-45*i))
-    return im
-
-
-def files():
-    im = tile((76, 195, 255), (15, 104, 227))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle(box(13, 18, 83, 78), 9*S, "#fafbff")
-    d.rounded_rectangle(box(13, 18, 34, 78), 7*S, "#bfddff")
-    for y in (32, 46, 60):
-        d.rounded_rectangle(box(41, y, 73, y+4), 2*S, "#3d8ee9")
-    return im
-
-
-def text_editor():
-    im = tile((255, 255, 255), (223, 231, 243))
-    d = ImageDraw.Draw(im)
-    d.rectangle(box(0, 0, 96, 23), "#ffae2a")
-    for y in (36, 49, 62, 75):
-        d.line(box(14, y, 82, y), "#8693a7", 2*S)
-    d.line(box(41, 83, 86, 29), "#294d87", 9*S)
-    return im
-
-
-def tasks():
-    im = tile((46, 73, 94), (13, 22, 39))
-    d = ImageDraw.Draw(im)
-    for i in (23, 39, 55, 71):
-        d.line(box(i, 14, i, 82), "#395469", S)
-        d.line(box(12, i, 84, i), "#395469", S)
-    d.line(box(9, 53, 26, 53, 35, 31, 46, 70, 57, 20, 66, 53, 87, 53),
-           "#67f1c8", 5*S, joint="curve")
-    return im
-
-
 def document():
     im = tile((247, 251, 255), (184, 203, 228))
     d = ImageDraw.Draw(im)
@@ -183,12 +76,25 @@ def executable():
 
 
 with Path("build/icons.rgba").open("wb") as atlas, Path("build/icon-cache.rgba").open("wb") as cache:
-    for paint in (terminal, identity, monitor, settings, folders, launcher, clock, photos, files, text_editor, tasks, document, executable):
-        raw = finish(paint())
-        atlas.write(raw)
-        base = Image.frombytes("RGBA", (80, 80), raw)
-        for side in (18, 21, 26, 34, 40, 42, 48):
-            cache.write(base.resize((side, side), Image.Resampling.LANCZOS).tobytes())
+    tiles = ("Terminal", identity, monitor, "Settings", "folder default", "Launchpad",
+             "Clock", "Photos", "Finder", "TextEdit", "Activity Monitor", document,
+             executable, "trashempty@2x", "trashfull@2x")
+    for source in tiles:
+        if isinstance(source, str):
+            with Image.open(Path("assets/tahoe") / (source + ".png")) as png:
+                img = png.convert("RGBA")
+            img = img.crop(img.getchannel("A").getbbox())
+            side = max(img.size)
+            base = Image.new("RGBA", (side, side))
+            base.paste(img, ((side-img.width)//2, (side-img.height)//2))
+        else:
+            base = finish(source())
+        for size in (128, 18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54):
+            resized = base.resize((size, size), Image.Resampling.LANCZOS)
+            if size == 128:
+                atlas.write(resized.convert("RGBa").tobytes())
+            else:
+                cache.write(resized.tobytes())
 
 # Monochrome context menu glyphs in a 20-unit coordinate system.
 def glyph(index):

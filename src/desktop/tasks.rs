@@ -54,7 +54,7 @@ impl Desktop<'_> {
             return None;
         }
         let next = process::snapshot();
-        if next == self.tasks.rows {
+        if self.tasks.rows == next {
             return None;
         }
         self.tasks.rows = next;
@@ -128,6 +128,17 @@ impl Desktop<'_> {
             );
             center(c, a.x + a.w / 2, a.y + 6, name, t.ink, Face::Body);
         }
+        label(
+            c,
+            r.x + 274,
+            r.y + 49,
+            &format!(
+                "{} MiB RAM  /  {} MiB boş",
+                self.ram / 1048576,
+                self.free / 1048576
+            ),
+            t.ink,
+        );
         let x = r.x + 24;
         let y = r.y + 79;
         if self.tasks.windows {
@@ -175,7 +186,7 @@ impl Desktop<'_> {
             (78, "Görev"),
             (290, "Durum"),
             (402, "Ayrılan RAM"),
-            (532, "Kesme"),
+            (532, "CPU / IRQ"),
         ] {
             label(c, x + dx, y, title, MUTED);
         }
@@ -217,8 +228,15 @@ impl Desktop<'_> {
                 label(c, x + 402, top, "Ortak", MUTED);
             }
             c.clipped(Rect::new(x + 532, top, 75, 22), |c| {
-                label(c, x + 532, top, &format!("{}", s.switches), t.ink)
+                label(
+                    c,
+                    x + 532,
+                    top,
+                    &format!("{} ms", s.samples.saturating_mul(10)),
+                    t.ink,
+                )
             });
+            label(c, x + 532, top + 21, &format!("{} IRQ", s.switches), MUTED);
             if s.stoppable() {
                 button(c, b, "Sonlandır");
             } else if s.pid == 1 {
@@ -237,7 +255,7 @@ impl Desktop<'_> {
             c,
             x,
             r.bottom() - 62,
-            "Kesme sütunu, zamanlayıcının görevi kaç kez duraklattığını gösterir.",
+            "CPU süresi PIT örneklerinden tahmin edilir. PID 1 bekleme süresini de içerir.",
             MUTED,
         );
         label(c, x, r.bottom() - 32, self.tasks.message, t.accent);

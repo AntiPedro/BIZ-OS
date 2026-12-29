@@ -36,6 +36,7 @@ pub struct Dock {
     growth: [i32; APPS.len()],
     motion: [Spring; APPS.len()],
     background: usize,
+    pub full_bin: bool,
     last_hover: Option<App>,
     last: u64,
     bounce: Option<(App, u64)>,
@@ -88,6 +89,7 @@ impl Dock {
             list.push(a);
         }
         self.growth.fill(0);
+        self.motion = Default::default();
     }
     fn step(&self, b: Rect) -> i32 {
         (step(b) + self.size).clamp(36, 58)
@@ -175,6 +177,11 @@ impl Dock {
         hover: Option<App>,
         ticks: u64,
     ) -> bool {
+        if self.still && (self.bounce.is_some() || self.growth.iter().any(|&g| g != 0)) {
+            self.bounce = None;
+            self.motion = Default::default();
+            self.growth.fill(0);
+        }
         let elapsed = ticks.saturating_sub(self.last).min(12);
         if elapsed == 0 {
             return false;
@@ -223,14 +230,14 @@ impl Dock {
         let extra = self.growth.iter().sum::<i32>();
         r.x -= extra / 2;
         r.w += extra;
-        let radius = r.h * 3 / 10;
+        let radius = r.h * 7 / 20;
         c.shadow(r, radius, 7);
         // Interpolate the glass crest between moving slot centres.
         c.lens(r, radius, t.glass, |x| {
             let mut prev = r.x;
             let mut height = 0;
             let mut edge = r.x + 8;
-            for growth in self.growth {
+            for &growth in &self.growth[..self.list().len()] {
                 let mid = edge + (s + growth) / 2;
                 if x <= mid {
                     let u = (x - prev) * 256 / (mid - prev);
@@ -248,7 +255,7 @@ impl Dock {
             let slot = s + self.growth[i];
             let x = left + slot / 2;
             left += slot;
-            let w = slot - 12;
+            let w = slot - 6;
             let lift = match self.bounce {
                 Some((a, start)) if a == app => {
                     let dt = self.last.saturating_sub(start).min(46) as i32;
@@ -261,7 +268,7 @@ impl Dock {
                 _ => 0,
             };
             let held = self.press.is_some_and(|(a, _, _)| a == app);
-            let top = r.bottom() - 12 - w - lift - if held && self.moving { 9 } else { 0 };
+            let top = r.bottom() - 10 - w - lift - if held && self.moving { 9 } else { 0 };
             icon(c, app, Rect::new(x - w / 2, top, w, w));
             if app == App::Tasks && self.background > 0 {
                 let badge = x + w / 2 - 3;
@@ -314,12 +321,11 @@ impl Dock {
 
         c.round(Rect::new(left, r.y + 9, 1, r.h - 18), 0, t.ink, 85);
         let x = left + s / 2;
-        let y = r.bottom() - s;
-        c.round(Rect::new(x - 12, y + 6, 24, s - 20), 6, 0xe3e9f4, 222);
-        for dx in [-6, 0, 6] {
-            c.round(Rect::new(x + dx - 1, y + 10, 2, s - 29), 1, 0x768397, 200);
-        }
-        c.round(Rect::new(x - 14, y + 2, 28, 3), 1, 0xf1f5ff, 245);
-        c.round(Rect::new(x - 5, y - 1, 10, 3), 1, 0xd7ddea, 230);
+        let side = s - 6;
+        crate::ui::icon::trash(
+            c,
+            self.full_bin,
+            Rect::new(x - side / 2, r.bottom() - 10 - side, side, side),
+        );
     }
 }

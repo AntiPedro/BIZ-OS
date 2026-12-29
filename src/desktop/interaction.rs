@@ -64,6 +64,34 @@ fn overlaps(a: Rect, b: Rect) -> bool {
     r.w > 0 && r.h > 0
 }
 impl Desktop<'_> {
+    pub(super) fn scene(&self) -> super::animation::Scene {
+        let t = self.palette();
+        super::animation::Scene {
+            front: self.wm.front().map(|w| (w.app, w.rect)),
+            windows: self.wm.windows.len(),
+            popup: self
+                .interaction
+                .menu
+                .as_ref()
+                .map(|m| m.r)
+                .or_else(|| {
+                    self.menu.map(|m| {
+                        if m == super::menu_bar::Menu::Controls {
+                            Rect::new(self.bounds.w - 400, 26, 400, 460)
+                        } else {
+                            m.rect()
+                        }
+                    })
+                })
+                .or_else(|| self.search.as_ref().map(|_| self.bounds)),
+            notice: self.interaction.notice.is_some(),
+            selection: self.interaction.apps.len() + self.files.picked.len(),
+            theme: (self.theme, t.glass, t.accent),
+        }
+    }
+    pub(super) fn resizing(&self) -> bool {
+        matches!(self.interaction.drag, Some(Drag::Edge(..)))
+    }
     pub(super) fn notify(&mut self, text: String) {
         self.interaction.notice = Some((text, crate::timer::ticks() + 220));
     }
@@ -194,7 +222,7 @@ impl Desktop<'_> {
         let h = items.len() as i32 * 29 + 14;
         let r = Rect::new(
             x.clamp(4, self.bounds.w - 240),
-            y.clamp(28, self.bounds.h - h - 5),
+            y.clamp(28, (self.bounds.h - h - 5).max(28)),
             236,
             h,
         );
@@ -471,14 +499,7 @@ impl Desktop<'_> {
             .map(|(i, w)| (i, w.app, w.rect));
         if p.wheel != last.wheel {
             if let Some((_, App::Files, r)) = window {
-                self.files.key(
-                    App::Files,
-                    if p.wheel > last.wheel {
-                        Key::Down
-                    } else {
-                        Key::Up
-                    },
-                );
+                self.files.wheel(r, p.wheel > last.wheel, self.dock.still);
                 return Some(Some(r));
             }
         }
@@ -489,10 +510,12 @@ impl Desktop<'_> {
             }
             match d {
                 Drag::Edge(r, ax, ay, edge) => {
+                    let old = self.wm.front()?.rect;
                     self.wm.resize(b, r, x - ax, y - ay, edge);
-                    if released {
-                        serial::send("EDGE RESIZE\n");
+                    if !released {
+                        return Some(Some(old.union(self.wm.front()?.rect).pad(22)));
                     }
+                    serial::send("EDGE RESIZE\n");
                 }
                 Drag::Box(ax, ay) => {
                     let a = area(ax, ay, (x, y));
@@ -646,7 +669,7 @@ impl Desktop<'_> {
                 + 2 * i32::from(x >= r.right() - 5)
                 + 4 * i32::from(y < r.y + 5)
                 + 8 * i32::from(y >= r.bottom() - 5);
-            if down && edge != 0 && !self.wm.fullscreen() {
+            if down && edge != 0 && !self.wm.windows[index].is_full() {
                 self.wm.focus(index);
                 self.interaction.drag = Some(Drag::Edge(r, x, y, edge));
                 return Some(Some(b));
@@ -787,14 +810,16 @@ impl Desktop<'_> {
         }
         if let Some((s, _)) = &self.interaction.notice {
             let b = Rect::new((self.bounds.w - 480) / 2, 42, 480, 36);
-            c.round(b, 12, t.glass, 246);
+            c.shadow(b, 14, 9);
+            c.lens(b, 14, t.glass, |_| 0);
+            c.round(b, 14, t.glass, 208);
             c.clipped(b, |c| center(c, b.x + 240, b.y + 10, s, t.ink, Face::Body));
         }
         if let Some(m) = &self.interaction.menu {
             let r = m.r;
             c.shadow(r, 15, 14);
             c.lens(r, 15, t.glass, |_| 0);
-            c.round(r, 15, t.glass, 225);
+            c.round(r, 15, t.glass, 195);
             for (i, &name) in m.items.iter().enumerate() {
                 let y = r.y + 7 + i as i32 * 29;
                 if m.hover == Some(i) {

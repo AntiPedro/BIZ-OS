@@ -55,17 +55,9 @@ fn ridge(x: i32, k: i32) -> i32 {
 
 // Cache the selected scene once per theme change.
 pub fn wallpaper(c: &mut Canvas<'_>, t: Theme) {
-    let (w, h) = (c.bounds.w, c.bounds.h);
+    let w = c.bounds.w;
     if t.photo {
-        let scale = (1672 * 1024 / w).min(941 * 1024 / h);
-        let offset = (1672 * 1024 - w * scale) / 2;
-        for y in 0..h {
-            let row = (y * scale / 1024) * 1672;
-            for x in 0..w {
-                let col = (offset + x * scale) / 1024;
-                c.pixel(x, y, photo((row + col) as usize));
-            }
-        }
+        picture(c, c.bounds);
     } else {
         panorama(c, t);
     }
@@ -73,10 +65,36 @@ pub fn wallpaper(c: &mut Canvas<'_>, t: Theme) {
     c.soften_background(Rect::new(0, 0, w, 26));
 }
 
-pub fn photo(pixel: usize) -> u32 {
+pub fn picture(c: &mut Canvas<'_>, dest: Rect) {
     static RGB: &[u8; 1672 * 941 * 3] = include_bytes!("../../build/strait.rgb");
-    let i = pixel * 3;
-    u32::from_be_bytes([0, RGB[i], RGB[i + 1], RGB[i + 2]])
+    cover(c, dest, 1672, 941, RGB);
+}
+// Fixed-point, center-cropped sampling shared by wallpaper, Photos and VFS previews.
+pub fn cover(c: &mut Canvas<'_>, dest: Rect, w: usize, h: usize, data: &[u8]) {
+    if dest.w <= 0 || dest.h <= 0 || w == 0 || h == 0 || data.len() != w * h * 3 {
+        return;
+    }
+    let scale = (w * 65536 / dest.w as usize).min(h * 65536 / dest.h as usize);
+    let axis = |p: i32, n: usize, len: i32| {
+        let q = ((n * 65536 - len as usize * scale + (2 * p as usize + 1) * scale) / 2)
+            .saturating_sub(32768)
+            .min((n - 1) * 65536);
+        (q >> 16, ((q >> 16) + 1).min(n - 1), (q >> 8) as u8)
+    };
+    let at = |x: usize, y: usize| {
+        let i = (y * w + x) * 3;
+        u32::from_be_bytes([0, data[i], data[i + 1], data[i + 2]])
+    };
+    let r = c.visible(dest);
+    let blend = crate::graphics::color::mix;
+    for y in r.y..r.bottom() {
+        let (a, b, fy) = axis(y - dest.y, h, dest.h);
+        for x in r.x..r.right() {
+            let (u, v, fx) = axis(x - dest.x, w, dest.w);
+            let row = |j| blend(at(u, j), at(v, j), fx);
+            c.pixel(x, y, blend(row(a), row(b), fy));
+        }
+    }
 }
 
 fn panorama(c: &mut Canvas<'_>, t: Theme) {

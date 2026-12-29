@@ -66,7 +66,7 @@ pub fn draw(
     let w = c.bounds.w;
     // Tint the cached, blurred sky lightly. Text contrast comes from a
     // narrow shadow rather than a solid strip across the wallpaper.
-    panel(c, Rect::new(0, 0, w, 26), 0, t.glass, 18);
+    panel(c, Rect::new(0, 0, w, 26), 0, t.glass, 44);
     let active = wm.active();
     let title = active.map_or("Masaüstü", App::title);
     let (apps, window) = positions(title);
@@ -112,7 +112,14 @@ pub fn draw(
         c.lens(r, 11, t.glass, |_| 0);
         panel(c, r, 11, t.glass, 135);
         let item = |c: &mut Canvas<'_>, i: usize, s: &str| {
-            label(c, r.x + 16, r.y + 12 + i as i32 * 28, s, t.ink)
+            let y = r.y + 12 + i as i32 * 28;
+            let left = if menu == Menu::Apps {
+                crate::ui::icon::icon(c, APPS[i], Rect::new(r.x + 11, y - 3, 21, 21));
+                40
+            } else {
+                16
+            };
+            label(c, r.x + left, y, s, t.ink)
         };
         match menu {
             Menu::File(a, _) => {

@@ -11,7 +11,7 @@ permissions:
 jobs:
   boot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -55,6 +55,14 @@ jobs:
         run: |
           bash ci/iso.sh build/small.iso 800x600x32
           bash ci/boot.sh build/small.iso
+      - name: Probe UEFI modes and record actual display, viewport and mouse coordinates
+        run: |
+          for mode in 1024x768 1366x768 1600x900 1920x1080 2560x1440 3840x2160; do
+            bash ci/iso.sh "build/mode-$mode.iso" "${mode}x32"
+            bash ci/boot.sh "build/mode-$mode.iso"
+          done
+          /usr/bin/python3 ci/gallery.py
+          cat build/render-modes.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Check VFS transfers, trash recovery and isolated virtio checkpoint across reset
         run: |
           cargo +stable clippy --locked --release --features disk-tests -- -D warnings

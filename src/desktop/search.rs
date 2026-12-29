@@ -125,7 +125,7 @@ impl Search {
             .enumerate()
             .find_map(|(i, a)| Self::row(b, i).contains(x, y).then_some(a.hit))
     }
-    pub fn draw(&self, c: &mut Canvas<'_>) {
+    pub fn draw(&self, c: &mut Canvas<'_>, t: super::theme::Theme) {
         let bar = Self::bar(c.bounds);
         let count = self.visible().count();
         let list = Rect::new(
@@ -140,8 +140,8 @@ impl Search {
                 continue;
             }
             c.shadow(r, 22, 12);
-            c.lens(r, 22, 0x191a1e, |_| 0);
-            c.round(r, 22, 0x191a1e, 213);
+            c.lens(r, 22, t.glass, |_| 0);
+            c.round(r, 22, t.glass, 213);
         }
         magnifier(c, bar.x + 23, bar.y + 24);
         let x = bar.x + 46;
@@ -156,7 +156,11 @@ impl Search {
             } else {
                 &self.query
             },
-            if empty { 0xaaaaae } else { 0xffffff },
+            if empty {
+                crate::graphics::color::mix(t.ink, t.glass, 75)
+            } else {
+                t.ink
+            },
             Face::Bold,
         );
         let caret = x + font::width(Face::Bold, &self.query);
@@ -167,7 +171,7 @@ impl Search {
                 list.x + 22,
                 list.y + 18,
                 "Sonuç bulunamadı",
-                0xbdbdc2,
+                t.ink,
                 Face::Body,
             )
         }
@@ -177,7 +181,18 @@ impl Search {
                 c.round(r, 9, 0x087afa, 238)
             }
             icon(c, a.icon, Rect::new(r.x + 10, r.y + 6, 26, 26));
-            font::draw(c, r.x + 48, r.y + 11, &a.title, 0xffffff, Face::Body);
+            font::draw(
+                c,
+                r.x + 48,
+                r.y + 11,
+                &a.title,
+                if i == self.selected.min(7) {
+                    0xffffff
+                } else {
+                    t.ink
+                },
+                Face::Body,
+            );
             if i == self.selected.min(7) {
                 font::draw(c, r.right() - 67, r.y + 11, "Enter", 0xe3eeff, Face::Small)
             }

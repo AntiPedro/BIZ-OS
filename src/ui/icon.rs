@@ -18,10 +18,10 @@ pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
     }
 }
 
-const ATLAS: &[u8; 13 * 80 * 80 * 4] = include_bytes!("../../build/icons.rgba");
+const ATLAS: &[u8; 15 * 128 * 128 * 4] = include_bytes!("../../build/icons.rgba");
 
 fn sample(base: usize, x: usize, y: usize) -> u32 {
-    let start = base + 4 * (y * 80 + x);
+    let start = base + 4 * (y * 128 + x);
     let p = &ATLAS[start..start + 4];
     u32::from_be_bytes([p[3], p[0], p[1], p[2]])
 }
@@ -54,18 +54,31 @@ pub fn document(c: &mut Canvas<'_>, app: App, r: Rect) {
         _ => icon(c, app, r),
     }
 }
+pub fn trash(c: &mut Canvas<'_>, full: bool, r: Rect) {
+    paint(c, 13 + usize::from(full), r)
+}
 fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
     use crate::graphics::color::mix;
     let visible = c.visible(r);
     if visible.w == 0 || visible.h == 0 {
         return;
     }
-    let base = index * 80 * 80 * 4;
+    let base = index * 128 * 128 * 4;
     c.shadow(r, r.w / 4, 4);
     // Size-specific Lanczos layers are generated once in CI.
-    const SIZES: [usize; 7] = [18, 21, 26, 34, 40, 42, 48];
-    const STRIDE: usize = 18 * 18 + 21 * 21 + 26 * 26 + 34 * 34 + 40 * 40 + 42 * 42 + 48 * 48;
-    static CACHE: &[u8; STRIDE * 13 * 4] = include_bytes!("../../build/icon-cache.rgba");
+    const SIZES: [usize; 11] = [18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54];
+    const STRIDE: usize = 18 * 18
+        + 21 * 21
+        + 26 * 26
+        + 34 * 34
+        + 40 * 40
+        + 42 * 42
+        + 48 * 48
+        + 32 * 32
+        + 33 * 33
+        + 52 * 52
+        + 54 * 54;
+    static CACHE: &[u8; STRIDE * 15 * 4] = include_bytes!("../../build/icon-cache.rgba");
     if r.w == r.h {
         let mut offset = index * STRIDE;
         for side in SIZES {
@@ -83,16 +96,27 @@ fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
         }
     }
     let uv = |p: i32, size: i32| {
-        let v = (((2 * p + 1) * 80 * 128 / size) - 128).clamp(0, 79 * 256);
+        let v = (((2 * p + 1) * 128 * 128 / size) - 128).clamp(0, 127 * 256);
         ((v >> 8) as usize, (v & 255) as u8)
     };
     for y in 0..r.h {
         let (v, fy) = uv(y, r.h);
         for x in 0..r.w {
             let (u, fx) = uv(x, r.w);
-            let row = |j| mix(sample(base, u, j), sample(base, (u + 1).min(79), j), fx);
-            let pixel = mix(row(v), row((v + 1).min(79)), fy);
-            c.blend(r.x + x, r.y + y, pixel & 0xffffff, (pixel >> 24) as u8);
+            let row = |j| mix(sample(base, u, j), sample(base, (u + 1).min(127), j), fx);
+            let pixel = mix(row(v), row((v + 1).min(127)), fy);
+            // Interpolate premultiplied channels so transparent borders carry no dark fringe.
+            let a = pixel >> 24;
+            if let Some(alpha) = core::num::NonZeroU32::new(a) {
+                let channel =
+                    |shift: u32| (((pixel >> shift) & 255) * 255 / alpha).min(255) << shift;
+                c.blend(
+                    r.x + x,
+                    r.y + y,
+                    channel(16) | channel(8) | channel(0),
+                    a as u8,
+                );
+            }
         }
     }
 }

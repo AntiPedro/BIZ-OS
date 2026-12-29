@@ -37,6 +37,7 @@ pub struct Files {
     pub(super) spacing: i32,
     pub(super) side: i32,
     view: usize,
+    scroll: Option<(i32, i32, u64)>,
     sort: usize,
     filter: String,
     back: Vec<Id>,
@@ -64,6 +65,7 @@ impl Default for Files {
             spacing: 82,
             side: 40,
             view: 0,
+            scroll: None,
             sort: 0,
             filter: String::new(),
             back: Vec::new(),
@@ -137,6 +139,7 @@ impl Files {
             self.forward.clear();
             self.dir = id;
         }
+        self.scroll = None;
         self.selected = 0;
         self.last = None;
     }
@@ -216,6 +219,7 @@ impl Files {
         match p {
             Prompt::Find => {
                 self.filter.clone_from(&self.name);
+                self.scroll = None;
                 self.selected = 0;
                 self.picked.clear();
             }
@@ -223,6 +227,7 @@ impl Files {
                 self.fs.empty_bin();
                 self.positions.retain(|v| self.fs.stat(v.0).is_ok());
                 self.picked.clear();
+                self.scroll = None;
                 self.selected = 0;
             }
             Prompt::Address => {
@@ -388,6 +393,7 @@ impl Files {
         } else {
             let end = self.items().len().saturating_sub(1);
             if matches!(key, Key::Up | Key::Down) {
+                self.scroll = None;
                 self.picked.clear();
             }
             match key {
@@ -439,6 +445,7 @@ impl Files {
         }
     }
     pub fn click(&mut self, app: App, r: Rect, x: i32, y: i32) -> Option<App> {
+        self.scroll = None;
         for i in 0..buttons(app).len() {
             if button(r, i).contains(x, y) {
                 return self.action(app, i);
@@ -464,6 +471,7 @@ impl Files {
                         6 => self.ask(app, Prompt::Empty),
                         _ => self.filter.clear(),
                     }
+                    self.scroll = None;
                     self.selected = 0;
                     self.picked.clear();
                     return None;
@@ -509,10 +517,17 @@ impl Files {
             );
         }
     }
-    pub fn draw(&self, c: &mut Canvas<'_>, app: App, r: Rect) {
+    pub fn draw(&self, c: &mut Canvas<'_>, app: App, r: Rect, t: super::theme::Theme) {
+        c.round(Rect::new(r.x + 1, r.y + 32, r.w - 2, 39), 0, 0xffffff, 7);
+        c.round(
+            Rect::new(r.x + 1, r.bottom() - 35, r.w - 2, 1),
+            0,
+            0xffffff,
+            27,
+        );
         for (i, title) in buttons(app).iter().enumerate() {
             let b = button(r, i);
-            c.round(b, 12, 0xffffff, 25);
+            c.round(b, 13, 0xffffff, 19);
             center(c, b.x + b.w / 2, b.y + 6, title, 0xffffff, Face::Small);
         }
         let x = r.x + 18;
@@ -546,7 +561,9 @@ impl Files {
         );
         if app == App::Text {
             let body = Rect::new(x, r.y + 104, r.w - 36, r.h - 144);
-            c.clipped(body, |c| self.doc.draw(c, body));
+            let sheet = body.pad(7);
+            c.round(sheet, 7, t.glass, 255);
+            c.clipped(body, |c| self.doc.draw(c, body, t));
         } else {
             self.browser(c, r);
         }
@@ -596,6 +613,7 @@ impl Files {
         self.status
     }
     pub(super) fn reset_selection(&mut self) {
+        self.scroll = None;
         self.selected = 0;
     }
     fn items(&self) -> Vec<Id> {
@@ -649,6 +667,7 @@ impl Files {
             Err(e) => err(e),
         };
         self.picked.clear();
+        self.scroll = None;
         self.selected = 0;
     }
     pub(super) fn place(&self, b: Rect, i: usize, id: Id) -> Rect {
@@ -725,21 +744,72 @@ impl Files {
         };
         ((cols * ((r.h - 138) / h).max(1)) as usize, cols, w / cols)
     }
+    pub(super) fn wheel(&mut self, r: Rect, down: bool, still: bool) {
+        if self.pending() {
+            return;
+        }
+        let (count, cols, _) = self.cells(r);
+        let row = [30, 72, 99][self.view];
+        let end = self
+            .items()
+            .len()
+            .saturating_sub(count)
+            .div_ceil(cols as usize) as i32
+            * row;
+        let base = (self.selected / count * count) as i32 / cols * row;
+        let (current, target, _) = self.scroll.unwrap_or((base, base, 0));
+        let target = (target + if down { row } else { -row }).clamp(0, end);
+        self.scroll = Some((
+            if still { target } else { current },
+            target,
+            crate::timer::ticks(),
+        ));
+    }
+    pub(super) fn advance_scroll(&mut self, now: u64) -> bool {
+        let Some((value, target, last)) = &mut self.scroll else {
+            return false;
+        };
+        if *value == *target || *last == now {
+            return false;
+        }
+        for _ in 0..now.saturating_sub(*last).min(24) {
+            let gap = *target - *value;
+            *value += gap.signum() * ((gap.abs() + 2) / 3);
+        }
+        *last = now;
+        true
+    }
+    fn visible_items(&self, r: Rect) -> (usize, usize, i32) {
+        let (count, cols, _) = self.cells(r);
+        let h = [30, 72, 99][self.view];
+        if let Some((offset, _, _)) = self.scroll {
+            (
+                (offset / h * cols) as usize,
+                count + cols as usize,
+                offset % h,
+            )
+        } else {
+            (self.selected / count * count, count, 0)
+        }
+    }
     fn cell(&self, r: Rect, i: usize) -> Rect {
         let (_, cols, w) = self.cells(r);
         let h = [30, 72, 99][self.view];
         Rect::new(
             r.x + 140 + i as i32 % cols * w,
-            r.y + 102 + i as i32 / cols * h,
+            r.y + 102 + i as i32 / cols * h - self.visible_items(r).2,
             w - 2,
             h - 2,
         )
     }
     pub(super) fn hit(&self, r: Rect, x: i32, y: i32) -> Option<Id> {
-        let count = self.cells(r).0;
+        if y < r.y + 102 || y >= r.bottom() - 36 {
+            return None;
+        }
+        let (first, count, _) = self.visible_items(r);
         self.items()
             .into_iter()
-            .skip(self.selected / count * count)
+            .skip(first)
             .take(count)
             .enumerate()
             .find_map(|(i, id)| self.cell(r, i).contains(x, y).then_some(id))
@@ -774,66 +844,82 @@ impl Files {
             c.round(
                 a,
                 7,
-                0x91b9fc,
+                0xcad6e6,
                 if (i == 0 && self.dir == ROOT) || (i == 1 && self.dir == crate::vfs::BIN) {
                     85
                 } else {
-                    20
+                    0
                 },
             );
             label(c, a.x + 9, a.y + 6, name, 0xf3f5ff);
         }
         let items = self.items();
         let count = self.cells(r).0;
-        let first = self.selected / count * count;
+        let (first, limit, _) = self.visible_items(r);
+        if items.len() > count {
+            let track = r.h - 144;
+            let height = (track * count as i32 / items.len() as i32).max(14);
+            let offset = (track - height) * first.min(items.len() - count) as i32
+                / (items.len() - count) as i32;
+            c.round(
+                Rect::new(r.right() - 165, r.y + 102 + offset, 4, height),
+                2,
+                0xffffff,
+                110,
+            );
+        }
         if items.is_empty() {
             label(c, r.x + 150, r.y + 114, "Öğe yok", muted);
         }
-        for (n, &id) in items.iter().skip(first).take(count).enumerate() {
-            let Ok(e) = self.fs.stat(id) else { continue };
-            let b = self.cell(r, n);
-            if self.picked.contains(&id) || (self.picked.is_empty() && first + n == self.selected) {
-                c.round(b, 7, 0x217aec, 210);
-            } else if self.view == 0 && n % 2 == 1 {
-                c.round(b, 5, 0xffffff, 11);
-            }
-            let size = [21, 33, 54][self.view];
-            c.clipped(b, |c| {
-                let x = if self.view == 0 {
-                    b.x + 4
-                } else {
-                    b.x + (b.w - size) / 2
-                };
-                icon(c, file_icon(e), Rect::new(x, b.y + 4, size, size));
-                if self.view == 0 {
-                    c.clipped(Rect::new(x + 30, b.y, b.w - 117, b.h), |c| {
-                        label(c, x + 30, b.y + 5, &e.name, 0xffffff)
-                    });
-                    label(
-                        c,
-                        b.right() - 78,
-                        b.y + 5,
-                        &if e.directory {
-                            "Klasör".into()
-                        } else {
-                            format!("{} B", self.fs.size(id))
-                        },
-                        0xffffff,
-                    );
-                } else {
-                    center(
-                        c,
-                        b.x + b.w / 2,
-                        b.y + size + 10,
-                        &e.name,
-                        0xffffff,
-                        Face::Small,
-                    );
+        c.clipped(Rect::new(r.x + 140, r.y + 102, r.w - 305, r.h - 138), |c| {
+            for (n, &id) in items.iter().skip(first).take(limit).enumerate() {
+                let Ok(e) = self.fs.stat(id) else { continue };
+                let b = self.cell(r, n);
+                if self.picked.contains(&id)
+                    || (self.picked.is_empty() && first + n == self.selected)
+                {
+                    c.round(b, 7, 0x087cf7, 255);
+                } else if self.view == 0 && n % 2 == 1 {
+                    c.round(b, 5, 0xffffff, 11);
                 }
-            });
-        }
+                let size = [21, 33, 54][self.view];
+                c.clipped(b, |c| {
+                    let x = if self.view == 0 {
+                        b.x + 4
+                    } else {
+                        b.x + (b.w - size) / 2
+                    };
+                    icon(c, file_icon(e), Rect::new(x, b.y + 4, size, size));
+                    if self.view == 0 {
+                        c.clipped(Rect::new(x + 30, b.y, b.w - 117, b.h), |c| {
+                            label(c, x + 30, b.y + 5, &e.name, 0xffffff)
+                        });
+                        label(
+                            c,
+                            b.right() - 78,
+                            b.y + 5,
+                            &if e.directory {
+                                "Klasör".into()
+                            } else {
+                                format!("{} B", self.fs.size(id))
+                            },
+                            0xffffff,
+                        );
+                    } else {
+                        center(
+                            c,
+                            b.x + b.w / 2,
+                            b.y + size + 10,
+                            &e.name,
+                            0xffffff,
+                            Face::Small,
+                        );
+                    }
+                });
+            }
+        });
         let a = Rect::new(r.right() - 157, r.y + 102, 145, r.h - 145);
-        c.round(a, 10, 0xffffff, 13);
+        c.round(a, 10, 0xffffff, 8);
         if let Some(e) = items
             .get(self.selected)
             .and_then(|&id| self.fs.stat(id).ok())
@@ -860,21 +946,13 @@ impl Files {
                 );
                 if e.name.ends_with(".ppm") {
                     if let Some((w, h, pixels)) = super::preferences::ppm(&self.fs, e.id) {
-                        for y in 0..100usize {
-                            for x in 0..128usize {
-                                let i = (y * h / 100 * w + x * w / 128) * 3;
-                                c.pixel(
-                                    a.x + 8 + x as i32,
-                                    a.y + 150 + y as i32,
-                                    u32::from_be_bytes([
-                                        0,
-                                        pixels[i],
-                                        pixels[i + 1],
-                                        pixels[i + 2],
-                                    ]),
-                                );
-                            }
-                        }
+                        super::theme::cover(
+                            c,
+                            Rect::new(a.x + 8, a.y + 150, 128, 100),
+                            w,
+                            h,
+                            pixels,
+                        );
                     } else {
                         label(c, a.x + 9, a.y + 153, "P6 gerekli", muted);
                     }

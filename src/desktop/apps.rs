@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     graphics::canvas::{Canvas, Rect},
-    ui::{button, icon::logo, label::label},
+    ui::{button, label::label},
 };
 use alloc::format;
 
@@ -17,10 +17,18 @@ impl Desktop<'_> {
         let x = r.x + 24;
         let y = r.y + 56;
         let content = Rect::new(r.x + 1, r.y + 32, r.w - 2, r.h - 33);
-        c.shadow(r, 12, if active { 15 } else { 9 });
+        if !w.is_full() {
+            c.shadow(r, 12, if active { 15 } else { 9 });
+        } else {
+            c.fill(r, t.glass);
+        }
+
         c.round(r, 12, t.ink, if active { 110 } else { 60 });
         let inner = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-        c.round(inner, 11, t.glass, 248);
+        c.round(inner, 11, t.glass, 233);
+        c.clipped(Rect::new(r.x, r.y, r.w, 32), |c| {
+            c.round(inner, 11, t.ink, if active { 10 } else { 4 })
+        });
         if w.app == App::Folders {
             c.clipped(Rect::new(r.x + 1, r.y + 1, 162, r.h - 2), |c| {
                 c.round(inner, 11, 0x2d2b2c, 255)
@@ -33,7 +41,7 @@ impl Desktop<'_> {
                 if w.app == App::Terminal {
                     0x18181a
                 } else if matches!(w.app, App::Files | App::Text | App::Folders | App::Launcher) {
-                    0x202126
+                    0x1f1f20
                 } else {
                     t.glass
                 },
@@ -54,7 +62,7 @@ impl Desktop<'_> {
         );
         c.clipped(content, |c| match w.app {
             App::Tasks => self.draw_tasks(c, r, t),
-            App::Files | App::Text => self.files.draw(c, w.app, r),
+            App::Files | App::Text => self.files.draw(c, w.app, r, t),
             App::Folders | App::Launcher => self.library.draw(c, w.app, r),
             App::Clock => {
                 let clock = self.time.map_or_else(
@@ -73,15 +81,19 @@ impl Desktop<'_> {
             App::Photos => super::library::picture(c, content),
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
-                logo(c, x, y, t.accent);
-                c.text(x + 32, y, "Bız OS  v0.8", t.ink);
-                label(c, x, y + 46, "Bız Desktop", t.accent);
+                crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
+                c.text(x + 74, y + 3, "Bız OS  v0.8.1", t.ink);
+                label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
             }
             App::Info => {
                 for (i, s) in [
-                    format!("Ekran   {} x {}  /  32 bit", self.bounds.w, self.bounds.h),
+                    format!(
+                        "Ekran   {} x {}  /  32 bit",
+                        c.screen.dimensions().0,
+                        c.screen.dimensions().1
+                    ),
                     format!("Bellek  {} MiB", self.ram / 1048576),
                     format!("Boş     {} KiB", self.free / 1024),
                     format!("Heap    {} / 1024 KiB", crate::heap::used() / 1024),
@@ -101,6 +113,15 @@ impl Desktop<'_> {
                 use crate::graphics::font::{draw, Face};
                 use crate::ui::label::center;
                 draw(c, x, y, "Görünüm", t.ink, Face::Bold);
+                let (pw, ph) = c.screen.dimensions();
+                draw(
+                    c,
+                    x + 135,
+                    y,
+                    &format!("{pw} x {ph}  /  UEFI"),
+                    t.ink,
+                    Face::Small,
+                );
                 for (i, name) in ["Golden Gate", "Gece"].iter().enumerate() {
                     let b = choices(r, i as i32);
                     let preview = super::theme::THEMES[i];
@@ -113,16 +134,7 @@ impl Desktop<'_> {
                     let card = Rect::new(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
                     c.round(card, 9, 0x303136, 255);
                     if i == 0 {
-                        for row in 0..68 {
-                            for col in 0..card.w {
-                                let pixel = (row * 941 / 68) * 1672 + col * 1672 / card.w;
-                                c.pixel(
-                                    card.x + col,
-                                    card.y + row,
-                                    super::theme::photo(pixel as usize),
-                                );
-                            }
-                        }
+                        super::theme::picture(c, Rect::new(card.x, card.y, card.w, 68));
                     } else {
                         for row in 0..68 {
                             let ink = if row < 46 {
@@ -159,8 +171,8 @@ impl Desktop<'_> {
                     c,
                     x,
                     y + 154,
-                    "Seçim bu oturum için geçerlidir.",
-                    0xc2c5ce,
+                    "RAM oturumu / Yeniden başlatınca sıfırlanır.",
+                    t.ink,
                     Face::Small,
                 );
             }

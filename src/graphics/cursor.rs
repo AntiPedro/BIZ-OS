@@ -52,15 +52,30 @@ const fn coverage() -> [[(u8, u8); 14]; 20] {
 }
 static MASK: [[(u8, u8); 14]; 20] = coverage();
 pub fn draw(c: &Canvas<'_>, p: Pointer) {
-    for (y, row) in MASK.iter().enumerate() {
-        for (x, &(shade, opacity)) in row.iter().enumerate() {
-            if opacity != 0 {
-                c.overlay(
-                    p.x + x as i32,
-                    p.y + y as i32,
-                    mix(TEXT, BACKGROUND, shade),
-                    opacity,
-                );
+    if !c.bounds.contains(p.x, p.y) {
+        return;
+    }
+    // Sample coverage at physical pixel centers, including fractional UI scales.
+    let (left, top, w, h) = c.cursor_bounds(Rect::new(p.x, p.y, 14, 20));
+    let axis = |v: usize, size: usize, out: usize| {
+        let t = ((2 * v + 1) * size * 128 / out)
+            .saturating_sub(128)
+            .min((size - 1) * 256);
+        (t >> 8, ((t >> 8) + 1).min(size - 1), t as u8)
+    };
+    let sample = |x: usize, y: usize| {
+        let (shade, alpha) = MASK[y][x];
+        (u32::from(alpha) << 24) | mix(TEXT, BACKGROUND, shade)
+    };
+    for y in 0..h {
+        let (a, b, fy) = axis(y, 20, h);
+        for x in 0..w {
+            let (u, v, fx) = axis(x, 14, w);
+            let row = |j| mix(sample(u, j), sample(v, j), fx);
+            let value = mix(row(a), row(b), fy);
+            let alpha = (value >> 24) as u8;
+            if alpha != 0 {
+                c.overlay(left + x, top + y, value & 0xffffff, alpha);
             }
         }
     }

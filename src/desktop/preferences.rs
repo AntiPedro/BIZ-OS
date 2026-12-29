@@ -16,7 +16,7 @@ pub(super) struct Prefs {
     pub wall: Option<(usize, usize, Vec<u8>)>,
     light: bool,
     accent: usize,
-    pub large: bool,
+    pub scale: i32,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -28,7 +28,7 @@ impl Default for Prefs {
             wall: None,
             light: false,
             accent: 0,
-            large: false,
+            scale: 100,
         }
     }
 }
@@ -126,7 +126,12 @@ impl Desktop<'_> {
                 }
             }
             _ => {
-                p.large = !p.large;
+                p.scale = match p.scale {
+                    100 => 120,
+                    120 => 150,
+                    150 => 200,
+                    _ => 100,
+                };
             }
         }
         crate::serial::send("PREFERENCE CHANGED\n");
@@ -159,13 +164,7 @@ impl Desktop<'_> {
                 9 => format!("{}%", u32::from(p.opacity) * 100 / 255),
                 10 => format!("{} px", p.blur),
                 11 => format!("{}%", p.speed),
-                _ => {
-                    if p.large {
-                        "120%".into()
-                    } else {
-                        "100%".into()
-                    }
-                }
+                _ => format!("{}%", p.scale),
             };
             c.round(b, 8, t.ink, 18);
             label(c, b.x + 12, b.y + 7, title, t.ink);
@@ -191,16 +190,7 @@ impl Desktop<'_> {
     pub(super) fn wallpaper(&self, c: &mut Canvas<'_>) {
         if let Some((w, h, data)) = &self.prefs.wall {
             let b = c.bounds;
-            for y in 0..b.h {
-                for x in 0..b.w {
-                    let i = (y as usize * h / b.h as usize * w + x as usize * w / b.w as usize) * 3;
-                    c.pixel(
-                        x,
-                        y,
-                        u32::from_be_bytes([0, data[i], data[i + 1], data[i + 2]]),
-                    );
-                }
-            }
+            theme::cover(c, b, *w, *h, data);
             c.cache_background();
             c.soften_background(Rect::new(0, 0, b.w, 26));
         } else {
