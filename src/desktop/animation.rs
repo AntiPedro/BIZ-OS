@@ -5,6 +5,7 @@ use crate::graphics::canvas::{Canvas, Rect};
 pub(super) struct Scene {
     pub front: Option<(App, Rect)>,
     pub windows: usize,
+    pub visible: usize,
     pub popup: Option<Rect>,
     pub notice: bool,
     pub selection: usize,
@@ -14,12 +15,42 @@ pub(super) struct Scene {
 pub(super) struct Animator {
     fade: Option<(Rect, u64, u64)>,
     last: u64,
+    shrink: Option<Rect>,
+    frames: u64,
+    cost: u64,
     pub drag: Option<Rect>,
+}
+// Standard ease curve (0.25, 0.10, 0.25, 1). Invert the time
+// coordinate by bisection; the kernel needs no floating-point state.
+fn remaining(t: u64) -> u8 {
+    let cubic = |u: u64, a: u64, b: u64| {
+        let v = 256 - u;
+        (3 * v * v * u * a + 3 * v * u * u * b + u * u * u * 256) >> 24
+    };
+    let (mut lo, mut hi) = (0, 256);
+    while lo < hi {
+        let mid = u64::midpoint(lo, hi);
+        if cubic(mid, 64, 64) < t {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    ((256 - cubic(lo, 26, 256)) * 255 / 256) as u8
 }
 impl Animator {
     pub fn change(&mut self, c: &mut Canvas<'_>, old: Scene, new: Scene, now: u64) {
         let b = c.bounds;
-        let (area, duration) = if old.theme != new.theme {
+        self.shrink = if old.visible > new.visible && old.windows == new.windows {
+            old.front
+                .map(|(_, r)| r.intersect(b))
+                .filter(|r| r.w > 0 && r.h > 0)
+        } else {
+            None
+        };
+        let (area, duration) = if let Some(r) = self.shrink {
+            (r.pad(18), 20)
+        } else if old.theme != new.theme {
             (b, 22)
         } else if old.front != new.front || old.windows != new.windows {
             let r = match (old.front, new.front) {
@@ -32,7 +63,7 @@ impl Animator {
             let Some(r) = new.popup.or(old.popup) else {
                 return;
             };
-            (r.pad(20), 9)
+            (r.pad(20), 15)
         } else if old.notice != new.notice {
             (Rect::new((b.w - 480) / 2, 32, 480, 60), 12)
         } else if old.selection != new.selection {
@@ -44,6 +75,8 @@ impl Animator {
         c.snapshot(area);
         self.fade = Some((area, now, duration));
         self.last = now;
+        self.frames = 0;
+        self.cost = 0;
         crate::serial::send("FADE START\n");
     }
     pub fn advance(&mut self, now: u64, period: u64) -> Option<Rect> {
@@ -59,15 +92,38 @@ impl Animator {
         self.last = now;
         if now.saturating_sub(start) >= duration {
             self.fade = None;
-            crate::serial::send("FADE END\n");
+            use core::fmt::Write;
+            let _ = writeln!(
+                crate::serial::Log,
+                "FADE END frames={} ticks={} render_ticks={}",
+                self.frames,
+                now.saturating_sub(start),
+                self.cost
+            );
         }
         Some(r)
+    }
+    pub fn record(&mut self, cost: u64) {
+        if self.fade.is_some() {
+            self.frames += 1;
+            self.cost += cost;
+        }
     }
     pub fn paint(&self, c: &mut Canvas<'_>) {
         if let Some((r, start, duration)) = self.fade {
             let t = self.last.saturating_sub(start).min(duration) * 256 / duration;
-            let alpha = ((256 - t).pow(3) * 255) >> 24;
-            c.composite(r, r, alpha as u8);
+            let alpha = remaining(t);
+            if let Some(src) = self.shrink {
+                let inset = src.w * (255 - i32::from(alpha)) / 600;
+                let dy = src.h * (255 - i32::from(alpha)) / 300;
+                c.composite(
+                    src,
+                    Rect::new(src.x + inset, src.y + dy, src.w - 2 * inset, src.h - dy),
+                    alpha,
+                );
+            } else {
+                c.composite(r, r, alpha);
+            }
         }
     }
 }

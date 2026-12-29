@@ -24,11 +24,29 @@ impl Desktop<'_> {
             c.fill(r, t.glass);
         }
 
-        c.round(r, 12, t.ink, if active { 110 } else { 60 });
         let inner = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
-        c.round(inner, 11, t.glass, 233);
+        // The opaque client replaces the middle. Only blend title and borders.
+        for band in [
+            Rect::new(r.x, r.y, r.w, 32),
+            Rect::new(r.x, r.bottom() - 13, r.w, 13),
+            Rect::new(r.x, r.y + 32, 1, r.h - 45),
+            Rect::new(r.right() - 1, r.y + 32, 1, r.h - 45),
+        ] {
+            if c.visible(band).w > 0 && c.visible(band).h > 0 {
+                c.clipped(band, |c| {
+                    c.round(r, 12, t.ink, if active { 52 } else { 32 });
+                    c.round(inner, 11, t.glass, if active { 171 } else { 201 });
+                });
+            }
+        }
         c.clipped(Rect::new(r.x, r.y, r.w, 32), |c| {
-            c.round(inner, 11, t.ink, if active { 10 } else { 4 })
+            c.round(inner, 11, t.ink, if active { 10 } else { 4 });
+            c.round(
+                Rect::new(r.x + 12, r.y + 1, r.w - 24, 1),
+                0,
+                0xffffff,
+                if active { 66 } else { 22 },
+            )
         });
         if w.app == App::Folders {
             c.clipped(Rect::new(r.x + 1, r.y + 1, 162, r.h - 2), |c| {
@@ -85,7 +103,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.8.3", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.8.4", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);

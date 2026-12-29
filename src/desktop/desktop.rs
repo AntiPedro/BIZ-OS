@@ -89,6 +89,10 @@ impl Desktop<'_> {
                     && w.rect.y - 16 < dirty.bottom()
                     && w.rect.bottom() + 22 > dirty.y
                 {
+                    if !w.is_full() {
+                        let r = w.rect;
+                        c.lens(Rect::new(r.x + 1, r.y + 1, r.w - 2, 31), 11, t.glass, |_| 0);
+                    }
                     if let Some(src) = self.motion.drag.filter(|src| {
                         src.w == w.rect.w - 28
                             && src.h == w.rect.h - 47
@@ -115,7 +119,7 @@ impl Desktop<'_> {
             if let Some(search) = &self.search {
                 search.draw(c, t);
             }
-            if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 90 {
+            if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 110 {
                 self.dock.draw(c, &self.wm, t, self.hover);
             }
             if !self.wm.fullscreen() {
@@ -242,7 +246,7 @@ pub fn run(
     cursor::draw(c, pointer);
     let mut gpu = graphics::virtio_gpu::Gpu::attach(frames, c);
     if let Some(device) = &mut gpu {
-        if device.flush(c, bounds) {
+        if device.present(c, Some(bounds), pointer) {
             serial::send("VIRTIO GPU SCANOUT OK\n");
         } else {
             gpu = None;
@@ -257,6 +261,7 @@ pub fn run(
     let mut frames_drawn = 0u64;
     let mut painted = 0u64;
     let mut period = 1u64;
+    let mut worst = 0u64;
     let mut render_ticks = 0u64;
     loop {
         sys.service();
@@ -274,7 +279,7 @@ pub fn run(
         let dragging = d.wm.drag.is_some();
         let resizing = d.resizing();
         let current = bounds;
-        let event = input.poll();
+        let event = input.desktop_event();
         d.interaction.ctrl = input.keyboard.ctrl;
         d.interaction.shift = input.keyboard.shift != 0;
         d.files.doc.shift = d.interaction.shift;
@@ -550,22 +555,28 @@ pub fn run(
                 dirty = Some(dirty.map_or(area, |r| r.union(area)));
             }
         }
+        let mut extra_tray = None;
         if d.dock.animate(bounds, pointer.x, d.hover, now, period)
             && !d.wm.fullscreen()
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {
             let r = d.dock.area(bounds);
-            let tray = Rect::new(0, r.y - 82, bounds.w, r.h + 94);
-            dirty = Some(dirty.map_or(tray, |region| region.union(tray)));
+            let tray = Rect::new(0, r.y - 106, bounds.w, r.h + 120);
+            // A small window and dock can be far apart at native 1080p.
+            // Keep non-overlapping damage separate on the direct VGA path.
+            if gpu.is_none() && dirty.is_some_and(|region| region.bottom() <= tray.y) {
+                extra_tray = Some(tray);
+            } else {
+                dirty = Some(dirty.map_or(tray, |region| region.union(tray)));
+            }
         }
         if let Some(r) = dirty {
             let start = timer::ticks();
             d.paint(c, r);
-            if let Some(device) = &mut gpu {
-                if !device.flush(c, r) {
-                    serial::send("GPU MIRROR STOPPED\n");
-                    gpu = None;
-                }
+            if let Some(tray) = extra_tray {
+                d.paint(c, tray);
+                let clipped = bounds.intersect(tray);
+                painted += clipped.w as u64 * clipped.h as u64;
             }
             if !dragging && d.wm.drag.is_some() {
                 if let Some(w) = d.wm.front() {
@@ -580,6 +591,8 @@ pub fn run(
             frames_drawn += 1;
             let cost = timer::ticks().saturating_sub(start);
             render_ticks += cost;
+            d.motion.record(cost);
+            worst = worst.max(cost);
             period = if cost >= 5 {
                 5
             } else if cost >= 3 {
@@ -590,7 +603,7 @@ pub fn run(
             if frames_drawn.is_multiple_of(32) {
                 let _ = writeln!(
                     serial::Log,
-                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={} min_ticks={period}",
+                    "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={} min_ticks={period} peak_ticks={worst}",
                     timer::ticks().saturating_sub(epoch),crate::heap::used(),frames.used
                 );
             }
@@ -600,6 +613,12 @@ pub fn run(
         }
         if moved || dirty.is_some() {
             cursor::draw(c, pointer);
+            if let Some(device) = &mut gpu {
+                if !device.present(c, dirty, pointer) {
+                    serial::send("GPU MIRROR STOPPED\n");
+                    gpu = None;
+                }
+            }
             if moved {
                 let _ = writeln!(
                     serial::Log,

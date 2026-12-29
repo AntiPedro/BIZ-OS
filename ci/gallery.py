@@ -3,7 +3,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 root = Path("build")
-rows = [("1280x720", root/"desktop-1280x720.png"),
+rows = [("Release 1920x1080", root/"desktop-1920x1080.png"),
+        ("1280x720", root/"desktop-1280x720.png"),
         ("800x600", root/"desktop-800x600.png")]
 for line in (root/"render-modes.txt").read_text().splitlines():
     rows.append((line, next(root.glob("mode-"+line.split()[0]+"-*.png"))))
@@ -18,7 +19,7 @@ for i,(title,path) in enumerate(rows):
 sheet.save(root/"display-modes.png")
 
 # Preserve the guest's original pixel grid for typography review.
-for path in [root/"desktop-1280x720.png", *root.glob("mode-1920x1080-*.png")]:
+for path in [root/"desktop-1280x720.png", root/"desktop-1920x1080.png"]:
     with Image.open(path) as frame:
         w,h=frame.size
         strip=Image.new("RGB",(w,400))

@@ -50,6 +50,27 @@ impl Input {
         None
     }
 
+    // Bound the latency of a burst without dropping button edges, wheel or keys.
+    pub fn desktop_event(&mut self) -> Option<Event> {
+        let mut point = match self.poll()? {
+            Event::Pointer(p) if p.wheel == 0 => p,
+            other => return Some(other),
+        };
+        for _ in 0..24 {
+            if crate::system::input(0x64) & 1 == 0 {
+                break;
+            }
+            match self.poll() {
+                Some(Event::Pointer(p)) if p.buttons == point.buttons && p.wheel == 0 => point = p,
+                Some(other) => {
+                    self.pending = Some(other);
+                    break;
+                }
+                None => {}
+            }
+        }
+        Some(Event::Pointer(point))
+    }
     pub fn poll(&mut self) -> Option<Event> {
         if self.pending.is_some() {
             return self.pending.take();

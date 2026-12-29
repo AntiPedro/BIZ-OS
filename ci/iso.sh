@@ -6,14 +6,16 @@ cp LICENSE assets/tahoe/NOTICE.md build/root/
 cp build/sum.biz build/root/boot/
 cp build/Inter-OFL.txt build/root/
 cp target/x86_64-unknown-none/release/biz-os build/root/boot/
-sed "s/1280x720x32/${2:-1280x720x32}/" limine.conf > build/root/limine.conf
+mode=${2:-1280x720x32}
+if [[ "$1" == build/biz-os.iso ]]; then mode=1920x1080x32; fi
+sed "s/1920x1080x32/$mode/" limine.conf > build/root/limine.conf
 # Keep diagnostic images unattended. Offer the same tested boot parameters
 # in the release menu without claiming that firmware provides every mode.
 if [[ "$1" == build/biz-os.iso ]]; then
-  sed -i 's/^timeout: 0/timeout: 3/;s|^/Bız OS$|/Bız OS 1280x720|' build/root/limine.conf
-  for mode in 1024x768 1366x768 1600x900 1920x1080 2560x1440 3840x2160; do
+  sed -i 's/^timeout: 0/timeout: 3/;s|^/Bız OS$|/Bız OS 1920x1080|' build/root/limine.conf
+  for mode in 1024x768 1366x768 1600x900 1280x720 2560x1440 3840x2160; do
     printf '\n' >> build/root/limine.conf
-    sed -n '/^\//,$p' limine.conf | sed "s|^/Bız OS$|/Bız OS $mode|;s/1280x720x32/${mode}x32/" >> build/root/limine.conf
+    sed -n '/^\//,$p' limine.conf | sed "s|^/Bız OS$|/Bız OS $mode|;s/1920x1080x32/${mode}x32/" >> build/root/limine.conf
   done
 fi
 base=https://raw.githubusercontent.com/limine-bootloader/limine/ee5d29cd0a8034612dcd1df3f00052480db785c5

@@ -98,6 +98,7 @@ pub struct Gpu {
     w: usize,
     h: usize,
     live: bool,
+    cursor: Option<crate::mouse::Pointer>,
 }
 impl Gpu {
     pub fn attach(frames: &mut Frames, c: &Canvas<'_>) -> Option<Self> {
@@ -153,6 +154,7 @@ impl Gpu {
             w,
             h,
             live: true,
+            cursor: None,
         };
         g.submit(0x100, &[], 0x1101)?;
         g.submit(0x101, &[1, 2, w as u32, h as u32], 0x1100)?;
@@ -222,7 +224,30 @@ impl Gpu {
             (p.add(2048).cast::<u32>().read_volatile() == expected).then_some(())
         }
     }
+    // Include both cursor footprints in the device damage region. The
+    // backing store always starts from the clean compositor image.
+    pub fn present(
+        &mut self,
+        c: &Canvas<'_>,
+        dirty: Option<super::canvas::Rect>,
+        pointer: crate::mouse::Pointer,
+    ) -> bool {
+        use super::canvas::Rect;
+        let old = self.cursor.replace(pointer);
+        let footprint = |p: crate::mouse::Pointer| Rect::new(p.x, p.y, 14, 20);
+        let mut r = dirty.unwrap_or_else(|| footprint(pointer));
+        if let Some(previous) = old {
+            if (previous.x, previous.y) != (pointer.x, pointer.y) {
+                r = r.union(footprint(previous)).union(footprint(pointer));
+            }
+        }
+        self.transfer(c, r)
+    }
     pub fn flush(&mut self, c: &Canvas<'_>, area: super::canvas::Rect) -> bool {
+        self.cursor = None;
+        self.transfer(c, area)
+    }
+    fn transfer(&mut self, c: &Canvas<'_>, area: super::canvas::Rect) -> bool {
         if !self.live || (self.w, self.h) != c.screen.dimensions() {
             return false;
         }
@@ -241,6 +266,17 @@ impl Gpu {
                         .write(c.output_rgb(x as usize, y as usize))
                 }
             }
+        }
+        if let Some(pointer) = self.cursor {
+            super::cursor::raster(c, pointer, |x, y, fg, alpha| {
+                if x < self.w && y < self.h && r.contains(x as i32, y as i32) {
+                    let i = y * self.w + x;
+                    let addr = self.image[i / 1024].address() + self.offset;
+                    let rgb = super::color::mix(c.output_rgb(x, y), fg, alpha);
+                    // The clipped coordinates index one owned DMA page.
+                    unsafe { (addr as *mut u32).add(i % 1024).write(rgb) }
+                }
+            });
         }
         let offset = 4 * (r.y as usize * self.w + r.x as usize);
         let (x, y, w, h) = (r.x as u32, r.y as u32, r.w as u32, r.h as u32);

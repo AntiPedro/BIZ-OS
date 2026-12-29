@@ -49,8 +49,14 @@ jobs:
         run: cargo +stable build --release --locked --target x86_64-unknown-none
       - name: Create release UEFI ISO
         run: bash ci/iso.sh build/biz-os.iso
+      - name: Verify native 1080p release, typography and interactive frame timings
+        run: |
+          bash ci/boot.sh build/biz-os.iso
+          cat build/render-1080p-timings.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Test 1280x720 selection, context menus, drag, clipboard, windows, processes and terminal
-        run: bash ci/boot.sh build/biz-os.iso
+        run: |
+          bash ci/iso.sh build/regression.iso 1280x720x32
+          bash ci/boot.sh build/regression.iso
       - name: Test 800x600 task manager, framebuffer and mouse
         run: |
           bash ci/iso.sh build/small.iso 800x600x32

@@ -66,29 +66,18 @@ fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
     let base = index * 128 * 128 * 4;
     c.shadow(r, r.w / 4, 4);
     // Size-specific Lanczos layers are generated once in CI.
-    const SIZES: [usize; 20] = [
-        18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64, 44, 46, 50, 56, 60, 72, 80, 96,
+    const SIZES: [usize; 23] = [
+        18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64, 44, 46, 50, 56, 60, 72, 80, 96, 58, 90, 116,
     ];
-    const STRIDE: usize = 18 * 18
-        + 21 * 21
-        + 26 * 26
-        + 34 * 34
-        + 40 * 40
-        + 42 * 42
-        + 48 * 48
-        + 32 * 32
-        + 33 * 33
-        + 52 * 52
-        + 54 * 54
-        + 64 * 64
-        + 44 * 44
-        + 46 * 46
-        + 50 * 50
-        + 56 * 56
-        + 60 * 60
-        + 72 * 72
-        + 80 * 80
-        + 96 * 96;
+    const STRIDE: usize = {
+        let mut i = 0;
+        let mut pixels = 0;
+        while i < SIZES.len() {
+            pixels += SIZES[i] * SIZES[i];
+            i += 1;
+        }
+        pixels
+    };
     static CACHE: &[u8; STRIDE * 15 * 4] = include_bytes!("../../build/icon-cache.rgba");
     if r.w == r.h {
         let mut offset = index * STRIDE;

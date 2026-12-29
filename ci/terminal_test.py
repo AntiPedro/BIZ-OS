@@ -403,7 +403,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.8.3")
+    check(vm, log, "version", "Bız OS Kernel v0.8.4")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -534,8 +534,45 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.8.3")
+    check(vm, log, "version", "Bız OS Kernel v0.8.4")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
+
+
+def native_release(vm, log, boot):
+    if "Display: 1920x1080x32 " not in boot or "VIEWPORT 1920x1080 scale=100" not in boot:
+        raise AssertionError("Release did not boot at native 1080p")
+    desktop_image = pixels(vm, log, 1920, 1080, "desktop")
+    if len({desktop_image(x, 540) for x in range(0, 1920, 120)}) < 4:
+        raise AssertionError("Blank release desktop")
+    samples = []
+    for i in range(3):
+        for command, marker in [("f1", "TERMINAL READY"), ("alt-f4", "CLOSED")]:
+            start = log.stat().st_size
+            monitor(vm, f"sendkey {command} 30")
+            expect(vm, log, start, marker, 30)
+            expect(vm, log, start, "FADE END", 30)
+            deadline = time.monotonic() + 5
+            while True:
+                report = log.read_bytes()[start:].decode(errors="replace")
+                if re.search(r"FADE END frames=\d+ ticks=\d+ render_ticks=\d+\n", report):
+                    break
+                if time.monotonic() > deadline:
+                    raise AssertionError(report)
+                time.sleep(0.05)
+            match = re.search(r"FADE END frames=(\d+) ticks=(\d+) render_ticks=(\d+)", report)
+            if not match:
+                raise AssertionError(report)
+            frames, ticks, cost = map(int, match.groups())
+            if not frames or not ticks:
+                raise AssertionError(match[0])
+            samples.append(f"{command} frames={frames} elapsed_ms={ticks*10} "
+                           f"animation_fps={frames*100/ticks:.2f} mean_render_ms={cost*10/frames:.2f}")
+            if command == "f1" and i == 0:
+                pixels(vm, log, 1920, 1080, "terminal-window")
+                check(vm, log, "version", "Bız OS Kernel v0.8.4")
+            time.sleep(0.3)
+    Path("build/render-1080p-timings.txt").write_text("\n".join(samples)+"\n")
+    print(*samples, sep="\n")
 
 
 def main():
@@ -548,6 +585,9 @@ def main():
             for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP OK", "SCHEDULER READY"):
                 if marker not in boot:
                     raise AssertionError(marker)
+            if sys.argv[-1].endswith("file=build/biz-os.iso"):
+                native_release(vm, log, boot)
+                return
             if sys.argv[-1].endswith("file=build/parallel.iso"):
                 for marker in ("SMP FONT workers=1 completed=1", "VIRTIO GPU SCANOUT OK"):
                     if marker not in boot:
@@ -571,8 +611,11 @@ def main():
                     time.sleep(0.6)
                     if shot:
                         pixels(vm, log, 800, 600, shot)
+                offset = log.stat().st_size
+                monitor(vm, "mouse_move 33 -22")
+                expect(vm, log, offset, "DESK 433 278 0")
                 hotkey(vm, log)
-                check(vm, log, "version", "Bız OS Kernel v0.8.3")
+                check(vm, log, "version", "Bız OS Kernel v0.8.4")
                 if "GPU MIRROR STOPPED" in log.read_text(errors="replace"):
                     raise AssertionError("Secondary display stopped")
                 return
@@ -668,11 +711,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.8.3\n")
+            check(vm, log, "version", "Bız OS Kernel v0.8.4\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8.3")
-            check(vm, log, ["up"], "Bız OS Kernel v0.8.3")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.8.4")
+            check(vm, log, ["up"], "Bız OS Kernel v0.8.4")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

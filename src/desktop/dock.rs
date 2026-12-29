@@ -204,7 +204,7 @@ impl Dock {
         self.last_hover = hover;
         if self
             .bounce
-            .is_some_and(|(_, start)| ticks.saturating_sub(start) >= 46)
+            .is_some_and(|(_, start)| ticks.saturating_sub(start) >= 62)
         {
             self.bounce = None
         }
@@ -218,12 +218,17 @@ impl Dock {
         for (i, g) in self.growth.iter_mut().enumerate() {
             let distance = (pointer_x - first - i as i32 * s).abs();
             let u = if hover.is_some() && i < len && !self.still {
-                (256 - distance * 128 / s).max(0)
+                (320 - distance * 128 / s).max(0)
             } else {
                 0
             };
-            let weight = (u * u * (768 - 2 * u)) >> 16;
-            let next = self.motion[i].advance((s * weight + 256) / 512, elapsed);
+            // Integrate the smoothstep across the slot instead of sampling its centre.
+            let integral = |v: i32| {
+                let d = i64::from(v.abs().min(256));
+                v.signum() * (d - d.pow(3) / 65536 + d.pow(4) / 33554432) as i32
+            };
+            let weight = ((integral(384 - u) - integral(256 - u)) * 2).clamp(0, 256);
+            let next = self.motion[i].advance((s * weight * 9 + 2048) / 4096, elapsed);
             changed |= next != *g;
             *g = next;
         }
@@ -267,11 +272,11 @@ impl Dock {
             let w = slot - 6;
             let lift = match self.bounce {
                 Some((a, start)) if a == app => {
-                    let dt = self.last.saturating_sub(start).min(46) as i32;
-                    if dt < 32 {
-                        s * dt * (32 - dt) / 512
+                    let dt = self.last.saturating_sub(start).min(62) as i32;
+                    if dt < 40 {
+                        s * dt * (40 - dt) / 950
                     } else {
-                        s * (dt - 32) * (46 - dt) / 560
+                        s * (dt - 40) * (62 - dt) / 1150
                     }
                 }
                 _ => 0,

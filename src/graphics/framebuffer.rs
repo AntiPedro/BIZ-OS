@@ -60,6 +60,15 @@ impl Screen {
         // Read one validated visible pixel, excluding scanline padding.
         unsafe { self.pixel(x, y).read_volatile() }
     }
+    /// Caller guarantees a readable, contiguous run of n source pixels.
+    pub(super) unsafe fn write_run(&self, x: usize, y: usize, src: *const u32, n: usize) {
+        debug_assert!(y < self.height && x + n <= self.width);
+        // The validated pitch maps this row. Explicit stores to video memory
+        // must remain observable even when the CPU never reads them back.
+        unsafe {
+            core::arch::asm!("cld","rep movsd",inout("rsi")src=>_,inout("rdi")self.pixel(x,y)=>_,inout("rcx")n=>_,options(nostack))
+        }
+    }
     pub(super) fn write_raw(&self, x: usize, y: usize, value: u32) {
         if x < self.width && y < self.height {
             // Restore native pixel bits without translating channels twice.

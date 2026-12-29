@@ -52,6 +52,9 @@ const fn coverage() -> [[(u8, u8); 14]; 20] {
 }
 static MASK: [[(u8, u8); 14]; 20] = coverage();
 pub fn draw(c: &Canvas<'_>, p: Pointer) {
+    raster(c, p, |x, y, rgb, alpha| c.overlay(x, y, rgb, alpha))
+}
+pub(super) fn raster(c: &Canvas<'_>, p: Pointer, mut paint: impl FnMut(usize, usize, u32, u8)) {
     if !c.bounds.contains(p.x, p.y) {
         return;
     }
@@ -75,7 +78,7 @@ pub fn draw(c: &Canvas<'_>, p: Pointer) {
             let value = mix(row(a), row(b), fy);
             let alpha = (value >> 24) as u8;
             if alpha != 0 {
-                c.overlay(left + x, top + y, value & 0xffffff, alpha);
+                paint(left + x, top + y, value & 0xffffff, alpha);
             }
         }
     }

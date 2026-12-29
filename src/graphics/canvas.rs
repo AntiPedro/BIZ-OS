@@ -131,9 +131,20 @@ impl<'a> Canvas<'a> {
         for y in 0..r.h {
             let dst = ((r.y + y) * self.bounds.w + r.x) as usize;
             let src = base + (y * r.w) as usize;
-            for x in 0..r.w as usize {
-                self.store(dst + x, self.load(src + x));
-            }
+            self.copy_row(src, dst, r.w as usize);
+        }
+    }
+    // Split at both physical frame boundaries. Source and destination
+    // belong to disjoint planes and no window redirection is active.
+    fn copy_row(&mut self, mut src: usize, mut dst: usize, mut len: usize) {
+        debug_assert!(self.target.is_none());
+        while len != 0 {
+            let n = len.min(PIXELS - src % PIXELS).min(PIXELS - dst % PIXELS);
+            // Both spans fit their respective owned, aligned pages.
+            unsafe { core::ptr::copy_nonoverlapping(self.address(src), self.address(dst), n) }
+            len -= n;
+            src += n;
+            dst += n;
         }
     }
     fn address(&self, i: usize) -> *mut u32 {
@@ -303,9 +314,13 @@ impl<'a> Canvas<'a> {
             return;
         }
         for y in r.y..r.bottom() {
-            for x in r.x..r.right() {
-                let i = y as usize * self.bounds.w as usize + x as usize;
-                self.screen.write_raw(x as usize, y as usize, self.load(i));
+            let mut x = r.x as usize;
+            while x < r.right() as usize {
+                let i = y as usize * w + x;
+                let n = (r.right() as usize - x).min(PIXELS - i % PIXELS);
+                // This run cannot cross a page or the visible row boundary.
+                unsafe { self.screen.write_run(x, y as usize, self.address(i), n) }
+                x += n;
             }
         }
     }
@@ -345,14 +360,19 @@ impl Canvas<'_> {
         }
     }
     pub fn composite(&mut self, src: Rect, dest: Rect, opacity: u8) {
-        if opacity == 0 {
+        if opacity == 0 || dest.w <= 0 || dest.h <= 0 {
             return;
         }
         let area = self.visible(dest);
         for y in area.y..area.bottom() {
-            let sy = src.y + y - dest.y;
+            let sy = src.y + (y - dest.y) * src.h / dest.h;
             for x in area.x..area.right() {
-                let sx = src.x + x - dest.x;
+                let sx = src.x
+                    + if src.w == dest.w {
+                        x - dest.x
+                    } else {
+                        (x - dest.x) * src.w / dest.w
+                    };
                 if !self.bounds.contains(sx, sy) {
                     continue;
                 }
@@ -441,15 +461,12 @@ impl Canvas<'_> {
     pub fn restore(&mut self, r: Rect) {
         let r = self.clip.intersect(r);
         for y in r.y..r.bottom() {
-            for x in r.x..r.right() {
-                let i = (y * self.bounds.w + x) as usize;
-                self.store(i, self.load(i + self.count));
-            }
+            let i = (y * self.bounds.w + r.x) as usize;
+            self.copy_row(i + self.count, i, r.w as usize);
         }
     }
 
-    // Sample the immutable native-color wallpaper, never an already composited
-    // frame. Edge normals displace the samples towards the lens interior.
+    // Freeze lower layers before sampling to avoid feedback. Edge normals displace the samples towards the lens interior.
     // The caller supplies the local rise in sixteenths of a pixel.
     pub fn lens(&mut self, r: Rect, radius: i32, tint: u32, rise: impl Fn(i32) -> i32) {
         let radius = radius.min((r.w - 1) / 2).min((r.h - 1) / 2);
@@ -457,12 +474,37 @@ impl Canvas<'_> {
             return;
         }
         let area = self.clip.intersect(Rect::new(r.x, r.y - 8, r.w, r.h + 8));
+        if area.w == 0 || area.h == 0 {
+            return;
+        }
+        // Snapshot the already composed layers before refraction. A client
+        // slice is temporarily reusable before painting its opaque interior.
+        let sample_area = self.visible(area.pad(self.blur + 12));
+        let base = self.count * 3;
+        let live = self.target.is_none()
+            && (sample_area.w * sample_area.h) as usize <= self.count.min(2048 * PIXELS);
+        if live {
+            for row in 0..sample_area.h {
+                let src = ((sample_area.y + row) * self.bounds.w + sample_area.x) as usize;
+                self.copy_row(
+                    src,
+                    base + (row * sample_area.w) as usize,
+                    sample_area.w as usize,
+                );
+            }
+        }
         let tint = self.screen.color(tint);
         let light = self.screen.color(0xffffff);
         let red = self.screen.color(0xff0000);
         let blue = self.screen.color(0x0000ff);
         let mix = super::color::mix;
         let sample = |canvas: &Self, x: i32, y: i32| {
+            if live {
+                let col = x.clamp(sample_area.x, sample_area.right() - 1) - sample_area.x;
+                let row = y.clamp(sample_area.y, sample_area.bottom() - 1) - sample_area.y;
+                return canvas.load(base + (row * sample_area.w + col) as usize)
+                    & canvas.screen.color(0xffffff);
+            }
             let xx = x.clamp(0, canvas.bounds.w - 1);
             let yy = y.clamp(0, canvas.bounds.h - 1);
             canvas.load(canvas.count + (yy * canvas.bounds.w + xx) as usize)

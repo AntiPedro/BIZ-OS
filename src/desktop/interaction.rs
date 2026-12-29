@@ -69,6 +69,7 @@ impl Desktop<'_> {
         super::animation::Scene {
             front: self.wm.front().map(|w| (w.app, w.rect)),
             windows: self.wm.windows.len(),
+            visible: self.wm.windows.iter().filter(|w| !w.hidden).count(),
             popup: self
                 .interaction
                 .menu
