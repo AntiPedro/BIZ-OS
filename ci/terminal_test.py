@@ -21,6 +21,31 @@ def expect(vm, log, offset, marker, timeout=12):
     raise TimeoutError(f"Missing serial output: {marker!r}")
 
 
+def receive_uart(uart, log, marker, timeout):
+    # Consume the full-duplex socket, including firmware chatter. Watching
+    # a separate log without reading the socket can stall the emulated UART.
+    deadline = time.monotonic() + timeout
+    data = bytearray()
+    with log.open("ab", buffering=0) as trace:
+        while time.monotonic() < deadline:
+            uart.settimeout(max(0.01, deadline - time.monotonic()))
+            try:
+                block = uart.recv(4096)
+            except TimeoutError:
+                break
+            if not block:
+                raise RuntimeError("COM1 disconnected")
+            trace.write(block)
+            data.extend(block)
+            if b"PANIC:" in data:
+                raise RuntimeError("Kernel panic on COM1")
+            if marker.encode() in data:
+                return data.decode("utf-8", errors="replace")
+            if len(data) > 1024 * 1024:
+                raise RuntimeError("Excessive COM1 output")
+    raise TimeoutError(f"COM1 missing {marker!r} after {len(data)} bytes")
+
+
 def enter(vm, keys):
     for key in [*keys, "ret"]:
         vm.stdin.write(f"sendkey {key} 30\n".encode("ascii"))
@@ -609,14 +634,14 @@ def main():
                             time.sleep(0.05)
                     else:
                         raise RuntimeError("COM1 socket missing")
-                    boot = expect(vm, log, 0, READY, 90)
+                    boot = receive_uart(uart, log, READY, 90)
                     if "PS/2 unavailable, COM1 fallback" not in boot:
                         raise AssertionError("Missing keyboard fallback")
-                    offset = log.stat().st_size
+                    uart.settimeout(5)
                     for byte in b"versiox\x08n\r":
                         uart.sendall(bytes([byte]))
                         time.sleep(0.12)
-                    expect(vm, log, offset, "Bız OS Kernel v0.15.0")
+                    receive_uart(uart, log, "Bız OS Kernel v0.15.0", 12)
                     monitor(vm, "quit")
                     vm.wait(timeout=10)
                 return

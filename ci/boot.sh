@@ -25,7 +25,7 @@ local machine=q35,accel=tcg,usb=off
 local uart=(-serial "file:$tmp/kernel.log")
 if [[ "$1" == build/serial.iso ]]; then
   machine+=,i8042=off
-  uart=(-chardev "socket,id=uart,path=$tmp/com.sock,server=on,wait=on,logfile=$tmp/kernel.log" -serial chardev:uart)
+  uart=(-chardev "socket,id=uart,path=$tmp/com.sock,server=on,wait=on" -serial chardev:uart)
 fi
 python3 ci/terminal_test.py "$tmp/kernel.log" qemu-system-x86_64 \
   -machine "$machine" -cpu max -m "$memory" \
