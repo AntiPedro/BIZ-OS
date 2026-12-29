@@ -14,3 +14,5 @@ PNG conversions from the local design package icones/tahoe. CI crops transparent
     Activity Monitor  utilities-system-monitor.svg
     trashempty@2x     user-trash.svg
     trashfull@2x      user-trash-full.svg
+
+    Safari            safari.svg

@@ -29,6 +29,8 @@ jobs:
           curl -fsSL --retry 3 "$base/Inter%5Bopsz,wght%5D.ttf" -o build/Inter.ttf
           curl -fsSL --retry 3 "$base/OFL.txt" -o build/Inter-OFL.txt
           /usr/bin/python3 ci/type_atlas.py
+          rustc +stable --edition=2021 ci/golden.rs -o build/golden
+          build/golden > build/golden.rs
           /usr/bin/python3 ci/icons.py
           /usr/bin/python3 ci/wallpaper.py
       - name: Assemble and package independent Bız OS applications

@@ -117,11 +117,11 @@ def hotkey(vm, log):
 
 def desktop(vm, log, width, height):
     x, y, buttons = width // 2, height // 2, 0
-    step = min(54, max(46, width // 18)) + min(10, max(0, (width-1280)//64))
+    step = min(51, (width-16)//13)
     tile = (16*step + 8)//17
     pad = (tile + 4)//8
     gap = (484*tile + 500)//1000
-    first = (width - step * 12 - 2*pad - gap) // 2 + pad + step // 2
+    first = (width - step * 13 - 2*pad - gap) // 2 + pad + step // 2
     tray_h = tile + (156*tile+500)//1000 + (148*tile+500)//1000
     tray_y = height - tray_h - (tile+5)//10
     dock_y = tray_y + tray_h//2
@@ -175,6 +175,9 @@ def desktop(vm, log, width, height):
             point = first + dx, tray_y + dy
             if restored(*point) != shot(*point):
                 raise AssertionError(f"Dock left a trail at {point}")
+    wx, wy, _, _ = launch(11, "Web")
+    if "CLOSED" not in click(wx+17, wy+16):
+        raise AssertionError("Web Dock launch/close failed")
     # Warm the window vector, then repeat the same open/close workload.
     samples = []
     for _ in range(5):

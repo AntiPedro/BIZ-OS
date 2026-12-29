@@ -120,7 +120,7 @@ impl Desktop<'_> {
             if let Some(search) = &self.search {
                 search.draw(c, t);
             }
-            if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 110 {
+            if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 160 {
                 self.dock.draw(c, &self.wm, t, self.hover);
             }
             if !self.wm.fullscreen() {
@@ -155,7 +155,7 @@ impl Desktop<'_> {
                 return Some(self.bounds);
             }
             let tray = self.dock.area(self.bounds);
-            return Some(Rect::new(0, tray.y - 90, self.bounds.w, tray.h + 100));
+            return Some(Rect::new(0, tray.y - 160, self.bounds.w, tray.h + 180));
         }
         if p.buttons & 1 != 0 && last.buttons & 1 == 0 {
             self.click(p);
@@ -711,7 +711,7 @@ pub fn run(
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {
             let r = d.dock.area(bounds);
-            let tray = Rect::new(0, r.y - 106, bounds.w, r.h + 126);
+            let tray = Rect::new(0, r.y - 160, bounds.w, r.h + 180);
             // A small window and dock can be far apart at native 1080p.
             // Keep non-overlapping damage separate on the direct VGA path.
             if gpu.is_none() && dirty.is_some_and(|region| region.bottom() <= tray.y) {

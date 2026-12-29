@@ -10,7 +10,7 @@ use crate::{
     ui::{label::label, panel::panel},
 };
 use alloc::format;
-pub(super) const HEIGHT: i32 = 30;
+pub(super) const HEIGHT: i32 = super::golden::BAR;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Menu {
@@ -21,7 +21,10 @@ pub enum Menu {
 }
 fn positions(title: &str) -> (i32, i32) {
     let apps = 44 + font::width(Face::MenuBold, title);
-    (apps, apps + font::width(Face::Menu, "Uygulamalar") + 16)
+    (
+        apps,
+        apps + font::width(Face::Menu, "Uygulamalar") + 2 * super::golden::PAD,
+    )
 }
 impl Menu {
     pub fn hit(x: i32, active: Option<App>) -> Option<Self> {

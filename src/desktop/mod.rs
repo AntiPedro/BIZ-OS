@@ -5,6 +5,9 @@ mod captions;
 mod controls;
 mod dock;
 mod events;
+mod golden {
+    include!("../../build/golden.rs");
+}
 mod files;
 mod interaction;
 mod library;

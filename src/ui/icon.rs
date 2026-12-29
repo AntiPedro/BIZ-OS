@@ -18,7 +18,7 @@ pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
     }
 }
 
-const ATLAS: &[u8; 15 * 128 * 128 * 4] = include_bytes!("../../build/icons.rgba");
+const ATLAS: &[u8; 16 * 128 * 128 * 4] = include_bytes!("../../build/icons.rgba");
 
 fn sample(base: usize, x: usize, y: usize) -> u32 {
     let start = base + 4 * (y * 128 + x);
@@ -44,19 +44,7 @@ pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
         App::Files => 8,
         App::Text => 9,
         App::Tasks => 10,
-        App::Web => {
-            let mid = (r.x + r.w / 2, r.y + r.h / 2);
-            let a = r.w / 3;
-            c.round(r, r.w / 4, 0x236fa9, 255);
-            for x in [-a / 2, 0, a / 2] {
-                c.stroke((mid.0 + x, mid.1 - a), (mid.0 + x, mid.1 + a), 1, 0xe0f6ff);
-            }
-            for y in [-a / 2, 0, a / 2] {
-                c.stroke((mid.0 - a, mid.1 + y), (mid.0 + a, mid.1 + y), 1, 0xe0f6ff);
-            }
-            c.circle(mid.0, mid.1, a as u16, 0xffffff);
-            return;
-        }
+        App::Web => 15,
     };
     paint(c, index, r);
 }
@@ -91,7 +79,7 @@ fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
         }
         pixels
     };
-    static CACHE: &[u8; STRIDE * 15 * 4] = include_bytes!("../../build/icon-cache.rgba");
+    static CACHE: &[u8; STRIDE * 16 * 4] = include_bytes!("../../build/icon-cache.rgba");
     if r.w == r.h {
         let mut offset = index * STRIDE;
         for side in SIZES {

@@ -157,8 +157,33 @@ impl Browser {
         }
     }
     pub fn draw(&self, fs: &RamFs, c: &mut Canvas<'_>, r: Rect, t: Theme) {
-        let bar = Rect::new(r.x + 122, r.y + 43, r.w - 194, 30);
-        c.round(bar, 9, t.ink, 20);
+        let [left, top, width, height] =
+            super::golden::FIELD[r.w.clamp(0, 2048) as usize].map(i32::from);
+        let bar = Rect::new(
+            r.x + left + (r.w - 2048).max(0) / 2,
+            r.y + 32 + top,
+            width,
+            height,
+        );
+        c.round(
+            Rect::new(r.x + 1, r.y + 31 + super::golden::TOOLBAR, r.w - 2, 1),
+            0,
+            0,
+            if t.light() { 26 } else { 128 },
+        );
+        c.round(bar, height / 2, t.ink, 20);
+        c.round(
+            Rect::new(r.x + 12, bar.y, 110, height),
+            height / 2,
+            t.ink,
+            16,
+        );
+        c.round(
+            Rect::new(r.right() - 70, bar.y, 58, height),
+            height / 2,
+            t.ink,
+            16,
+        );
         font::draw(c, r.x + 20, r.y + 50, "Geri", t.ink, Face::Bold);
         font::draw(c, r.x + 72, r.y + 50, "İleri", t.ink, Face::Bold);
         font::draw(c, r.right() - 54, r.y + 50, "Git", t.ink, Face::Bold);
@@ -169,9 +194,9 @@ impl Browser {
                 &self.address
             };
             let start = (bar.right() - 12 - font::width(Face::Body, text)).min(bar.x + 10);
-            font::draw(c, start, bar.y + 7, text, t.ink, Face::Body);
+            font::draw(c, start, bar.y + 10, text, t.ink, Face::Body);
             let caret = start + font::width(Face::Body, text) + 2;
-            c.round(Rect::new(caret, bar.y + 6, 1, 18), 0, t.accent, 230);
+            c.round(Rect::new(caret, bar.y + 9, 1, 18), 0, t.accent, 230);
         });
         if self.loaded.is_empty() {
             font::draw(c, r.x + 20, r.y + 94, "Bız Web", t.ink, Face::Title);
