@@ -22,6 +22,7 @@ use crate::{
 use core::fmt::Write;
 
 pub(super) struct Desktop<'a> {
+    pub(super) space: super::workspace::Workspace,
     pub(super) parked: Option<alloc::boxed::Box<super::profiles::Profile>>,
     pub(super) session: super::session::Session,
     pub(super) interaction: super::interaction::Interaction,
@@ -59,6 +60,9 @@ impl Desktop<'_> {
             });
             if covered.is_none() {
                 c.restore(dirty);
+                if self.space.widgets {
+                    self.widgets(c);
+                }
                 for (i, app) in [App::Folders, App::Launcher].into_iter().enumerate() {
                     let r = self.app_rect(i);
                     self.files.desktop_item(
@@ -130,6 +134,7 @@ impl Desktop<'_> {
                 self.controls(c, t)
             }
             self.overlay(c, t);
+            self.draw_space(c);
             c.cache_scene(if self.session.panel {
                 None
             } else {
@@ -168,6 +173,9 @@ impl Desktop<'_> {
         }
         if p.buttons & 1 == 0 {
             if self.wm.drag.take().is_some() {
+                if self.wm.snap(self.bounds, p.x, p.y) {
+                    return Some(self.bounds);
+                }
                 if let Some(w) = self.wm.front() {
                     let _ = writeln!(serial::Log, "DROPPED {} {}", w.rect.x, w.rect.y);
                     return Some(w.rect.pad(22));
@@ -217,6 +225,7 @@ pub fn run(
     input.mouse.state.y = bounds.h / 2;
     term.windowed();
     let mut d = Desktop {
+        space: Default::default(),
         parked: None,
         session: Default::default(),
         bounds,
@@ -293,6 +302,7 @@ pub fn run(
     let epoch = last_tick;
     let mut frames_drawn = 0u64;
     let mut reused = 0u64;
+    let mut sample = (timer::ticks(), 0u64, 0u64);
     let mut painted = 0u64;
     let mut period = 1u64;
     let mut worst = 0u64;
@@ -306,9 +316,20 @@ pub fn run(
         let editing = d.menu.is_none()
             && d.search.is_none()
             && matches!(d.wm.active(), Some(App::Text | App::Files));
-        input.text_layout(editing && d.files.tr);
+        input.text_layout(
+            (if d.space.open() {
+                matches!(
+                    d.space.view,
+                    super::workspace::View::Tool(2) | super::workspace::View::Grid
+                )
+            } else {
+                editing
+            }) && d.files.tr,
+        );
         input.mouse.speed = d.prefs.speed;
         let before = d.scene();
+        let previous_view = d.space.view;
+        let previous_area = d.space.area_number();
         let was_pressed = pointer.buttons != 0;
         let dragging = d.wm.drag.is_some();
         let resizing = d.resizing();
@@ -323,6 +344,25 @@ pub fn run(
                 d.lock(c, input, sys, &mut gpu);
                 pointer = input.mouse.state;
                 dirty = Some(bounds);
+            }
+            Some(Event::Key(key)) if !d.session.panel && d.workspace_key(key) => {
+                d.motion = Default::default();
+                dirty = Some(
+                    if matches!(previous_view, super::workspace::View::Tool(_))
+                        && previous_view == d.space.view
+                        && !matches!(key, crate::keyboard::Key::Save)
+                    {
+                        d.space.frame(bounds)
+                    } else {
+                        bounds
+                    },
+                );
+            }
+            Some(Event::Pointer(p)) if d.space.open() => {
+                cursor::erase(c, pointer);
+                dirty = d.workspace_pointer(p, pointer, sys);
+                pointer = p;
+                moved = true;
             }
             Some(Event::Key(crate::keyboard::Key::Notices)) => {
                 d.menu = None;
@@ -583,12 +623,32 @@ pub fn run(
             d.recache = true;
             d.motion = Default::default();
         }
+        if d.space.dynamic {
+            if let Some((hour, _, _)) = d.time {
+                let night = !(7..19).contains(&((hour + 3) % 24));
+                if d.prefs.dawn != night {
+                    d.prefs.dawn = night;
+                    d.recache = true;
+                }
+            }
+        }
         if d.recache {
             d.wallpaper(c);
             d.recache = false;
             dirty = Some(bounds)
         }
         let now = timer::ticks();
+        if now.saturating_sub(sample.0) >= 100 {
+            d.space.fps = ((frames_drawn - sample.1) * 100 / (now - sample.0)) as usize;
+            d.space.mean_ms = ((render_ticks - sample.2) * 10)
+                .checked_div(frames_drawn - sample.1)
+                .unwrap_or(0);
+            sample = (now, frames_drawn, render_ticks);
+            if d.space.widgets && !d.wm.fullscreen() {
+                let tile = Rect::new(0, 30, 210, 206);
+                dirty = Some(dirty.map_or(tile, |r| r.union(tile)));
+            }
+        }
         let hidden = d.dock.auto
             && pointer.y < bounds.h - 4
             && (d.dock.hidden || pointer.y < d.dock.area(bounds).y - 24);
@@ -692,7 +752,10 @@ pub fn run(
         }
 
         let mut fade_only = false;
-        if d.dock.still
+        if previous_area != d.space.area_number()
+            || previous_view != d.space.view
+            || d.space.open()
+            || d.dock.still
             || current != bounds
             || resizing
             || d.resizing()
@@ -710,7 +773,8 @@ pub fn run(
                     || before.front != after.front
                     || before.theme != after.theme)
             {
-                d.motion.change(c, before, after, now);
+                let slot = before.front.map(|(a, _)| d.dock.destination(bounds, a));
+                d.motion.change(c, before, after, now, slot);
                 dirty = Some(bounds);
             }
             if let Some(area) = d.motion.advance(now, period) {
@@ -720,7 +784,8 @@ pub fn run(
         }
         let mut extra_tray = None;
         let prior = d.dock.damage(bounds);
-        if d.dock.animate(bounds, pointer.x, d.hover, now, period)
+        if !d.space.open()
+            && d.dock.animate(bounds, pointer.x, d.hover, now, period)
             && !d.wm.fullscreen()
             && dirty.is_none_or(|r| r.w != bounds.w || r.h != bounds.h)
         {

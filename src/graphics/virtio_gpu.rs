@@ -241,7 +241,14 @@ impl Gpu {
         let mut r = dirty.unwrap_or_else(|| footprint(pointer));
         if let Some(previous) = old {
             if (previous.x, previous.y) != (pointer.x, pointer.y) {
-                r = r.union(footprint(previous)).union(footprint(pointer));
+                let prior = footprint(previous);
+                let current = footprint(pointer);
+                let joined = r.union(prior).union(current);
+                // Avoid staging the entire diagonal of a long cursor jump.
+                if dirty.is_none() && joined.w * joined.h > 16384 {
+                    return self.transfer(c, prior) && self.transfer(c, current);
+                }
+                r = joined;
             }
         }
         self.transfer(c, r)

@@ -84,7 +84,10 @@ impl Desktop<'_> {
                         }
                     }
                     Menu::Controls => {}
-                    Menu::Apps => self.wm.launch(APPS[i], b),
+                    Menu::Apps if i < APPS.len() => self.wm.launch(APPS[i], b),
+                    Menu::Apps => {
+                        self.workspace_key(crate::keyboard::Key::Shell((i - APPS.len()) as u8));
+                    }
                     Menu::Window if i == 3 => self.wm.full(b),
                     Menu::Window => self.window_action(i),
                 }

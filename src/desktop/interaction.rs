@@ -109,7 +109,7 @@ impl Desktop<'_> {
             false
         }
     }
-    fn selected(&self) -> Option<Id> {
+    pub(super) fn selected(&self) -> Option<Id> {
         self.files.picked.first().copied().or_else(|| {
             if self.interaction.desktop {
                 None
@@ -880,5 +880,13 @@ impl Desktop<'_> {
                 );
             }
         }
+    }
+}
+
+impl Interaction {
+    pub(super) fn dismiss(&mut self) {
+        self.menu = None;
+        self.drag = None;
+        self.switch_until = 0;
     }
 }

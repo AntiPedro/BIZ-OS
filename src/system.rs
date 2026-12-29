@@ -77,6 +77,13 @@ fn cmos(index: u8) -> u8 {
     out(0x70, index);
     input(0x71)
 }
+static DATE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+pub fn date() -> Option<(i32, i32, i32)> {
+    let [day, month, year, _] = DATE
+        .load(core::sync::atomic::Ordering::Relaxed)
+        .to_le_bytes();
+    (day > 0).then_some((2000 + i32::from(year), month.into(), day.into()))
+}
 pub fn time() -> Option<(u8, u8, u8)> {
     for _ in 0..10000 {
         if cmos(0x0a) & 0x80 != 0 {
@@ -86,6 +93,7 @@ pub fn time() -> Option<(u8, u8, u8)> {
         let sec = cmos(0);
         let min = cmos(2);
         let hour = cmos(4);
+        let calendar = [cmos(7), cmos(8), cmos(9)];
         if cmos(0x0a) & 0x80 != 0 || sec != cmos(0) {
             continue;
         }
@@ -96,6 +104,13 @@ pub fn time() -> Option<(u8, u8, u8)> {
                 n
             }
         };
+        let [day, month, year] = calendar.map(decode);
+        if (1..=31).contains(&day) && (1..=12).contains(&month) && year < 100 {
+            DATE.store(
+                u32::from_le_bytes([day, month, year, 0]),
+                core::sync::atomic::Ordering::Relaxed,
+            );
+        }
         let mut h = decode(hour & 127);
         if mode & 2 == 0 {
             h = h % 12 + if hour & 128 != 0 { 12 } else { 0 }

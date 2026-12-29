@@ -78,7 +78,7 @@ def executable():
 with Path("build/icons.rgba").open("wb") as atlas, Path("build/icon-cache.rgba").open("wb") as cache:
     tiles = ("Terminal", identity, monitor, "Settings", "folder default", "Launchpad",
              "Clock", "Photos", "Finder", "TextEdit", "Activity Monitor", document,
-             executable, "trashempty@2x", "trashfull@2x", "Safari")
+             executable, "trashempty@2x", "trashfull@2x", "Safari", "Calculator", "Calendar", "Notes", "Music")
     for source in tiles:
         if isinstance(source, str):
             with Image.open(Path("assets/tahoe") / (source + ".png")) as png:

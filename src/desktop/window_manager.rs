@@ -250,6 +250,34 @@ impl Manager {
             }
         }
     }
+    pub fn snap(&mut self, b: Rect, x: i32, y: i32) -> bool {
+        let a = work(b);
+        let Some(w) = self.windows.iter_mut().rev().find(|w| !w.hidden) else {
+            return false;
+        };
+        if w.is_full() || (x > 4 && x < b.w - 5 && y > 4) {
+            return false;
+        }
+        let half = (a.w - 6) / 2;
+        if y > 4
+            && half
+                < match w.app {
+                    App::Settings | App::Tasks | App::Files => 748,
+                    App::Launcher | App::Folders => 640,
+                    App::Terminal => 500,
+                    _ => 424,
+                }
+        {
+            return false;
+        }
+        w.restore.get_or_insert(w.rect);
+        w.rect = if y <= 4 {
+            a
+        } else {
+            Rect::new(if x <= 4 { a.x } else { a.right() - half }, a.y, half, a.h)
+        };
+        true
+    }
     pub fn move_to(&mut self, x: i32, y: i32, b: Rect) {
         if let (Some((dx, dy)), Some(w)) = (self.drag, self.windows.last_mut()) {
             if w.full.is_some() {

@@ -116,7 +116,10 @@ pub extern "C" fn _start() -> ! {
     sys.scheduler.start();
     sys.audio = audio::Audio::attach(&mut frames);
     #[cfg(feature = "scheduler-tests")]
-    process::check();
+    {
+        process::check();
+        desktop::check_calculator();
+    }
     #[cfg(feature = "disk-tests")]
     {
         vfs::check();

@@ -50,7 +50,7 @@ impl Menu {
                 super::files::buttons(a).len() as i32 * 28 + 12,
             ),
             Self::Controls => Rect::new(0, 0, 0, 0),
-            Self::Apps => Rect::new(6, HEIGHT, 204, APPS.len() as i32 * 28 + 12),
+            Self::Apps => Rect::new(6, HEIGHT, 204, (APPS.len() as i32 + 4) * 28 + 12),
             Self::Window => Rect::new(180, HEIGHT, 202, 124),
         }
     }
@@ -140,10 +140,11 @@ pub fn draw(
         let r = menu.rect();
         c.shadow(r, 11, 11);
         c.lens(r, 11, t.glass, |_| 0);
-        panel(c, r, 11, t.glass, 135);
+        let alpha = super::golden::MENU_ALPHA[c.opacity as usize];
+        panel(c, r, 11, t.glass, alpha);
         let item = |c: &mut Canvas<'_>, i: usize, s: &str| {
             let y = r.y + 12 + i as i32 * 28;
-            let left = if menu == Menu::Apps {
+            let left = if menu == Menu::Apps && i < APPS.len() {
                 crate::ui::icon::icon(c, APPS[i], Rect::new(r.x + 11, y - 3, 21, 21));
                 40
             } else {
@@ -161,6 +162,17 @@ pub fn draw(
             Menu::Apps => {
                 for (i, a) in APPS.iter().enumerate() {
                     item(c, i, a.title())
+                }
+                for (i, title) in [
+                    "Tüm uygulamalar    F5",
+                    "Pencereler    F6",
+                    "Alan değiştir    F7",
+                    "Widget    F8",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    item(c, APPS.len() + i, title);
                 }
             }
             Menu::Window => {

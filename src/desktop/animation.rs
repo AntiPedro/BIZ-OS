@@ -16,6 +16,7 @@ pub(super) struct Animator {
     fade: Option<(Rect, u64, u64)>,
     last: u64,
     shrink: Option<Rect>,
+    slot: Option<Rect>,
     frames: u64,
     cost: u64,
     pub drag: Option<Rect>,
@@ -42,8 +43,16 @@ impl Animator {
     pub fn area(&self) -> Option<Rect> {
         self.fade.map(|(r, _, _)| r)
     }
-    pub fn change(&mut self, c: &mut Canvas<'_>, old: Scene, new: Scene, now: u64) {
+    pub fn change(
+        &mut self,
+        c: &mut Canvas<'_>,
+        old: Scene,
+        new: Scene,
+        now: u64,
+        slot: Option<Rect>,
+    ) {
         let b = c.bounds;
+        self.slot = slot;
         self.shrink = if old.visible > new.visible && old.windows == new.windows {
             old.front
                 .map(|(_, r)| r.intersect(b))
@@ -52,7 +61,7 @@ impl Animator {
             None
         };
         let (area, duration) = if let Some(r) = self.shrink {
-            (r.pad(18), 20)
+            (r.union(slot.unwrap_or(r)).pad(18), 30)
         } else if old.theme != new.theme {
             (b, 22)
         } else if old.front != new.front || old.windows != new.windows {
@@ -115,17 +124,29 @@ impl Animator {
     pub fn paint(&self, c: &mut Canvas<'_>) {
         if let Some((r, start, duration)) = self.fade {
             let t = self.last.saturating_sub(start).min(duration) * 256 / duration;
-            let alpha = remaining(t);
             if let Some(src) = self.shrink {
-                let inset = src.w * (255 - i32::from(alpha)) / 600;
-                let dy = src.h * (255 - i32::from(alpha)) / 300;
-                c.composite(
-                    src,
-                    Rect::new(src.x + inset, src.y + dy, src.w - 2 * inset, src.h - dy),
-                    alpha,
-                );
+                let slot = self.slot.unwrap_or(src);
+                let frame = t as usize / 8;
+                let alpha = super::golden::FADE[frame];
+                // Each band shares both boundary samples with its neighbours.
+                let edge = |n: i32, k: i32| {
+                    let y = src.y + src.h * n / 32;
+                    y + (slot.y + slot.h * n / 32 - y) * k / 1024
+                };
+                for j in 0..32 {
+                    let (k, a, b) = super::golden::STRIPS[frame * 32 + j as usize];
+                    let left = src.x + (slot.x - src.x) * k / 1024;
+                    let right = src.right() + (slot.right() - src.right()) * k / 1024;
+                    let top = edge(j, a);
+                    let y = src.h * j / 32;
+                    c.composite(
+                        Rect::new(src.x, src.y + y, src.w, src.h * (j + 1) / 32 - y),
+                        Rect::new(left, top, right - left, edge(j + 1, b) - top),
+                        alpha,
+                    );
+                }
             } else {
-                c.composite(r, r, alpha);
+                c.composite(r, r, remaining(t));
             }
         }
     }

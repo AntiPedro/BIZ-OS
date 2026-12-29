@@ -16,3 +16,7 @@ PNG conversions from the local design package icones/tahoe. CI crops transparent
     trashfull@2x      user-trash-full.svg
 
     Safari            safari.svg
+    Calculator        calc.svg
+    Calendar          calendar.svg
+    Notes             tomboy.svg
+    Music             gnome-music.svg

@@ -10,6 +10,7 @@ use core::fmt::Write;
 // Only one profile is active. No VFS handles or editor state cross the swap.
 #[derive(Default)]
 pub(super) struct Profile {
+    space: super::workspace::Workspace,
     session: Session,
     files: Files,
     prefs: Prefs,
@@ -40,6 +41,7 @@ impl Desktop<'_> {
             profile.dock.guest = true;
             profile
         });
+        core::mem::swap(&mut other.space, &mut self.space);
         core::mem::swap(&mut other.session, &mut self.session);
         core::mem::swap(&mut other.files, &mut self.files);
         core::mem::swap(&mut other.prefs, &mut self.prefs);

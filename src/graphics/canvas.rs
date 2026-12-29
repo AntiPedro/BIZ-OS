@@ -422,6 +422,29 @@ impl Canvas<'_> {
             return;
         }
         let area = self.visible(dest);
+        if src == dest && !self.hd && self.target.is_none() && opacity != 255 && area.w > 0 {
+            for y in area.y..area.bottom() {
+                let mut i = (y * self.bounds.w + area.x) as usize;
+                let end = i + area.w as usize;
+                while i < end {
+                    let other = self.snapshot_base() + i;
+                    let n = (end - i)
+                        .min(PIXELS - i % PIXELS)
+                        .min(PIXELS - other % PIXELS);
+                    // Both spans are clipped to the viewport and their current
+                    // frame. Snapshot and composition occupy disjoint planes.
+                    unsafe {
+                        let dst = core::slice::from_raw_parts_mut(self.address(i), n);
+                        let old = core::slice::from_raw_parts(self.address(other), n);
+                        for (out, &pixel) in dst.iter_mut().zip(old) {
+                            *out = super::color::mix(*out, pixel, opacity);
+                        }
+                    }
+                    i += n;
+                }
+            }
+            return;
+        }
         if opacity == 255
             && !self.hd
             && self.target.is_none()
@@ -603,18 +626,18 @@ impl Canvas<'_> {
                 let blurred = if self.blur == 0 {
                     sample(self, sx, sy)
                 } else {
-                    let mut sum = [0u32; 4];
+                    // Red and blue have eight unused bits between lanes.
+                    // Total kernel weight 16 bounds each sum at 4080.
+                    let (mut rb, mut green) = (0u32, 0u32);
                     for j in [-self.blur, 0, self.blur] {
                         for i in [-self.blur, 0, self.blur] {
-                            let source = sample(self, sx + i, sy + j);
-                            let weight =
-                                (if i == 0 { 2 } else { 1 }) * (if j == 0 { 2 } else { 1 });
-                            for (acc, byte) in sum.iter_mut().zip(source.to_le_bytes()) {
-                                *acc += u32::from(byte) * weight;
-                            }
+                            let p = sample(self, sx + i, sy + j);
+                            let shift = u32::from(i == 0) + u32::from(j == 0);
+                            rb += (p & 0xff00ff) << shift;
+                            green += (p & 0xff00) << shift;
                         }
                     }
-                    u32::from_le_bytes(sum.map(|v| (v / 16) as u8))
+                    ((rb >> 4) & 0xff00ff) | ((green >> 4) & 0xff00)
                 };
                 let index = (y * self.bounds.w + x) as usize;
                 let back = self.load(index);

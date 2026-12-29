@@ -49,6 +49,12 @@ impl Desktop<'_> {
             c.shadow(r, radius, 8);
             c.lens(r, radius, t.glass, |_| 0);
             c.round(r, radius, t.glass, 127);
+            c.round(
+                r,
+                radius,
+                0xffffff,
+                super::golden::GLASS_TILE[usize::from(t.light())],
+            );
             let x = r.x + r.w / 2;
             match i {
                 0 | 1 => {

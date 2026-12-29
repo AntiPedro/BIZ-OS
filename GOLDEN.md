@@ -39,3 +39,29 @@ The fourth plane is lent to the fade cache after client and lens drawing.
 An ordinary repaint invalidates or replaces it. HD overlays bypass caching.
 RENDER reused counts frames restored from this plane, including the last
 transition frame. Compare render reports at equal viewport and workload.
+
+## Bız OS v0.17.0
+
+The host adapter in ci/motion.rs includes ci/motion_source.inc. The latter
+uses the supplied rust-teste shell functions anim::bezier, genio::smooth,
+genie_fade and genie_scurve. strip_at uses explicit rectangles in place of
+the Windows singleton. CI samples 32 bands at 33 instants. The lateral
+curve uses a representative 640 by 420 source. Vertical interpolation
+uses each actual window and slot. This approximates the source at other
+aspect ratios.
+
+Other source inputs include launchpad::cell_center, widget sizing,
+backdrop::menu_alpha, the liquid tile fill expression and key centres
+from calculadora. Monitor, Fotos, Ajustes and TextEdit supply layout
+constants. The Bız OS renderer, font engine, handlers and VFS remain native.
+The four additional PNGs are credited in assets/tahoe/NOTICE.md.
+
+F5 opens the searchable grid. F6 selects windows, F7 exchanges two window
+stacks and F8 shows clock, memory and compositor statistics. These actions
+also appear under Applications. Space previews a selected file. Esc leaves
+the overlay. Drag the title to an edge to tile a sufficiently wide window.
+The stacks share the active profile's app state. The grid tools are modal.
+Notes use Ctrl+S to export a new RAM file. Music lists root PCM WAV clips
+within existing VFS and AC97 limits. Date assumes a 2000-2099 RTC.
+The counter measures repaint batches and average render time over a sample
+of at least one second. Idle desktops do not repaint continuously.

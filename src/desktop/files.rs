@@ -537,7 +537,24 @@ impl Files {
         super::captions::draw(c, r, tile.bottom() + super::golden::GRID.2, name, selected);
     }
     pub fn draw(&self, c: &mut Canvas<'_>, app: App, r: Rect, t: super::theme::Theme) {
-        c.round(Rect::new(r.x + 1, r.y + 32, r.w - 2, 39), 0, 0xffffff, 7);
+        let (title, bar, ruler, base) = super::golden::EDIT;
+        c.round(
+            Rect::new(r.x + 1, r.y + title, r.w - 2, bar),
+            0,
+            0xffffff,
+            7,
+        );
+        if app == App::Text {
+            for x in (0..r.w - 36).step_by(10) {
+                let height = if x % 50 == 0 { 6 } else { 3 };
+                c.round(
+                    Rect::new(r.x + 18 + x, r.y + ruler + 5 - height, 1, height),
+                    0,
+                    0xffffff,
+                    88,
+                );
+            }
+        }
         c.round(
             Rect::new(r.x + 1, r.bottom() - 35, r.w - 2, 1),
             0,
@@ -579,7 +596,7 @@ impl Files {
             0xa8cef9,
         );
         if app == App::Text {
-            let body = Rect::new(x, r.y + 104, r.w - 36, r.h - 144);
+            let body = Rect::new(x, r.y + base + 8, r.w - 36, r.h - base - 48);
             let sheet = body.pad(7);
             c.round(sheet, 7, t.glass, 255);
             c.clipped(body, |c| self.doc.draw(c, body, t));

@@ -134,13 +134,30 @@ impl Desktop<'_> {
                 if let Some(v) = &self.files.video {
                     v.draw(c, content)
                 } else {
-                    super::library::picture(c, content)
+                    let header = super::golden::PHOTO_HEADER;
+                    c.round(
+                        Rect::new(content.x, content.y, content.w, header),
+                        0,
+                        t.ink,
+                        12,
+                    );
+                    label(
+                        c,
+                        content.x + 16,
+                        content.y + 11,
+                        "Arşiv   /   Golden Gate",
+                        t.ink,
+                    );
+                    super::library::picture(
+                        c,
+                        Rect::new(content.x, content.y + header, content.w, content.h - header),
+                    )
                 }
             }
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.16.0", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.17.0", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);

@@ -32,7 +32,11 @@ fn tab(r: Rect, windows: bool) -> Rect {
     Rect::new(r.x + 16 + 112 * i32::from(windows), r.y + 43, 110, 28)
 }
 fn row(r: Rect, i: usize, windows: bool) -> Rect {
-    let h = if windows { 29 } else { 58 };
+    let h = if windows {
+        super::golden::MONITOR.0 + 2
+    } else {
+        58
+    };
     Rect::new(r.x + 12, r.y + 101 + i as i32 * h, r.w - 24, h - 2)
 }
 fn action(b: Rect) -> Rect {
@@ -167,8 +171,18 @@ impl Desktop<'_> {
             {
                 let b = row(r, i, true);
                 c.round(b, 6, t.ink, 12);
-                icon(c, w.app, Rect::new(x, b.y + 4, 22, 22));
-                label(c, x + 35, b.y + 7, w.app.title(), t.ink);
+                icon(
+                    c,
+                    w.app,
+                    Rect::new(r.x + super::golden::MONITOR.2, b.y + 2, 20, 20),
+                );
+                label(
+                    c,
+                    r.x + super::golden::MONITOR.1,
+                    b.y + 4,
+                    w.app.title(),
+                    t.ink,
+                );
                 label(
                     c,
                     x + 300,

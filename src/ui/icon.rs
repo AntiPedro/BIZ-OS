@@ -18,7 +18,7 @@ pub fn logo(c: &mut Canvas<'_>, x: i32, y: i32, ink: u32) {
     }
 }
 
-const ATLAS: &[u8; 16 * 128 * 128 * 4] = include_bytes!("../../build/icons.rgba");
+const ATLAS: &[u8; 20 * 128 * 128 * 4] = include_bytes!("../../build/icons.rgba");
 
 fn sample(base: usize, x: usize, y: usize) -> u32 {
     let start = base + 4 * (y * 128 + x);
@@ -58,7 +58,7 @@ pub fn document(c: &mut Canvas<'_>, app: App, r: Rect) {
 pub fn trash(c: &mut Canvas<'_>, full: bool, r: Rect) {
     paint(c, 13 + usize::from(full), r)
 }
-fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
+pub(crate) fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
     use crate::graphics::color::mix;
     let visible = c.visible(r);
     if visible.w == 0 || visible.h == 0 {
@@ -79,7 +79,7 @@ fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
         }
         pixels
     };
-    static CACHE: &[u8; STRIDE * 16 * 4] = include_bytes!("../../build/icon-cache.rgba");
+    static CACHE: &[u8; STRIDE * 20 * 4] = include_bytes!("../../build/icon-cache.rgba");
     if r.w == r.h {
         let mut offset = index * STRIDE;
         for side in SIZES {

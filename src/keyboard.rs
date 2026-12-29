@@ -1,5 +1,6 @@
 #[derive(Clone, Copy)]
 pub enum Key {
+    Shell(u8),
     Lock,
     Notices,
     SelectAll,
@@ -75,6 +76,7 @@ impl Decoder {
             0x0f if self.alt => return Some(Key::Switch),
             0x3e if self.alt => return Some(Key::Close),
             0x58 => return Some(Key::Lock),
+            0x3f..=0x42 => return Some(Key::Shell(code - 0x3f)),
             0x43 => return Some(Key::Notices),
             0x57 => return Some(Key::Full),
             0x39 if self.ctrl => return Some(Key::Search),

@@ -440,7 +440,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.16.0")
+    check(vm, log, "version", "Bız OS Kernel v0.17.0")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -492,7 +492,7 @@ def pixels(vm, log, width, height, name):
                 if not (name == "mode-1366x768" and expected == (1366, 768)
                         and height == 768 and width in (1360, 1368)):
                     raise AssertionError(f"Expected {expected}, got {detail}")
-            if name.startswith("mode-") or name in ("clock", "video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("calendar","notes","wall-mode","launch-grid","overview","widgets","calculator","clock", "video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -571,7 +571,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.16.0")
+    check(vm, log, "version", "Bız OS Kernel v0.17.0")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -621,10 +621,63 @@ def native_release(vm, log, boot):
                            f"animation_fps={frames*100/ticks:.2f} mean_render_ms={cost*10/frames:.2f}")
             if command == "f1" and i == 0:
                 pixels(vm, log, 1920, 1080, "terminal-window")
-                check(vm, log, "version", "Bız OS Kernel v0.16.0")
+                check(vm, log, "version", "Bız OS Kernel v0.17.0")
             time.sleep(0.3)
     Path("build/render-1080p-timings.txt").write_text("\n".join(samples)+"\n")
     print(*samples, sep="\n")
+    workspace_checks(vm,log)
+
+
+def workspace_checks(vm, log):
+    def key(name, marker=None):
+        start = log.stat().st_size
+        monitor(vm, f"sendkey {name} 40")
+        if marker:
+            expect(vm, log, start, marker, 30)
+        time.sleep(0.35)
+
+    key("f5", "GRID OPEN")
+    grid = pixels(vm, log, 1920, 1080, "launch-grid")
+    # Verify that the first icon has real detail, then use the search path.
+    if len({grid(x, y) for x in range(270, 350, 5) for y in range(140, 215, 5)}) < 4:
+        raise AssertionError("Missing launcher icon")
+    for letter in "hesap":
+        key(letter)
+    key("ret", "TOOL OPEN")
+    for digit in ("9", "minus", "2"):
+        key(digit)
+    key("ret", "CALC EVALUATED")
+    pixels(vm, log, 1920, 1080, "calculator")
+    key("c")
+    for digit in ("9", "slash", "0"):
+        key(digit)
+    key("ret", "CALC ERROR")
+    key("esc")
+    for query, name in [("takvim", "calendar"), ("notlar", "notes"), ("dinamik", "wall-mode")]:
+        key("f5", "GRID OPEN")
+        for letter in query:
+            key(letter)
+        key("ret", "TOOL OPEN")
+        if name == "notes":
+            for letter in "biz":
+                key(letter)
+            key("ctrl-s", "VFS WRITE")
+        if name == "calendar":
+            key("right")
+            key("home")
+        pixels(vm, log, 1920, 1080, name)
+        key("esc")
+    key("f1", "TERMINAL READY")
+    key("f6", "OVERVIEW OPEN")
+    pixels(vm, log, 1920, 1080, "overview")
+    key("ret", "FOCUS Terminal")
+    key("f7", "SPACE SWITCH")
+    key("f8", "WIDGET TOGGLE")
+    pixels(vm, log, 1920, 1080, "widgets")
+    key("f8", "WIDGET TOGGLE")
+    key("f7", "SPACE SWITCH")
+    check(vm, log, "version", "Bız OS Kernel v0.17.0")
+    key("alt-f4","CLOSED")
 
 
 def main():
@@ -652,7 +705,7 @@ def main():
                     for byte in b"versiox\x08n\r":
                         uart.sendall(bytes([byte]))
                         time.sleep(0.12)
-                    receive_uart(uart, log, "Bız OS Kernel v0.16.0", 12)
+                    receive_uart(uart, log, "Bız OS Kernel v0.17.0", 12)
                     monitor(vm, "quit")
                     vm.wait(timeout=10)
                 return
@@ -753,7 +806,7 @@ def main():
                 monitor(vm, "mouse_move 33 -22")
                 expect(vm, log, offset, "DESK 433 278 0")
                 hotkey(vm, log)
-                check(vm, log, "version", "Bız OS Kernel v0.16.0")
+                check(vm, log, "version", "Bız OS Kernel v0.17.0")
                 check(vm, log, "whoami", "Profile owner")
                 check(vm, log, [*"write","spc",*"mine","spc",*"private"], "File written")
                 check(vm, log, [*"profile","spc",*"guest"], "Profile guest")
@@ -810,7 +863,7 @@ def main():
                     print(result,file=out)
                 return
             if sys.argv[-1].endswith("file=build/scheduler.iso"):
-                for marker in ("SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
+                for marker in ("CALC CHECK OK", "SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
                                "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK",
                                "PREEMPT IRQ OK", "PID LIFECYCLE OK",
                                "RING3 SYSCALL ISOLATION OK", "USER FAULT RECOVERY OK",
@@ -899,11 +952,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.16.0\n")
+            check(vm, log, "version", "Bız OS Kernel v0.17.0\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.16.0")
-            check(vm, log, ["up"], "Bız OS Kernel v0.16.0")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.17.0")
+            check(vm, log, ["up"], "Bız OS Kernel v0.17.0")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],

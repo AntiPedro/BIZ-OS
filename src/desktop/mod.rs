@@ -21,7 +21,11 @@ mod shell;
 mod tasks;
 mod text;
 pub(crate) mod theme;
+mod tools;
 mod video;
 pub mod window_manager;
+mod workspace;
 pub use shell::run;
 use shell::Desktop;
+#[cfg(feature = "scheduler-tests")]
+pub(crate) use tools::check_calculator;

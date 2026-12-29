@@ -58,7 +58,7 @@ fn choice(r: Rect, i: usize) -> Rect {
         Rect::new(r.x + 429, r.y + 53 + i * 35, r.w - 450, 30)
     } else {
         Rect::new(
-            r.x + 22 + (i - 6) % 2 * 355,
+            r.x + super::golden::SETTINGS.2 + (i - 6) % 2 * (343 + super::golden::SETTINGS.3),
             r.y + 268 + (i - 6) / 2 * 40,
             343,
             34,
@@ -179,8 +179,8 @@ impl Desktop<'_> {
                 }
                 _ => format!("{}%", p.scale),
             };
-            c.round(b, 8, t.ink, 18);
-            label(c, b.x + 12, b.y + 7, title, t.ink);
+            c.round(b, super::golden::SETTINGS.0, t.ink, 18);
+            label(c, b.x + super::golden::SETTINGS.1, b.y + 7, title, t.ink);
             label(
                 c,
                 b.right() - 95,

@@ -136,6 +136,19 @@ impl Dock {
             base.h,
         )
     }
+    pub fn destination(&self, b: Rect, a: App) -> Rect {
+        let r = self.expanded(b);
+        let step = self.step(b);
+        let mut x = r.x + inset(step);
+        for (i, app) in self.list().iter().enumerate() {
+            let w = step + self.growth[i];
+            if *app == a {
+                return Rect::new(x, r.bottom() - w, w, w);
+            }
+            x += w;
+        }
+        Rect::new(r.right() - step, r.y, step, step)
+    }
     pub fn damage(&self, b: Rect) -> Rect {
         let r = self.expanded(b);
         // Include edge tooltips, bouncing icons and the tray shadow.
