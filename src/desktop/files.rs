@@ -661,7 +661,12 @@ impl Files {
             .collect();
         match self.sort {
             1 => items.sort_by_key(|e| e.name.as_str()),
-            2 => items.sort_by_key(|e| file_icon(e) as usize),
+            2 => items.sort_by_key(|e| match file_icon(e) {
+                App::Folders => 0,
+                App::Launcher => 1,
+                App::Photos => 2,
+                _ => 3,
+            }),
             3 => items.sort_by_key(|e| self.fs.size(e.id)),
             _ => {}
         }
