@@ -9,6 +9,7 @@ use crate::{
 };
 use alloc::{format, vec::Vec};
 pub(super) struct Prefs {
+    pub query: alloc::string::String,
     pub app_positions: [Option<Rect>; 2],
     pub speed: i32,
     pub blur: i32,
@@ -24,6 +25,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             app_positions: [None; 2],
+            query: Default::default(),
             speed: 100,
             blur: 7,
             opacity: 60,
@@ -52,6 +54,9 @@ const OPTIONS: [&str; 14] = [
     "Arayüz ölçeği",
     "RGB yazı filtresi",
 ];
+fn relevant(query: &str, i: usize) -> bool {
+    query.is_empty() || OPTIONS[i].to_lowercase().contains(&query.to_lowercase())
+}
 fn choice(r: Rect, i: usize) -> Rect {
     let i = i as i32;
     if i < 6 {
@@ -83,7 +88,9 @@ impl Desktop<'_> {
         t
     }
     pub(super) fn preference_click(&mut self, r: Rect, x: i32, y: i32) {
-        let Some(i) = (0..OPTIONS.len()).find(|&i| choice(r, i).contains(x, y)) else {
+        let Some(i) = (0..OPTIONS.len())
+            .find(|&i| relevant(&self.prefs.query, i) && choice(r, i).contains(x, y))
+        else {
             return;
         };
         let p = &mut self.prefs;
@@ -145,6 +152,9 @@ impl Desktop<'_> {
     pub(super) fn draw_preferences(&self, c: &mut Canvas<'_>, r: Rect, t: Theme) {
         let p = &self.prefs;
         for (i, title) in OPTIONS.iter().enumerate() {
+            if !relevant(&p.query, i) {
+                continue;
+            }
             let b = choice(r, i);
             let value: alloc::string::String = match i {
                 0 => {

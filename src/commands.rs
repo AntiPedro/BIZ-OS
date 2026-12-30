@@ -67,7 +67,7 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.17.0\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.18.0\n"),
         "info" => term.show(
             WHITE,
             if input.ps2 {
@@ -111,6 +111,10 @@ pub fn run(
             }
         }
         "colors" => {
+            for i in 0..16 {
+                term.show(palette256(i), "##");
+            }
+            term.show(WHITE, "\n");
             for (ink, name) in [
                 (SKY, "Sky "),
                 (WHITE, "White "),
@@ -136,3 +140,5 @@ pub fn run(
         _ => crate::tools::command(term, fs, cmd, args),
     }
 }
+
+include!("../third_party/GoldenGate/palette.rs");

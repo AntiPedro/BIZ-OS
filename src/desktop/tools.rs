@@ -12,12 +12,15 @@ use alloc::{
     format,
     string::{String, ToString},
 };
-pub(super) const NAMES: [&str; 5] = [
+pub(super) const NAMES: [&str; 8] = [
     "Hesap Makinesi",
     "Takvim",
     "Notlar",
     "Müzik",
     "Dinamik Duvar",
+    "Hatırlatıcılar",
+    "Arşiv",
+    "Ekran Alıntısı",
 ];
 const KEYS: &[u8] = b"C<%/789*456-123+0N^=";
 #[derive(Default)]
@@ -25,11 +28,22 @@ pub(super) struct Tools {
     expression: String,
     offset: i32,
     note: Document,
-    status: [String; 5],
+    pub(super) status: [String; 8],
+    pub(super) extra: super::utilities::Utilities,
 }
-pub(super) fn symbol(c: &mut Canvas<'_>, n: usize, a: Rect) {
+pub(crate) fn symbol(c: &mut Canvas<'_>, n: usize, a: Rect) {
     if n < 4 {
         crate::ui::icon::paint(c, 16 + n, a);
+    } else if n >= 5 {
+        c.round(a, a.w / 4, [0x246abb, 0x946937, 0x5a438a][n - 5], 255);
+        center(
+            c,
+            a.x + a.w / 2,
+            a.y + a.h / 2 - 9,
+            ["R", "BZ", "P6"][n - 5],
+            0xffffff,
+            Face::Bold,
+        );
     } else {
         crate::ui::icon::icon(c, super::window_manager::App::Photos, a);
     }
@@ -40,6 +54,8 @@ fn key_box(a: Rect, i: usize) -> Rect {
 }
 #[cfg(feature = "scheduler-tests")]
 pub(crate) fn check_calculator() {
+    super::utilities::check();
+    super::image::check();
     assert_eq!(calculate("9-2"), Some(7));
     assert_eq!(calculate("7*-6"), Some(-42));
     assert_eq!(calculate("9/0"), None);
@@ -106,12 +122,27 @@ impl Desktop<'_> {
                         crate::audio::play(&mut sys.audio, fs, &path).into();
                 }
             }
-            4 => self.tool_key(n, Key::Enter),
+            4 | 7 => self.tool_key(n, Key::Enter),
+            5 | 6 if y >= a.y + 100 && y < a.y + 380 => {
+                let row = ((y - a.y - 100) / 28) as usize;
+                let u = &mut self.space.tools.extra;
+                if n == 5 {
+                    if !u.draft.is_empty() || row >= u.reminders.len() {
+                        return;
+                    }
+                    u.selected = row;
+                } else {
+                    u.archive_row = u.archive_row / 10 * 10 + row;
+                }
+                self.tool_key(n, Key::Enter);
+            }
             _ => {}
         }
     }
     pub(super) fn tool_key(&mut self, n: usize, key: Key) {
         let tools = &mut self.space.tools;
+        tools.note.shift = self.interaction.shift;
+        tools.note.ctrl = self.interaction.ctrl;
         match n {
             0 => {
                 let e = &mut tools.expression;
@@ -179,6 +210,18 @@ impl Desktop<'_> {
                     }
                 }
             }
+            5 => tools.extra.edit(key),
+            6 => match key {
+                Key::Up => tools.extra.archive_row = tools.extra.archive_row.saturating_sub(1),
+                Key::Down => tools.extra.archive_row = (tools.extra.archive_row + 1).min(47),
+                Key::Enter => {
+                    tools.status[n] =
+                        super::utilities::archive(&mut self.files.fs, tools.extra.archive_row)
+                            .unwrap_or_else(|| "Boyut, ad veya biçim hatası".into())
+                }
+                _ => {}
+            },
+            7 if matches!(key, Key::Enter) => tools.extra.capture = true,
             4 if matches!(key, Key::Enter) => {
                 self.space.dynamic = !self.space.dynamic;
                 self.prefs.dawn = false;
@@ -213,6 +256,57 @@ impl Desktop<'_> {
                 }
             }
             1 => calendar(c, a, tools.offset, t.ink, t.accent),
+            5 | 6 => {
+                let u = &tools.extra;
+                center(
+                    c,
+                    mid,
+                    a.y + 42,
+                    if n == 5 {
+                        "Yaz ve Enter ile ekle - Enter tamamla - Del sil"
+                    } else {
+                        "Kök dizin - Enter ile sıkıştır veya .bzr aç"
+                    },
+                    t.ink,
+                    Face::Body,
+                );
+                if n == 5 {
+                    center(c, mid, a.y + 70, &u.draft, t.accent, Face::Body);
+                }
+                let draw = |c: &mut Canvas<'_>, i: usize, name: &str| {
+                    let y = a.y + 100 + 28 * (i % 10) as i32;
+                    let selected = if n == 5 { u.selected } else { u.archive_row };
+                    if i == selected {
+                        c.round(Rect::new(a.x + 14, y, a.w - 28, 27), 7, t.accent, 118);
+                    }
+                    center(c, mid, y + 4, name, t.ink, Face::Body);
+                };
+                if n == 5 {
+                    for (i, (text, done)) in u.reminders.iter().enumerate() {
+                        draw(c, i, &format!("[{}] {text}", if *done { "x" } else { " " }));
+                    }
+                } else {
+                    for (i, e) in self
+                        .files
+                        .fs
+                        .list(ROOT)
+                        .filter(|e| !e.directory)
+                        .enumerate()
+                        .skip(u.archive_row / 10 * 10)
+                        .take(10)
+                    {
+                        draw(c, i, &e.name);
+                    }
+                }
+            }
+            7 => center(
+                c,
+                mid,
+                a.y + 155,
+                "Enter ile 48 x 27 PPM ekran alıntısı kaydet",
+                t.ink,
+                Face::Body,
+            ),
             2 => {
                 let body = Rect::new(a.x + 18, a.y + 52, a.w - 36, a.h - 118);
                 c.clipped(body, |c| tools.note.draw(c, body, t));

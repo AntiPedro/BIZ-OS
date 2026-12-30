@@ -71,3 +71,44 @@ Notes use Ctrl+S to export a new RAM file. Music lists root PCM WAV clips
 within existing VFS and AC97 limits. Date assumes a 2000-2099 RTC.
 The counter measures repaint batches and average render time over a sample
 of at least one second. Idle desktops do not repaint continuously.
+
+## Bız OS v0.18.0
+
+See third_party/GoldenGate/README.md for source paths. The five .inc files
+formerly in ci/ moved there. The 2560 x 1080 reference shows a Photos
+window of about 1250 x 782 with a 161 px sidebar. Finder is about 1004 x
+668. Bız OS limits windows to available space. The previous Files toolbar
+crossed the sidebar. Its controls now start after the sidebar. The menu
+keeps its 30 px hit area. See assets/Baker-Beach.md for the new wallpaper.
+
+- F5 opens the grid. Hatırlatıcılar supports ten session items. Enter adds
+  or toggles. Delete removes. There is no alarm service.
+- Arşiv handles one root file at a time using bounded BZR1 run-length
+  encoding. Enter creates a file. ZIP and recursive extraction are absent.
+- Ekran Alıntısı saves a 48 x 27 P6 preview with Enter within the 4096 byte
+  VFS limit. QEMU captures full resolution in CI.
+- Tab switches Files folders, filters and history between two slots.
+  Column view previews the selected folder. Ctrl+F searches.
+- Photos uses VFS folders as albums. Click an image to preview, click
+  again for 2x and 4x, Esc to return. F11 toggles fullscreen.
+  P6 is read directly. JPG and static PNG are decoded on selection
+  up to 96 x 96 with one cached raster per window. Other compressed
+  files show names until opened. Video playback remains shared.
+- Web supports local HTML and limited styling. Ctrl+N creates up to six
+  tabs. Ctrl+S remembers one favorite in memory and Ctrl+O visits it.
+- Type in Settings to filter controls. Esc clears the query. Physical
+  resolution selection remains a boot option.
+- Ctrl+Left/Right navigates words in Notes and Text. The atlas covers 131
+  characters including Turkish. Kerning covers selected pairs. Full
+  Unicode shaping is absent.
+- PROFILE samples up to 128 render batches using the ACPI PM clock when
+  available. min_us, avg_us, p99_us and max_us describe CPU paint costs.
+  fps counts updates over the preceding interval including idle time.
+  RENDER and FADE END remain separate. No sustained 60 Hz guarantee.
+- ci/gallery.py checks dimensions, contrast and visible changes.
+  ci/compare.ps1 builds a local review page from the reference and
+  downloaded guest captures. Visual parity still needs manual review.
+
+The CPU compositor, boot-time parallel work and VirtIO scanout mirror
+remain in use. There is no general GPU renderer. User space, scheduler,
+storage format and guest network permissions are unchanged.

@@ -248,6 +248,11 @@ impl Gpu {
                 if dirty.is_none() && joined.w * joined.h > 16384 {
                     return self.transfer(c, prior) && self.transfer(c, current);
                 }
+                if dirty.is_some() && joined.w * joined.h > r.w * r.h + 32768 {
+                    return self.transfer(c, r)
+                        && self.transfer(c, prior)
+                        && self.transfer(c, current);
+                }
                 r = joined;
             }
         }

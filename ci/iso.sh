@@ -3,7 +3,10 @@ set -euo pipefail
 mkdir -p build/root/{boot,EFI/BOOT}
 rm -f build/root/boot/noise.wav build/root/boot/clip.y4m
 cp /usr/share/doc/fonts-dejavu-core/copyright build/root/DejaVu-LICENSE.txt
-cp LICENSE assets/tahoe/NOTICE.md build/root/
+cp LICENSE assets/tahoe/NOTICE.md assets/Baker-Beach.md build/root/
+cp third_party/GoldenGate/Licence.md build/root/GoldenGate-Licence.md
+cp third_party/GoldenGate/README.md build/root/GoldenGate.md
+python3 ci/notices.py
 cp build/sum.biz build/factor.biz build/root/boot/
 cp build/Inter-OFL.txt build/root/
 cp target/x86_64-unknown-none/release/biz-os build/root/boot/

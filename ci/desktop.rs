@@ -43,10 +43,10 @@ fn pt(x: f32, y: f32) -> Point {
 fn xy(p: Point) -> (i32, i32) {
     (p.x.round() as i32, p.y.round() as i32)
 }
-include!("desktop_source.inc");
+include!("../third_party/GoldenGate/desktop_source.inc");
 
 mod sq {
-    include!("golden_sq.inc");
+    include!("../third_party/GoldenGate/golden_sq.inc");
 }
 pub fn emit() {
     println!(

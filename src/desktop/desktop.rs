@@ -45,6 +45,7 @@ pub(super) struct Desktop<'a> {
     pub(super) mouse: bool,
     pub(super) dock: Dock,
     pub(super) hover: Option<App>,
+    pub(super) lights: Option<Rect>,
     pub(super) time: Option<(u8, u8, u8)>,
 }
 impl Desktop<'_> {
@@ -124,8 +125,27 @@ impl Desktop<'_> {
             if let Some(search) = &self.search {
                 search.draw(c, t);
             }
-            if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 160 {
+            if !self.wm.fullscreen() && dirty.bottom() >= self.dock.area(self.bounds).y - 254 {
                 self.dock.draw(c, &self.wm, t, self.hover);
+                if let Some(app) = self.hover.filter(|_| !self.dock.hidden) {
+                    if let Some(w) = self
+                        .wm
+                        .windows
+                        .iter()
+                        .rev()
+                        .find(|w| w.hidden && w.app == app)
+                    {
+                        let slot = self.dock.destination(self.bounds, app);
+                        let a = Rect::new(
+                            (slot.x + slot.w / 2 - 94).clamp(4, self.bounds.w - 192),
+                            self.dock.area(self.bounds).y - 250,
+                            188,
+                            106,
+                        );
+                        c.round(a, 12, t.glass, 242);
+                        c.thumbnail(w.rect, a.pad(-6), t.glass, |c| self.window(c, w, t));
+                    }
+                }
             }
             if !self.wm.fullscreen() {
                 menu_bar::draw(c, &self.wm, t, self.menu, self.time);
@@ -165,7 +185,7 @@ impl Desktop<'_> {
                 return Some(self.bounds);
             }
             let tray = self.dock.area(self.bounds);
-            return Some(Rect::new(0, tray.y - 160, self.bounds.w, tray.h + 180));
+            return Some(Rect::new(0, tray.y - 254, self.bounds.w, tray.h + 274));
         }
         if p.buttons & 1 != 0 && last.buttons & 1 == 0 {
             self.click(p, sys);
@@ -248,6 +268,7 @@ pub fn run(
         mouse: input.mouse.id.is_some(),
         dock: Dock::default(),
         hover: None,
+        lights: None,
         time: crate::scheduler::time(),
     };
     d.prefs.scale = initial_scale;
@@ -301,6 +322,8 @@ pub fn run(
     let mut last_app = 0;
     let epoch = last_tick;
     let mut frames_drawn = 0u64;
+    let mut costs = [0u64; 128];
+    let mut measured = 0usize;
     let mut reused = 0u64;
     let mut sample = (timer::ticks(), 0u64, 0u64);
     let mut painted = 0u64;
@@ -315,7 +338,10 @@ pub fn run(
         let mut text_update = None;
         let editing = d.menu.is_none()
             && d.search.is_none()
-            && matches!(d.wm.active(), Some(App::Text | App::Files | App::Tool(2)));
+            && matches!(
+                d.wm.active(),
+                Some(App::Text | App::Files | App::Tool(2 | 5))
+            );
         input.text_layout(
             (if d.space.open() {
                 matches!(d.space.view, super::workspace::View::Grid)
@@ -335,6 +361,7 @@ pub fn run(
         d.interaction.ctrl = input.keyboard.ctrl;
         d.interaction.shift = input.keyboard.shift != 0;
         d.files.doc.shift = d.interaction.shift;
+        d.files.doc.ctrl = d.interaction.ctrl;
         match event {
             Some(Event::Key(crate::keyboard::Key::Lock)) => {
                 d.motion = Default::default();
@@ -375,7 +402,17 @@ pub fn run(
             }
             Some(Event::Pointer(p)) => {
                 cursor::erase(c, pointer);
+                let previous = d.lights;
                 dirty = d.pointer(p, pointer, sys);
+                d.lights =
+                    d.wm.front()
+                        .map(|w| Rect::new(w.rect.x + 6, w.rect.y + 6, 60, 20))
+                        .filter(|a| a.contains(p.x, p.y) && p.buttons == 0 && d.menu.is_none());
+                if d.lights != previous {
+                    for badge in [previous, d.lights].into_iter().flatten() {
+                        dirty = Some(dirty.map_or(badge, |r| r.union(badge)));
+                    }
+                }
                 pointer = p;
                 moved = true;
             }
@@ -390,6 +427,12 @@ pub fn run(
                 dirty = Some(bounds);
             }
             Some(Event::Key(crate::keyboard::Key::Escape)) => {
+                d.prefs.query.clear();
+                if d.wm.active() == Some(App::Photos) {
+                    if let Some(gallery) = d.wm.gallery_mut() {
+                        gallery.back();
+                    }
+                }
                 if d.menu.is_none() && d.search.is_none() {
                     if let Some(app @ (App::Files | App::Text)) = d.wm.active() {
                         d.files.key(app, crate::keyboard::Key::Escape);
@@ -469,12 +512,26 @@ pub fn run(
             {
                 if let Some(App::Tool(n)) = d.wm.active() {
                     d.tool_key(n, key);
-                    dirty = if matches!(key, crate::keyboard::Key::Save) {
+                    dirty = if matches!(key, crate::keyboard::Key::Save)
+                        || (n == 6 && matches!(key, crate::keyboard::Key::Enter))
+                    {
                         Some(bounds)
                     } else {
                         d.wm.front().map(|w| w.rect)
                     };
                 }
+            }
+            Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Settings) => {
+                match key {
+                    crate::keyboard::Key::Text(ch) if d.prefs.query.len() < 28 => {
+                        d.prefs.query.push(ch)
+                    }
+                    crate::keyboard::Key::Backspace => {
+                        d.prefs.query.pop();
+                    }
+                    _ => {}
+                }
+                dirty = d.wm.front().map(|w| w.rect);
             }
             Some(Event::Key(key)) if d.menu.is_none() && d.wm.active() == Some(App::Web) => {
                 d.files.web.key(&d.files.fs, key);
@@ -641,6 +698,11 @@ pub fn run(
             d.recache = false;
             dirty = Some(bounds)
         }
+        if let Some(id) = d.files.photo.take() {
+            if let Some(gallery) = d.wm.gallery_mut() {
+                gallery.focus(&d.files.fs, id);
+            }
+        }
         let now = timer::ticks();
         if now.saturating_sub(sample.0) >= 100 {
             d.space.fps = ((frames_drawn - sample.1) * 100 / (now - sample.0)) as usize;
@@ -745,7 +807,7 @@ pub fn run(
                     dirty = Some(dirty.map_or(face, |region| region.union(face)));
                 }
                 if !d.wm.fullscreen() {
-                    let clock = Rect::new(bounds.w - 100, 0, 100, 32);
+                    let clock = Rect::new(bounds.w - 265, 0, 265, 32);
                     if gpu.is_none() && dirty.is_some_and(|r| r.y >= clock.bottom()) {
                         extra_clock = Some(clock);
                     } else {
@@ -807,8 +869,13 @@ pub fn run(
                 dirty = Some(dirty.map_or(tray, |region| region.union(tray)));
             }
         }
+        if core::mem::take(&mut d.space.tools.extra.capture) {
+            d.space.tools.status[7] = super::utilities::capture(c, &mut d.files.fs);
+            dirty = Some(bounds);
+        }
         if let Some(r) = dirty {
             let start = timer::ticks();
+            let stamp = sys.clock.stamp();
             if fade_only && c.restore_scene(r) {
                 d.motion.paint(c);
                 c.present(r);
@@ -838,6 +905,11 @@ pub fn run(
             frames_drawn += 1;
             let cost = timer::ticks().saturating_sub(start);
             render_ticks += cost;
+            // Reject long stalls that could alias across the 24-bit counter wrap.
+            if let Some(us) = sys.clock.render_us(stamp).filter(|_| cost < 460) {
+                costs[measured % 128] = us;
+                measured += 1;
+            }
             d.motion.record(cost);
             worst = worst.max(cost);
             period = if cost >= 5 {
@@ -848,6 +920,21 @@ pub fn run(
                 period.saturating_sub(1).max(1)
             };
             if frames_drawn.is_multiple_of(32) {
+                if measured > 0 {
+                    let mut sorted = costs;
+                    let sample = &mut sorted[..measured.min(128)];
+                    sample.sort_unstable();
+                    let n = sample.len();
+                    let _ = writeln!(
+                        serial::Log,
+                        "PROFILE n={n} min_us={} avg_us={} p99_us={} max_us={} fps={}",
+                        sample[0],
+                        sample.iter().sum::<u64>() / n as u64,
+                        sample[(99 * n).div_ceil(100) - 1],
+                        sample[n - 1],
+                        d.space.fps
+                    );
+                }
                 let _ = writeln!(
                     serial::Log,
                     "RENDER batches={frames_drawn} pixels={painted} ticks={render_ticks} elapsed={} heap={} pool={} min_ticks={period} peak_ticks={worst} reused={reused}",

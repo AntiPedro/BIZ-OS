@@ -22,7 +22,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends nasm xorriso qemu-system-x86 ovmf python3-pil fonts-dejavu-core
           rustup target add x86_64-unknown-none --toolchain stable
           rustup component add rustfmt clippy --toolchain stable
-      - name: Prepare licensed fonts and original Bız icons
+      - name: Prepare Golden Gate tables, fonts, icons, wallpaper and image fixtures
         run: |
           mkdir -p build
           base=https://raw.githubusercontent.com/google/fonts/dbfdcd6cf817c18d0ea706577a40d9c490f2d821/ofl/inter
@@ -88,6 +88,7 @@ jobs:
           done
           /usr/bin/python3 ci/gallery.py
           cat build/render-modes.txt >> "$GITHUB_STEP_SUMMARY"
+          cat build/render-visual.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Check VFS transfers, trash recovery and isolated virtio checkpoint across reset
         run: |
           cargo +stable clippy --locked --release --features disk-tests -- -D warnings

@@ -13,8 +13,9 @@ use alloc::{collections::VecDeque, string::String, vec::Vec};
 #[derive(Default)]
 pub(super) struct Browser {
     current: Page,
-    other: Option<alloc::boxed::Box<Page>>,
-    second: bool,
+    inactive: Vec<Page>,
+    selected: usize,
+    favorite: Option<String>,
 }
 impl Browser {
     pub fn visit(&mut self, fs: &RamFs, path: &str) {
@@ -23,54 +24,77 @@ impl Browser {
     pub fn wheel(&mut self, up: bool) {
         self.current.wheel(up);
     }
-    fn switch(&mut self) {
-        let saved = self.other.get_or_insert_with(Default::default);
-        core::mem::swap(&mut self.current, saved.as_mut());
-        self.second = !self.second;
+    fn switch(&mut self, index: usize) {
+        if index > self.inactive.len() || index == self.selected {
+            return;
+        }
+        let page = self
+            .inactive
+            .remove(index - usize::from(index > self.selected));
+        self.inactive
+            .insert(self.selected, core::mem::replace(&mut self.current, page));
+        self.selected = index;
         crate::serial::send("WEB TAB SWITCH\n");
     }
-    pub fn key(&mut self, fs: &RamFs, key: Key) {
-        if matches!(key, Key::New) {
-            self.switch();
-        } else {
-            self.current.key(fs, key);
+    fn new_tab(&mut self) {
+        if self.inactive.len() < 5 {
+            self.inactive.push(Page::default());
+            self.switch(self.inactive.len());
         }
     }
-    fn tab(r: Rect, i: i32) -> Rect {
-        Rect::new(r.x + r.w / 2 - 72 + i * 74, r.bottom() - 36, 70, 27)
+    pub fn key(&mut self, fs: &RamFs, key: Key) {
+        match key {
+            Key::New => self.new_tab(),
+            Key::Save if !self.current.loaded.is_empty() => {
+                self.favorite = Some(self.current.loaded.clone())
+            }
+            Key::Open => {
+                if let Some(url) = self.favorite.clone() {
+                    self.visit(fs, &url);
+                }
+            }
+            _ => self.current.key(fs, key),
+        }
+    }
+    fn tab(r: Rect, i: usize) -> Rect {
+        Rect::new(r.x + 12 + i as i32 * 78, r.bottom() - 36, 74, 27)
     }
     pub fn click(&mut self, fs: &RamFs, r: Rect, x: i32, y: i32) {
-        for i in 0..2 {
+        if y < r.bottom() - 42 {
+            self.current.click(fs, r, x, y);
+            return;
+        }
+        for i in 0..=self.inactive.len() {
             if Self::tab(r, i).contains(x, y) {
-                if self.second != (i == 1) {
-                    self.switch();
-                }
+                self.switch(i);
                 return;
             }
         }
-        if y < r.bottom() - 42 {
-            self.current.click(fs, r, x, y);
+        if Self::tab(r, 6).contains(x, y) {
+            self.new_tab();
+        }
+        if Self::tab(r, 7).contains(x, y) && !self.inactive.is_empty() {
+            self.selected = self.selected.min(self.inactive.len() - 1);
+            self.current = self.inactive.remove(self.selected);
+        }
+        if Self::tab(r, 8).contains(x, y) {
+            self.key(fs, Key::Open);
         }
     }
     pub fn draw(&self, fs: &RamFs, c: &mut Canvas<'_>, r: Rect, t: Theme) {
         let page = Rect::new(r.x, r.y, r.w, r.h - 42);
         c.clipped(page, |c| self.current.draw(fs, c, page, t));
-        for i in 0..2 {
+        for i in 0..9 {
+            let name = match i {
+                6 if self.inactive.len() < 5 => "+".into(),
+                7 if !self.inactive.is_empty() => "Kapat".into(),
+                8 if self.favorite.is_some() => "Favori".into(),
+                _ if i <= self.inactive.len() => alloc::format!("Sekme {}", i + 1),
+                _ => continue,
+            };
             let tab = Self::tab(r, i);
-            c.round(
-                tab,
-                13,
-                t.ink,
-                if self.second == (i == 1) { 48 } else { 14 },
-            );
-            crate::ui::label::center(
-                c,
-                tab.x + 35,
-                tab.y + 5,
-                if i == 0 { "Sekme 1" } else { "Sekme 2" },
-                t.ink,
-                Face::Small,
-            );
+            c.round(tab, 13, t.ink, if i == self.selected { 48 } else { 14 });
+            crate::ui::label::center(c, tab.x + 37, tab.y + 5, &name, t.ink, Face::Small);
         }
     }
 }

@@ -16,6 +16,7 @@ pub struct Document {
     cursor: usize,
     anchor: Option<usize>,
     pub shift: bool,
+    pub ctrl: bool,
     undo: Option<(String, usize)>,
 }
 impl Document {
@@ -98,6 +99,25 @@ impl Document {
                 .next()
                 .map_or(0, char::len_utf8);
         match key {
+            Key::Left | Key::Right if self.ctrl => {
+                let units: alloc::vec::Vec<_> = self.body.encode_utf16().collect();
+                let pos = before.encode_utf16().count() as i32;
+                let target = if matches!(key, Key::Left) {
+                    prev_word(&units, pos)
+                } else {
+                    next_word(&units, pos)
+                };
+                let mut total = 0;
+                self.cursor = self
+                    .body
+                    .char_indices()
+                    .find_map(|(i, ch)| {
+                        let found = total >= target;
+                        total += ch.len_utf16() as i32;
+                        found.then_some(i)
+                    })
+                    .unwrap_or(self.body.len());
+            }
             Key::Left => self.cursor = left,
             Key::Right => self.cursor = right,
             Key::Home => self.cursor = before.rfind('\n').map_or(0, |i| i + 1),
@@ -185,3 +205,5 @@ impl Document {
         }
     }
 }
+
+include!("../../third_party/GoldenGate/words.rs");

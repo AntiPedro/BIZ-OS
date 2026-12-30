@@ -63,7 +63,7 @@ impl Desktop<'_> {
                 if active { 66 } else { 22 },
             )
         });
-        if w.app == App::Folders {
+        if matches!(w.app, App::Folders | App::Photos) {
             c.clipped(Rect::new(r.x + 1, r.y + 1, 162, r.h - 2), |c| {
                 c.window_layer(
                     inner,
@@ -79,9 +79,12 @@ impl Desktop<'_> {
                 &super::golden::INNER,
                 if w.app == App::Terminal {
                     super::golden::TERM.0
-                } else if light && matches!(w.app, App::Folders | App::Launcher) {
+                } else if light && matches!(w.app, App::Folders | App::Launcher | App::Photos) {
                     0xf5f8fc
-                } else if matches!(w.app, App::Files | App::Text | App::Folders | App::Launcher) {
+                } else if matches!(
+                    w.app,
+                    App::Files | App::Text | App::Folders | App::Launcher | App::Photos
+                ) {
                     0x1f1f20
                 } else {
                     t.glass
@@ -92,7 +95,12 @@ impl Desktop<'_> {
         if w.app != App::Folders {
             c.round(Rect::new(r.x + 1, r.y + 31, r.w - 2, 1), 0, 0x494749, 90);
         }
-        button::draw(c, r, active);
+        button::draw(
+            c,
+            r,
+            active,
+            active && self.lights == Some(Rect::new(r.x + 6, r.y + 6, 60, 20)),
+        );
         crate::ui::label::center(
             c,
             r.x + r.w / 2,
@@ -135,30 +143,13 @@ impl Desktop<'_> {
                 if let Some(v) = &self.files.video {
                     v.draw(c, content)
                 } else {
-                    let header = super::golden::PHOTO_HEADER;
-                    c.round(
-                        Rect::new(content.x, content.y, content.w, header),
-                        0,
-                        t.ink,
-                        12,
-                    );
-                    label(
-                        c,
-                        content.x + 16,
-                        content.y + 11,
-                        "Arşiv   /   Golden Gate",
-                        t.ink,
-                    );
-                    super::library::picture(
-                        c,
-                        Rect::new(content.x, content.y + header, content.w, content.h - header),
-                    )
+                    w.gallery.draw(c, content, t, &self.files.fs)
                 }
             }
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.17.0", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.18.0", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
@@ -187,11 +178,16 @@ impl Desktop<'_> {
             }
             App::Settings => {
                 self.draw_preferences(c, r, t);
+                c.round(Rect::new(x, r.y + 230, 380, 30), 14, t.ink, 20);
                 label(
                     c,
-                    x,
-                    y + 180,
-                    "F9 Bildirimler    F12 Oturumu kilitle",
+                    x + 12,
+                    r.y + 237,
+                    &if self.prefs.query.is_empty() {
+                        "Ayar ara   -   yazmaya başla".into()
+                    } else {
+                        format!("Ara   {}", self.prefs.query)
+                    },
                     t.ink,
                 );
                 use crate::graphics::font::{draw, Face};

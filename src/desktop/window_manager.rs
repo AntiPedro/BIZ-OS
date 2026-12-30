@@ -53,6 +53,7 @@ impl App {
     }
 }
 pub struct Window {
+    pub(super) gallery: super::gallery::Gallery,
     pub app: App,
     pub rect: Rect,
     pub hidden: bool,
@@ -76,6 +77,13 @@ impl Manager {
     pub fn front(&self) -> Option<&Window> {
         self.windows.iter().rev().find(|w| !w.hidden)
     }
+    pub(super) fn gallery_mut(&mut self) -> Option<&mut super::gallery::Gallery> {
+        self.windows
+            .iter_mut()
+            .rev()
+            .find(|w| !w.hidden && w.app == App::Photos)
+            .map(|w| &mut w.gallery)
+    }
     pub fn active(&self) -> Option<App> {
         self.front().map(|w| w.app)
     }
@@ -93,7 +101,11 @@ impl Manager {
         let mut w = if let Some(i) = self.windows.iter().rposition(|w| w.app == a && !new) {
             self.windows.remove(i)
         } else {
-            let (width, height) = if matches!(
+            let (width, height) = if a == App::Photos && area.w >= 1200 {
+                (1250, 782)
+            } else if a == App::Files && area.w >= 1200 {
+                (1004, 668)
+            } else if matches!(
                 a,
                 App::Web
                     | App::Folders
@@ -117,6 +129,7 @@ impl Manager {
             let x = ((b.w - width) / 2 + shift).min(area.right() - width);
             let y = (area.y + (area.h - height) / 2 + shift).min(area.bottom() - height);
             Window {
+                gallery: Default::default(),
                 app: a,
                 rect: Rect::new(x, y, width, height),
                 hidden: false,

@@ -150,12 +150,28 @@ impl<'a> Canvas<'a> {
             self.lcd = lcd;
             while y < out.bottom() {
                 let row = src.y + (y - dest.y) * src.h / h - band.y;
-                if row >= band.h {
+                // Average each source footprint. Start the next strip at
+                // this row if the footprint would straddle its boundary.
+                let end = (src.y + (y - dest.y + 1) * src.h / h - band.y).max(row + 1);
+                if row >= band.h || (end > band.h && row > 0) {
                     break;
                 }
+                let bottom = end.min(band.h);
                 for x in out.x..out.right() {
                     let col = (x - dest.x) * src.w / w;
-                    let pixel = self.load(base + (row * src.w + col) as usize);
+                    let right = ((x - dest.x + 1) * src.w / w).max(col + 1);
+                    let mut sums = [0u32; 4];
+                    for j in row..bottom {
+                        for k in col..right {
+                            let p = self.load(base + (j * src.w + k) as usize);
+                            for (sum, byte) in sums.iter_mut().zip(p.to_le_bytes()) {
+                                *sum += u32::from(byte);
+                            }
+                        }
+                    }
+                    let count = ((bottom - row) * (right - col)) as u32;
+                    let pixel =
+                        u32::from_le_bytes(sums.map(|sum| ((sum + count / 2) / count) as u8));
                     self.store((y * self.bounds.w + x) as usize, pixel);
                 }
                 y += 1;
@@ -233,6 +249,10 @@ impl<'a> Canvas<'a> {
         debug_assert!(start % PIXELS + n <= PIXELS && start + n <= self.count);
         // The caller splits the run at the page and scanline boundaries.
         unsafe { core::ptr::copy_nonoverlapping(self.address(start), dst, n) }
+    }
+    pub(crate) fn sample_view(&self, x: (usize, usize), y: (usize, usize)) -> u32 {
+        let (w, h) = self.screen.dimensions();
+        self.output_rgb((x.0 * w / x.1).min(w - 1), (y.0 * h / y.1).min(h - 1))
     }
     pub(super) fn output_rgb(&self, x: usize, y: usize) -> u32 {
         self.screen.decode(self.resample(x, y))
@@ -406,9 +426,7 @@ impl<'a> Canvas<'a> {
 impl Canvas<'_> {
     // Reuse the second half of the frame pool as an immutable wallpaper cache.
     pub fn cache_background(&mut self) {
-        for i in 0..(self.bounds.w * self.bounds.h) as usize {
-            self.store(i + self.count, self.load(i))
-        }
+        self.copy_row(0, self.count, (self.bounds.w * self.bounds.h) as usize);
     }
     // One reusable transition surface. Only the active window or overlay
     // needs a snapshot, so opening multiple windows doesn't grow the heap.
@@ -552,9 +570,10 @@ impl Canvas<'_> {
         );
     }
 
-    // Separable 17-tap blur. The back plane remains the source for both
+    // Separable Gaussian kernel. Weights sum to 256. The back plane remains the source for both
     // passes; the working plane holds just the intermediate horizontal pass.
     pub fn soften_background(&mut self, area: Rect) {
+        const WEIGHTS: [u32; 9] = [30, 29, 26, 21, 15, 10, 6, 4, 2];
         let r = self.bounds.intersect(area);
         for y in (r.y - 8).max(0)..(r.bottom() + 8).min(self.bounds.h) {
             for x in r.x..r.right() {
@@ -563,12 +582,12 @@ impl Canvas<'_> {
                     let sx = (x + d).clamp(0, self.bounds.w - 1);
                     let p = self.load(self.count + (y * self.bounds.w + sx) as usize);
                     for (v, b) in sums.iter_mut().zip(p.to_le_bytes()) {
-                        *v += u32::from(b) * (9 - d.unsigned_abs())
+                        *v += u32::from(b) * WEIGHTS[d.unsigned_abs() as usize]
                     }
                 }
                 self.store(
                     (y * self.bounds.w + x) as usize,
-                    u32::from_le_bytes(sums.map(|v| (v / 81) as u8)),
+                    u32::from_le_bytes(sums.map(|v| ((v + 128) >> 8) as u8)),
                 );
             }
         }
@@ -579,12 +598,12 @@ impl Canvas<'_> {
                     let sy = (y + d).clamp(0, self.bounds.h - 1);
                     let p = self.load((sy * self.bounds.w + x) as usize);
                     for (v, b) in sums.iter_mut().zip(p.to_le_bytes()) {
-                        *v += u32::from(b) * (9 - d.unsigned_abs())
+                        *v += u32::from(b) * WEIGHTS[d.unsigned_abs() as usize]
                     }
                 }
                 self.store(
                     self.count + (y * self.bounds.w + x) as usize,
-                    u32::from_le_bytes(sums.map(|v| (v / 81) as u8)),
+                    u32::from_le_bytes(sums.map(|v| ((v + 128) >> 8) as u8)),
                 );
             }
         }
@@ -703,7 +722,14 @@ impl Canvas<'_> {
                 let frosted = mix(mix(refracted, back, 30), tint, self.opacity);
                 let rim = (24 - inset).max(0);
                 let sheen = (64 - inset).max(0);
-                let highlight = 7 + rim * 5 + sheen * sheen / 128 + (-dy).max(0) / 12;
+                // The glint follows the lens normal. Shade the lower edge.
+                let specular = ((-dy - dx / 2).max(0) * sheen / (radius * 28)).min(36);
+                let highlight = (5 + rim * 4 + sheen * sheen / 128 + specular).min(255);
+                let frosted = mix(
+                    frosted,
+                    0,
+                    (dy.max(0) * sheen / (radius * 36)).min(28) as u8,
+                );
                 let glass = mix(frosted, light, highlight as u8);
                 self.store(index, mix(back, glass, ((inset + 6) * 16).min(255) as u8));
             }

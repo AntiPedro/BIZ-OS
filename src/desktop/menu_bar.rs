@@ -15,6 +15,9 @@ pub(super) const HEIGHT: i32 = super::golden::BAR;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Menu {
     Controls,
+    Edit(App, i32),
+    View(i32),
+    Help(i32),
     File(App, i32),
     Apps,
     Window,
@@ -29,6 +32,23 @@ fn positions(title: &str) -> (i32, i32) {
 impl Menu {
     pub fn hit(x: i32, active: Option<App>) -> Option<Self> {
         let (_, window) = positions(active.map_or("Masaüstü", App::title));
+        if let Some(a @ (App::Files | App::Text)) = active {
+            if (window + 130..window + 193).contains(&x) {
+                return Some(Self::Edit(a, window + 130));
+            }
+        }
+        let start = window
+            + if matches!(active, Some(App::Files | App::Text)) {
+                193
+            } else {
+                65
+            };
+        if (start..start + 83).contains(&x) {
+            return Some(Self::View(start));
+        }
+        if (start + 83..start + 146).contains(&x) {
+            return Some(Self::Help(start + 83));
+        }
         if x < window - 9 {
             Some(Self::Apps)
         } else if let Some(a @ (App::Files | App::Text)) =
@@ -43,6 +63,8 @@ impl Menu {
     }
     pub fn rect(self) -> Rect {
         match self {
+            Self::Edit(_, x) | Self::View(x) => Rect::new(x, HEIGHT, 170, 124),
+            Self::Help(x) => Rect::new(x, HEIGHT, 166, 68),
             Self::File(a, x) => Rect::new(
                 x,
                 HEIGHT,
@@ -76,7 +98,7 @@ pub fn draw(
         Rect::new(0, 0, w, HEIGHT),
         0,
         t.glass,
-        if t.light() { 206 } else { 105 },
+        if t.light() { 170 } else { 52 },
     );
     let active = wm.active();
     let title = active.map_or("Masaüstü", App::title);
@@ -84,7 +106,7 @@ pub fn draw(
     if let Some(open) = menu {
         let rect = if open == Menu::Controls {
             Rect::new(w - 160, 4, 28, 22)
-        } else if let Menu::File(_, x) = open {
+        } else if let Menu::File(_, x) | Menu::View(x) | Menu::Help(x) | Menu::Edit(_, x) = open {
             Rect::new(x, 4, 60, 22)
         } else if open == Menu::Apps {
             Rect::new(apps - 7, 5, window - apps - 6, 20)
@@ -104,9 +126,23 @@ pub fn draw(
     }
     if matches!(active, Some(App::Text | App::Files)) {
         entry(window + 70, "Dosya", Face::Menu);
+        entry(window + 136, "Düzen", Face::Menu);
     }
 
+    let start = window
+        + if matches!(active, Some(App::Files | App::Text)) {
+            193
+        } else {
+            65
+        };
+    entry(start + 4, "Görünüm", Face::Menu);
+    entry(start + 87, "Yardım", Face::Menu);
     if let Some((h, m, s)) = time {
+        if w >= 1000 {
+            if let Some((_, month, day)) = crate::system::date() {
+                entry(w - 260, &format!("{day:02}.{month:02}"), Face::Menu);
+            }
+        }
         let clock = format!("{:02}:{m:02}:{s:02}", (h + 3) % 24);
         // Reserve a common advance for all digits, including narrow ones.
         let digit = (b'0'..=b'9')
@@ -157,6 +193,36 @@ pub fn draw(
                 for (i, title) in super::files::buttons(a).iter().enumerate() {
                     item(c, i, title)
                 }
+            }
+            Menu::Edit(_, _) => {
+                for (i, name) in [
+                    "Kes    Ctrl+X",
+                    "Kopyala    Ctrl+C",
+                    "Yapıştır    Ctrl+V",
+                    "Tümünü seç",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    item(c, i, name);
+                }
+            }
+            Menu::View(_) => {
+                for (i, name) in [
+                    "Uygulamalar   F5",
+                    "Pencereler   F6",
+                    "Alan değiştir   F7",
+                    "Widget   F8",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    item(c, i, name);
+                }
+            }
+            Menu::Help(_) => {
+                item(c, 0, "Bız OS Hakkında");
+                item(c, 1, "Sistem Bilgileri");
             }
             Menu::Controls => {}
             Menu::Apps => {

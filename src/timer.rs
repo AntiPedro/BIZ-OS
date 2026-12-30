@@ -39,6 +39,14 @@ impl Clock {
         self.previous_tick = ticks;
     }
 
+    // Read the free-running ACPI clock without changing uptime accounting.
+    pub fn stamp(&self) -> Option<u64> {
+        self.port.map(counter)
+    }
+    pub fn render_us(&self, start: Option<u64>) -> Option<u64> {
+        let cycles = self.stamp()?.wrapping_sub(start?) & (MODULUS - 1);
+        Some(cycles * 1_000_000 / PM_HZ)
+    }
     pub fn seconds(&self) -> Option<u64> {
         self.port.map(|_| self.elapsed / PM_HZ)
     }

@@ -79,16 +79,16 @@ pub(crate) fn prepare_photo(lane: usize, stride: usize, width: usize, height: us
     if width == 0 || width > 4096 || height == 0 || height > 4096 {
         return;
     }
-    let scale = (1672 * 65536 / width).min(941 * 65536 / height);
+    let scale = (3840 * 65536 / width).min(2160 * 65536 / height);
     for x in (lane..width).step_by(stride) {
-        let q = ((1672 * 65536 - width * scale + (2 * x + 1) * scale) / 2)
+        let q = ((3840 * 65536 - width * scale + (2 * x + 1) * scale) / 2)
             .saturating_sub(32768)
-            .min(1671 * 65536);
+            .min(3839 * 65536);
         TAPS[x].store(q as u32 + 1, Ordering::Release);
     }
     SIZE.store((width * 65536 + height) as u32, Ordering::Release);
 }
-static RGB: &[u8; 1672 * 941 * 3] = include_bytes!("../../build/strait.rgb");
+static RGB: &[u8; 3840 * 2160 * 3] = include_bytes!("../../build/bridge.rgb");
 // Additional CPUs claim independent scanline blocks while the bootstrap CPU
 // initializes memory. The high byte marks a complete pixel, including black.
 // Acquire/release publication avoids sharing mutable Canvas state across CPUs.
@@ -98,7 +98,7 @@ pub(crate) fn photo_jobs(width: usize, height: usize) {
     if width == 0 || height == 0 || width > 1920 || height > 1080 {
         return;
     }
-    let scale = (1672 * 65536 / width).min(941 * 65536 / height);
+    let scale = (3840 * 65536 / width).min(2160 * 65536 / height);
     let axis = |p: usize, n: usize, len: usize| {
         let q = ((n * 65536 - len * scale + (2 * p + 1) * scale) / 2)
             .saturating_sub(32768)
@@ -106,7 +106,7 @@ pub(crate) fn photo_jobs(width: usize, height: usize) {
         (q >> 16, ((q >> 16) + 1).min(n - 1), (q >> 8) as u8)
     };
     let at = |x: usize, y: usize| {
-        let i = (y * 1672 + x) * 3;
+        let i = (y * 3840 + x) * 3;
         u32::from_be_bytes([0, RGB[i], RGB[i + 1], RGB[i + 2]])
     };
     let blend = crate::graphics::color::mix;
@@ -116,9 +116,9 @@ pub(crate) fn photo_jobs(width: usize, height: usize) {
             return;
         }
         for y in first..(first + 8).min(height) {
-            let (a, b, fy) = axis(y, 941, height);
+            let (a, b, fy) = axis(y, 2160, height);
             for x in 0..width {
-                let (u, v, fx) = axis(x, 1672, width);
+                let (u, v, fx) = axis(x, 3840, width);
                 let row = |j| blend(at(u, j), at(v, j), fx);
                 PHOTO[y * width + x]
                     .store(0xff000000 | blend(row(a), row(b), fy), Ordering::Release);
@@ -127,7 +127,17 @@ pub(crate) fn photo_jobs(width: usize, height: usize) {
     }
 }
 pub fn picture(c: &mut Canvas<'_>, dest: Rect) {
-    cover(c, dest, 1672, 941, RGB);
+    if dest.w <= 320 && dest.h <= 180 {
+        cover(
+            c,
+            dest,
+            320,
+            180,
+            include_bytes!("../../build/bridge-small.rgb"),
+        );
+    } else {
+        cover(c, dest, 3840, 2160, RGB);
+    }
 }
 // Fixed-point, center-cropped sampling shared by wallpaper, Photos and VFS previews.
 pub fn cover(c: &mut Canvas<'_>, dest: Rect, w: usize, h: usize, data: &[u8]) {
@@ -146,8 +156,8 @@ pub fn cover(c: &mut Canvas<'_>, dest: Rect, w: usize, h: usize, data: &[u8]) {
         u32::from_be_bytes([0, data[i], data[i + 1], data[i + 2]])
     };
     let r = c.visible(dest);
-    let cached = w == 1672
-        && h == 941
+    let cached = w == 3840
+        && h == 2160
         && dest.w <= 4096
         && dest.h <= 4096
         && SIZE.load(Ordering::Acquire) == (dest.w * 65536 + dest.h) as u32;

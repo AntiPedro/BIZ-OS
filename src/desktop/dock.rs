@@ -44,24 +44,25 @@ pub struct Dock {
     bounce: Option<(App, u64)>,
 }
 
-// Two coupled low-pass stages give a critically damped response.
-// Keep subpixel state when the pointer reverses direction.
+// Sample the supplied critical response from the current size on reversal.
 #[derive(Default)]
 struct Spring {
-    lead: i32,
+    start: i32,
     position: i32,
+    target: i32,
+    age: usize,
 }
 impl Spring {
     fn advance(&mut self, target: i32, elapsed: u64) -> i32 {
-        fn approach(value: &mut i32, goal: i32) {
-            let delta = goal - *value;
-            *value += delta.signum() * ((delta.abs() + 2) / 3);
+        if self.target != target {
+            self.start = self.position;
+            self.target = target;
+            self.age = 0;
         }
-        for _ in 0..elapsed {
-            approach(&mut self.lead, target * 256);
-            approach(&mut self.position, self.lead);
-        }
-        (self.position + 128) / 256
+        self.age = (self.age + elapsed as usize).min(40);
+        let weight = super::golden::SPRING[self.age];
+        self.position = (self.start * (4096 - weight) + target * weight + 2048) / 4096;
+        self.position
     }
 }
 
@@ -166,7 +167,7 @@ impl Dock {
     pub fn damage(&self, b: Rect) -> Rect {
         let r = self.expanded(b);
         // Include edge tooltips, bouncing icons and the tray shadow.
-        b.intersect(Rect::new(r.x - 128, r.y - 160, r.w + 256, r.h + 180))
+        b.intersect(Rect::new(r.x - 128, r.y - 254, r.w + 256, r.h + 274))
     }
     fn expanded(&self, b: Rect) -> Rect {
         let mut r = self.area(b);
@@ -311,7 +312,7 @@ impl Dock {
                 let mid = edge + (s + growth) / 2;
                 if x <= mid {
                     let u = (x - prev) * 256 / (mid - prev);
-                    let blend = (u * u * (768 - 2 * u)) >> 16;
+                    let blend = 256 - super::golden::CREST[u.clamp(0, 256) as usize];
                     return (height * (256 - blend) + growth * blend) / 4;
                 }
                 prev = mid;

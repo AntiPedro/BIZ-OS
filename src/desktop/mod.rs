@@ -9,6 +9,8 @@ pub(crate) mod golden {
     include!("../../build/golden.rs");
 }
 mod files;
+mod gallery;
+mod image;
 mod interaction;
 mod library;
 mod menu_bar;
@@ -22,6 +24,8 @@ mod tasks;
 mod text;
 pub(crate) mod theme;
 mod tools;
+pub(crate) use tools::symbol as utility_icon;
+mod utilities;
 mod video;
 pub mod window_manager;
 mod workspace;

@@ -246,10 +246,16 @@ def desktop(vm, log, width, height):
     time.sleep(0.4)
     enter(vm, "sum")
     expect(vm, log, start, "BIZ START sum.biz PID=")
-    left, top, _, _ = launch(8, "Files")
+    left, top, files_width, _ = launch(8, "Files")
+
+    for _ in range(2):
+        offset = log.stat().st_size
+        monitor(vm, "sendkey tab 40")
+        expect(vm, log, offset, "FILES TAB SWITCH")
+        time.sleep(0.2)
 
     def toolbar(index):
-        click(left + 45 + index * 91, top + 54)
+        click(left + 144 + (2*index+1)*((files_width-156)//8)//2, top + 54)
 
     def submit(keys, marker):
         start = log.stat().st_size
@@ -375,7 +381,12 @@ def desktop(vm, log, width, height):
     if not photo:
         raise AssertionError(result)
     pixels(vm, log, width, height, "photos")
-    click(int(photo[1]) + 17, int(photo[2]) + 16)
+    px, py = int(photo[1]), int(photo[2])
+    for dx, dy, event in [(220, 120, "PREVIEW"), (280, 150, "ZOOM"), (40, 85, "FILES"), (40, 53, "LIBRARY")]:
+        result = click(px + dx, py + dy)
+        if "GALLERY " + event not in result:
+            raise AssertionError((event, result))
+    click(px + 17, py + 16)
     click(left + 17, top + 16)
     left, top, w, h = launch(1, "Launcher")
     pixels(vm, log, width, height, "launcher")
@@ -440,7 +451,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.17.0")
+    check(vm, log, "version", "Bız OS Kernel v0.18.0")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -492,7 +503,7 @@ def pixels(vm, log, width, height, name):
                 if not (name == "mode-1366x768" and expected == (1366, 768)
                         and height == 768 and width in (1360, 1368)):
                     raise AssertionError(f"Expected {expected}, got {detail}")
-            if name.startswith("mode-") or name in ("calendar","notes","wall-mode","launch-grid","overview","widgets","calculator","clock", "video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("reminders","capture","calendar","notes","wall-mode","launch-grid","overview","widgets","calculator","clock", "video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -571,7 +582,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.17.0")
+    check(vm, log, "version", "Bız OS Kernel v0.18.0")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -621,7 +632,7 @@ def native_release(vm, log, boot):
                            f"animation_fps={frames*100/ticks:.2f} mean_render_ms={cost*10/frames:.2f}")
             if command == "f1" and i == 0:
                 pixels(vm, log, 1920, 1080, "terminal-window")
-                check(vm, log, "version", "Bız OS Kernel v0.17.0")
+                check(vm, log, "version", "Bız OS Kernel v0.18.0")
             time.sleep(0.3)
     Path("build/render-1080p-timings.txt").write_text("\n".join(samples)+"\n")
     print(*samples, sep="\n")
@@ -653,11 +664,17 @@ def workspace_checks(vm, log):
         key(digit)
     key("ret", "CALC ERROR")
     key("alt-f4","CLOSED")
-    for query, name in [("takvim", "calendar"), ("notlar", "notes"), ("dinamik", "wall-mode")]:
+    for query, name in [("hat", "reminders"), ("ekran", "capture"), ("takvim", "calendar"), ("notlar", "notes"), ("dinamik", "wall-mode")]:
         key("f5", "GRID OPEN")
         for letter in query:
             key(letter)
         key("ret", "TOOL OPEN")
+        if name == "reminders":
+            key("a")
+            key("ret", "REMINDER ADDED")
+            key("ret", "REMINDER TOGGLED")
+        if name == "capture":
+            key("ret","CAPTURE SAVED")
         if name == "notes":
             for letter in "biz":
                 key(letter)
@@ -667,6 +684,12 @@ def workspace_checks(vm, log):
             key("home")
         pixels(vm, log, 1920, 1080, name)
         key("alt-f4","CLOSED")
+    key("f5","GRID OPEN")
+    for letter in "foto":
+        key(letter)
+    key("ret","FOCUS Photos")
+    pixels(vm,log,1920,1080,"photos")
+    key("alt-f4","CLOSED")
     key("f5","GRID OPEN")
     for letter in "web":
         key(letter)
@@ -689,7 +712,7 @@ def workspace_checks(vm, log):
     pixels(vm, log, 1920, 1080, "widgets")
     key("f8", "WIDGET TOGGLE")
     key("f7", "SPACE SWITCH")
-    check(vm, log, "version", "Bız OS Kernel v0.17.0")
+    check(vm, log, "version", "Bız OS Kernel v0.18.0")
     key("alt-f4","CLOSED")
 
 
@@ -718,7 +741,7 @@ def main():
                     for byte in b"versiox\x08n\r":
                         uart.sendall(bytes([byte]))
                         time.sleep(0.12)
-                    receive_uart(uart, log, "Bız OS Kernel v0.17.0", 12)
+                    receive_uart(uart, log, "Bız OS Kernel v0.18.0", 12)
                     monitor(vm, "quit")
                     vm.wait(timeout=10)
                 return
@@ -819,7 +842,7 @@ def main():
                 monitor(vm, "mouse_move 33 -22")
                 expect(vm, log, offset, "DESK 433 278 0")
                 hotkey(vm, log)
-                check(vm, log, "version", "Bız OS Kernel v0.17.0")
+                check(vm, log, "version", "Bız OS Kernel v0.18.0")
                 check(vm, log, "whoami", "Profile owner")
                 check(vm, log, [*"write","spc",*"mine","spc",*"private"], "File written")
                 check(vm, log, [*"profile","spc",*"guest"], "Profile guest")
@@ -876,7 +899,7 @@ def main():
                     print(result,file=out)
                 return
             if sys.argv[-1].endswith("file=build/scheduler.iso"):
-                for marker in ("CALC CHECK OK", "SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
+                for marker in ("ARCHIVE CHECK OK","IMAGE CHECK OK","CALC CHECK OK", "SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
                                "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK",
                                "PREEMPT IRQ OK", "PID LIFECYCLE OK",
                                "RING3 SYSCALL ISOLATION OK", "USER FAULT RECOVERY OK",
@@ -965,11 +988,11 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.17.0\n")
+            check(vm, log, "version", "Bız OS Kernel v0.18.0\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.17.0")
-            check(vm, log, ["up"], "Bız OS Kernel v0.17.0")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.18.0")
+            check(vm, log, ["up"], "Bız OS Kernel v0.18.0")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],
@@ -1022,9 +1045,14 @@ def main():
                     vm.kill()
             serial = log.read_text(encoding="utf-8", errors="replace")
             batches = [line for line in serial.splitlines() if line.startswith("RENDER ")]
+            profiles = [line for line in serial.splitlines() if line.startswith("PROFILE ")]
+            for line in profiles:
+                values = dict((key,int(val)) for key,val in re.findall(r"(\w+)=(\d+)",line))
+                if not (1 <= values["n"] <= 128 and values["min_us"] <= values["p99_us"] <= values["max_us"] and values["min_us"] <= values["avg_us"] <= values["max_us"]):
+                    raise AssertionError(line)
             if batches:
                 image = Path(sys.argv[-1].split("file=")[-1]).stem
-                summary = []
+                summary = profiles.copy()
                 for line in batches:
                     values = dict((key,int(val)) for key,val in re.findall(r"(\w+)=(\d+)",line))
                     count = values["batches"]

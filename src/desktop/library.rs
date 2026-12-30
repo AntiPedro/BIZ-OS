@@ -227,8 +227,8 @@ impl Library {
 }
 
 pub fn picture(c: &mut Canvas<'_>, r: Rect) {
-    let w = r.w.min(r.h * 1672 / 941);
-    let h = w * 941 / 1672;
+    let w = r.w.min(r.h * 16 / 9);
+    let h = w * 9 / 16;
     let dest = Rect::new(r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
     theme::picture(c, dest);
 }

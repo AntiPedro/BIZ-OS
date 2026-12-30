@@ -28,3 +28,24 @@ for path in [root/"desktop-1280x720.png", root/"desktop-1920x1080.png"]:
         strip.paste(frame.crop((w//2-420,h-110,w//2+420,h)),(0,40))
         strip.paste(frame.crop((0,0,350,26)).resize((1050,78), Image.Resampling.NEAREST),(0,170))
         strip.save(root/f"type-detail-{w}x{h}.png")
+
+# Guard the actual guest output against missing UI layers and empty crops.
+from PIL import ImageChops, ImageStat
+report = []
+for w,h in [(800,600),(1280,720),(1920,1080)]:
+    with Image.open(root/f"desktop-{w}x{h}.png") as guest:
+        assert guest.size==(w,h)
+        zones = {"menu":(0,0,170,28), "dock":(w//2-230,h-60,w//2+230,h-14),
+                 "caption":(w-108,40,w,150)}
+        for name,box in zones.items():
+            area = guest.crop(box).convert("L")
+            contrast = ImageStat.Stat(area).stddev[0]
+            if contrast < 5:
+                raise AssertionError((name,w,h,contrast))
+            report.append(f"{w}x{h} {name} luma_std={contrast:.2f}")
+for name in ("files","photos","settings","terminal-window"):
+    with Image.open(root/f"{name}-1280x720.png") as frame, Image.open(root/"desktop-1280x720.png") as desk:
+        diff = ImageChops.difference(frame.convert("RGB"),desk.convert("RGB"))
+        if diff.crop((400,240,880,480)).getbbox() is None:
+            raise AssertionError(f"Missing window: {name}")
+(root/"render-visual.txt").write_text("\n".join(report)+"\n")

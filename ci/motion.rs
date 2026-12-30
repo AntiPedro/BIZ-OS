@@ -16,7 +16,7 @@ type Ponto = (f32, f32);
 fn pt(x: f32, y: f32) -> Ponto {
     (x, y)
 }
-include!("motion_source.inc");
+include!("../third_party/GoldenGate/motion_source.inc");
 struct KeyDef {
     col: usize,
     row: usize,
@@ -58,8 +58,23 @@ struct RECT {
     right: i32,
     bottom: i32,
 }
-include!("overview.inc");
+include!("../third_party/GoldenGate/overview.inc");
+include!("../third_party/GoldenGate/shell.inc");
+include!("../third_party/GoldenGate/fotos.inc");
 pub fn emit() {
+    let grids: Vec<_> = (0..=4096)
+        .map(|width| [grid(width, false), grid(width, true)])
+        .collect();
+    println!("pub static PHOTO_GRID:[[(i32,i32);2];4097]={grids:?};");
+    let springs: Vec<_> = (0..=40)
+        .map(|i| (spring_cru(i as f32 / 100., 0.18, 1.) * 4096.).round() as i32)
+        .collect();
+    assert_eq!(springs[40], 4096);
+    println!("pub const SPRING:[i32;41]={springs:?};");
+    let crest: Vec<_> = (0..=256)
+        .map(|i| (mag_falloff(i as f32 / 256.) * 256.).round() as i32)
+        .collect();
+    println!("pub const CREST:[i32;257]={crest:?};");
     let mut cards = Vec::new();
     for count in 1..=32 {
         let frames = vec![

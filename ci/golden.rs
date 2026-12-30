@@ -73,7 +73,7 @@ fn rf(left: f32, top: f32, right: f32, bottom: f32) -> RectF {
 fn liquid() -> bool {
     liquid::on()
 }
-include!("golden_source.inc");
+include!("../third_party/GoldenGate/golden_source.inc");
 
 mod desktop;
 mod motion;

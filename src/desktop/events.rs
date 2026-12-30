@@ -83,6 +83,17 @@ impl Desktop<'_> {
                             self.wm.launch(next, b)
                         }
                     }
+                    Menu::Edit(app, _) => {
+                        use crate::keyboard::Key;
+                        self.files
+                            .key(app, [Key::Cut, Key::Copy, Key::Paste, Key::SelectAll][i]);
+                    }
+                    Menu::View(_) => {
+                        self.workspace_key(crate::keyboard::Key::Shell(i as u8));
+                    }
+                    Menu::Help(_) => self
+                        .wm
+                        .launch(if i == 0 { App::About } else { App::Info }, b),
                     Menu::Controls => {}
                     Menu::Apps if i < APPS.len() => self.wm.launch(APPS[i], b),
                     Menu::Apps => {
@@ -120,6 +131,15 @@ impl Desktop<'_> {
                 self.tool_click(n, x, y, sys);
             } else if a == App::Web {
                 self.files.web.click(&self.files.fs, r, x, y);
+            } else if a == App::Photos && self.files.video.is_none() {
+                if let Some(gallery) = self.wm.gallery_mut() {
+                    gallery.click(
+                        Rect::new(r.x + 1, r.y + 32, r.w - 2, r.h - 33),
+                        x,
+                        y,
+                        &self.files.fs,
+                    );
+                }
             } else if a == App::Tasks {
                 self.task_click(r, x, y)
             } else if matches!(a, App::Files | App::Text) {

@@ -2,14 +2,14 @@ use super::canvas::Canvas;
 
 // CI rasterizes Inter and DejaVu Mono at 4x. No font parser or floating
 // point is needed at runtime. Advances are stored in quarter pixels.
-static DATA: &[u8; 8 * 109 * 4 * 625] = include_bytes!("../../build/type.bin");
-static RETINA: &[u8; 8 * 109 * 48 * 52] = include_bytes!("../../build/retina.bin");
+static DATA: &[u8; 8 * 131 * 4 * 625] = include_bytes!("../../build/type.bin");
+static RETINA: &[u8; 8 * 131 * 2 * 48 * 52] = include_bytes!("../../build/retina.bin");
 use core::sync::atomic::{AtomicU32, Ordering};
-static SPANS: [AtomicU32; 8 * 109 * 4] = [const { AtomicU32::new(0) }; 8 * 109 * 4];
+static SPANS: [AtomicU32; 8 * 131 * 4] = [const { AtomicU32::new(0) }; 8 * 131 * 4];
 // Preserve even low alpha samples on LCD and high density screens.
 // A missing worker result falls back to all rows.
-static LCD_ROWS: [AtomicU32; 8 * 109 * 4] = [const { AtomicU32::new(0) }; 8 * 109 * 4];
-static HD_ROWS: [AtomicU32; 8 * 109] = [const { AtomicU32::new(0) }; 8 * 109];
+static LCD_ROWS: [AtomicU32; 8 * 131 * 4] = [const { AtomicU32::new(0) }; 8 * 131 * 4];
+static HD_ROWS: [AtomicU32; 8 * 131 * 2] = [const { AtomicU32::new(0) }; 8 * 131 * 2];
 fn rows(mask: &[u8], stride: usize) -> u32 {
     let lo = mask.iter().position(|&n| n != 0).unwrap_or(mask.len()) / stride;
     let hi = mask
@@ -32,8 +32,8 @@ pub fn prepare(lane: usize, stride: usize) {
     for i in (lane..SPANS.len()).step_by(stride) {
         let mask = &DATA[i * 625 + 1..(i + 1) * 625];
         LCD_ROWS[i].store(rows(mask, 24), Ordering::Release);
-        if i.is_multiple_of(4) {
-            let j = i / 4;
+        if i.is_multiple_of(2) {
+            let j = i / 2;
             HD_ROWS[j].store(
                 rows(&RETINA[j * 2496..(j + 1) * 2496], 96),
                 Ordering::Release,
@@ -47,7 +47,7 @@ pub fn prepare(lane: usize, stride: usize) {
         SPANS[i].store(((first << 8) | end) as u32, Ordering::Release);
     }
 }
-const EXT: &str = "ÇçĞğİıÖöŞşÜü©â";
+const EXT: &str = "ÇçĞğİıÖöŞşÜü©âÂîÎûÛéÉèñáàßäÄ•…–‘’“”€";
 #[derive(Clone, Copy)]
 pub enum Face {
     Body,
@@ -65,18 +65,32 @@ fn index(face: Face, ch: char) -> usize {
     } else {
         EXT.chars().position(|v| v == ch).map_or(31, |i| 95 + i)
     };
-    face as usize * 109 + index
+    face as usize * 131 + index
 }
 fn tile(face: Face, ch: char, phase: usize) -> &'static [u8] {
     let start = (index(face, ch) * 4 + phase) * 625;
     &DATA[start..start + 625]
 }
+fn positions(face: Face, s: &str) -> impl Iterator<Item = (char, i32, i32)> + '_ {
+    static KERN: &[u8; 8 * 131 * 131] = include_bytes!("../../build/kern.bin");
+    let mut previous: Option<usize> = None;
+    let mut pen = 0i32;
+    s.chars().map(move |ch| {
+        let next = index(face, ch);
+        if let Some(last) = previous {
+            let adjustment = KERN[last * 131 + next % 131] as i8;
+            pen = pen.saturating_add(i32::from(adjustment)).max(0);
+        }
+        previous = Some(next);
+        let left = pen;
+        pen = pen.saturating_add(i32::from(tile(face, ch, 0)[0]));
+        (ch, left, pen)
+    })
+}
 pub fn width(face: Face, s: &str) -> i32 {
-    (s.chars()
-        .map(|ch| i32::from(tile(face, ch, 0)[0]))
-        .sum::<i32>()
-        + 2)
-        / 4
+    positions(face, s)
+        .last()
+        .map_or(0, |(_, _, end)| end.saturating_add(2) / 4)
 }
 pub fn mask(face: Face, ch: char, paint: impl FnMut(i32, i32, u8)) {
     coverage(tile(face, ch, 0), paint);
@@ -101,8 +115,7 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
         run(c, x, y, s, face, |c, x, y, a| c.blend(x, y, color, a));
         return;
     }
-    let mut advance = 0;
-    for ch in s.chars() {
+    for (ch, advance, _) in positions(face, s) {
         let left = x + advance / 4;
         if left >= c.clip.right() + 2 {
             break;
@@ -110,10 +123,11 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
         let glyph = tile(face, ch, (advance % 4) as usize);
         if left + 24 >= c.clip.x && y + 26 >= c.clip.y && y < c.clip.bottom() {
             if c.hd {
-                let start = index(face, ch) * 48 * 52;
+                let variant = index(face, ch) * 2 + (advance as usize & 1);
+                let start = variant * 48 * 52;
                 let tex = &RETINA[start..start + 48 * 52];
-                let phase = (advance as usize % 4).div_ceil(2);
-                for row in limits(&HD_ROWS[index(face, ch)]) {
+                let phase = (advance as usize % 4) / 2;
+                for row in limits(&HD_ROWS[variant]) {
                     for col in 0..24 {
                         let p = row * 96 + col * 2;
                         let sample = |d: usize| {
@@ -148,7 +162,6 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
                 }
             }
         }
-        advance += i32::from(glyph[0]);
     }
 }
 pub fn shadowed(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, face: Face) {
@@ -168,8 +181,7 @@ fn run(
     face: Face,
     mut paint: impl FnMut(&mut Canvas<'_>, i32, i32, u8),
 ) {
-    let mut advance = 0;
-    for ch in s.chars() {
+    for (ch, advance, _) in positions(face, s) {
         let glyph = tile(face, ch, (advance % 4) as usize);
         let left = x.saturating_add(advance / 4);
         if left >= c.bounds.w {
@@ -183,6 +195,5 @@ fn run(
                 paint(c, left.saturating_add(dx), y.saturating_add(dy), a)
             });
         }
-        advance += i32::from(glyph[0]);
     }
 }

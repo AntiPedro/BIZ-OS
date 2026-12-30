@@ -45,6 +45,10 @@ pub fn icon(c: &mut Canvas<'_>, app: App, r: Rect) {
         App::Text => 9,
         App::Tasks => 10,
         App::Web => 15,
+        App::Tool(n) if n >= 5 => {
+            crate::desktop::utility_icon(c, n, r);
+            return;
+        }
         App::Tool(n) => {
             if n < 4 {
                 16 + n
@@ -121,9 +125,9 @@ pub(crate) fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
         let v = (((2 * p + 1) * 128 * 128 / size) - 128).clamp(0, 127 * 256);
         ((v >> 8) as usize, (v & 255) as u8)
     };
-    for y in 0..r.h {
+    for y in visible.y - r.y..visible.bottom() - r.y {
         let (v, fy) = uv(y, r.h);
-        for x in 0..r.w {
+        for x in visible.x - r.x..visible.right() - r.x {
             let (u, fx) = uv(x, r.w);
             let row = |j| mix(sample(base, u, j), sample(base, (u + 1).min(127), j), fx);
             let pixel = mix(row(v), row((v + 1).min(127)), fy);

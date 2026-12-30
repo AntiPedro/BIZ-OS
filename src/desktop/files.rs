@@ -25,7 +25,9 @@ enum Prompt {
     SaveAs,
     Discard(bool),
 }
+type TabState = (Id, usize, usize, String, Vec<Id>, Vec<Id>);
 pub struct Files {
+    pub(super) photo: Option<Id>,
     pub(super) video: Option<super::video::Video>,
     pub(super) guest: bool,
     pub(super) web: super::browser::Browser,
@@ -39,6 +41,8 @@ pub struct Files {
     pub(super) grid: bool,
     pub(super) spacing: i32,
     pub(super) side: i32,
+    alternate: Option<TabState>,
+    tab_two: bool,
     view: usize,
     scroll: Option<(i32, i32, u64)>,
     sort: usize,
@@ -57,6 +61,7 @@ pub struct Files {
 impl Default for Files {
     fn default() -> Self {
         Self {
+            photo: None,
             video: None,
             guest: false,
             web: Default::default(),
@@ -70,6 +75,8 @@ impl Default for Files {
             grid: true,
             spacing: 0,
             side: 64,
+            alternate: None,
+            tab_two: false,
             view: 0,
             scroll: None,
             sort: 0,
@@ -103,7 +110,11 @@ pub(super) fn buttons(app: App) -> &'static [&'static str] {
         ]
     }
 }
-fn button(r: Rect, i: usize) -> Rect {
+fn button(r: Rect, i: usize, app: App) -> Rect {
+    if app == App::Files {
+        let step = (r.w - 156) / 8;
+        return Rect::new(r.x + 144 + i as i32 * step, r.y + 40, step - 2, 28);
+    }
     Rect::new(r.x + 12 + i as i32 * 91, r.y + 40, 86, 28)
 }
 fn side_button(r: Rect, i: i32) -> Rect {
@@ -114,7 +125,7 @@ pub(super) fn file_icon(e: &crate::vfs::Entry) -> App {
         App::Folders
     } else if e.name.ends_with(".biz") {
         App::Launcher
-    } else if e.name.ends_with(".ppm") {
+    } else if e.name.ends_with(".ppm") || super::image::encoded(&e.name) {
         App::Photos
     } else {
         App::Text
@@ -196,7 +207,12 @@ impl Files {
             self.web.visit(&self.fs, &path);
             return Some(App::Web);
         }
-        if e.name.ends_with(".ppm") {
+        if e.name.ends_with(".ppm") || super::image::encoded(&e.name) {
+            if super::image::encoded(&e.name) || super::preferences::ppm(&self.fs, id).is_some() {
+                self.photo = Some(id);
+                self.video = None;
+                return Some(App::Photos);
+            }
             self.locate(id);
             return Some(App::Files);
         }
@@ -376,6 +392,25 @@ impl Files {
         }
         None
     }
+    fn switch_tab(&mut self) {
+        let saved = self
+            .alternate
+            .get_or_insert_with(|| (ROOT, 0, 0, String::new(), Vec::new(), Vec::new()));
+        core::mem::swap(&mut self.dir, &mut saved.0);
+        core::mem::swap(&mut self.selected, &mut saved.1);
+        core::mem::swap(&mut self.view, &mut saved.2);
+        core::mem::swap(&mut self.filter, &mut saved.3);
+        core::mem::swap(&mut self.back, &mut saved.4);
+        core::mem::swap(&mut self.forward, &mut saved.5);
+        if self.dir != crate::vfs::BIN && !self.fs.stat(self.dir).is_ok_and(|e| e.directory) {
+            self.dir = ROOT;
+        }
+        self.picked.clear();
+        self.scroll = None;
+        self.last = None;
+        self.tab_two = !self.tab_two;
+        crate::serial::send("FILES TAB SWITCH\n");
+    }
     pub fn key(&mut self, app: App, key: Key) -> Option<App> {
         self.status = "";
         if app == App::Text && matches!(key, Key::Save) {
@@ -426,6 +461,7 @@ impl Files {
                 self.picked.clear();
             }
             match key {
+                Key::Tab => self.switch_tab(),
                 Key::Find => self.ask(app, Prompt::Find),
                 Key::Address => self.ask(app, Prompt::Address),
                 Key::SelectAll => self.picked = self.items(),
@@ -476,13 +512,19 @@ impl Files {
     pub fn click(&mut self, app: App, r: Rect, x: i32, y: i32) -> Option<App> {
         self.scroll = None;
         for i in 0..buttons(app).len() {
-            if button(r, i).contains(x, y) {
+            if button(r, i, app).contains(x, y) {
                 return self.action(app, i);
             }
         }
         if app == App::Files {
             if y >= r.y + 72 && y < r.y + 100 {
-                self.ask(app, Prompt::Address);
+                if x >= r.right() - 150 {
+                    if self.tab_two != (x >= r.right() - 81) {
+                        self.switch_tab();
+                    }
+                } else {
+                    self.ask(app, Prompt::Address);
+                }
                 return None;
             }
             for i in 0..8 {
@@ -494,7 +536,7 @@ impl Files {
                         0 => self.goto(ROOT),
                         1 => self.goto(crate::vfs::BIN),
                         2 => self.ask(app, Prompt::Find),
-                        3 => self.view = (self.view + 1) % 3,
+                        3 => self.view = (self.view + 1) % 4,
                         4 => self.sort = (self.sort + 1) % 4,
                         5 => self.restore(self.selected_id()),
                         6 => self.ask(app, Prompt::Empty),
@@ -562,11 +604,40 @@ impl Files {
             27,
         );
         for (i, title) in buttons(app).iter().enumerate() {
-            let b = button(r, i);
+            let b = button(r, i, app);
             c.round(b, 13, 0xffffff, 19);
             center(c, b.x + b.w / 2, b.y + 6, title, 0xffffff, Face::Small);
         }
-        let x = r.x + 18;
+        let x = if app == App::Files {
+            c.round(
+                Rect::new(r.x + 1, r.y + 32, 134, r.h - 68),
+                0,
+                0x2b292a,
+                255,
+            );
+            label(c, r.x + 18, r.y + 46, "Favoriler", 0xbab7b9);
+            label(c, r.x + 18, r.y + 76, "Konumlar", 0x959499);
+            for i in 0..2 {
+                let b = Rect::new(r.right() - 150 + i * 69, r.y + 74, 66, 24);
+                c.round(
+                    b,
+                    10,
+                    0xffffff,
+                    if self.tab_two == (i == 1) { 42 } else { 12 },
+                );
+                center(
+                    c,
+                    b.x + 33,
+                    b.y + 4,
+                    if i == 0 { "Sekme 1" } else { "Sekme 2" },
+                    0xffffff,
+                    Face::Small,
+                );
+            }
+            r.x + 146
+        } else {
+            r.x + 18
+        };
         let id = if app == App::Text {
             self.doc.id.unwrap_or(self.dir)
         } else {
@@ -582,7 +653,11 @@ impl Files {
         } else {
             path
         };
-        let tail = path.char_indices().rev().nth(49).map_or(0, |(i, _)| i);
+        let tail = path
+            .char_indices()
+            .rev()
+            .nth(if app == App::Files { 29 } else { 49 })
+            .map_or(0, |(i, _)| i);
         let marker = if app == App::Text && self.doc.dirty {
             " *"
         } else {
@@ -796,6 +871,7 @@ impl Files {
         let (cols, h) = match self.view {
             1 => ((w / 90).max(1), 72),
             2 => ((w / 130).max(1), 99),
+            3 => (1, 30),
             _ => (1, super::golden::LIST.0),
         };
         ((cols * ((r.h - 138) / h).max(1)) as usize, cols, w / cols)
@@ -805,7 +881,7 @@ impl Files {
             return;
         }
         let (count, cols, _) = self.cells(r);
-        let row = [super::golden::LIST.0, 72, 99][self.view];
+        let row = [super::golden::LIST.0, 72, 99, 30][self.view];
         let end = self
             .items()
             .len()
@@ -837,7 +913,7 @@ impl Files {
     }
     fn visible_items(&self, r: Rect) -> (usize, usize, i32) {
         let (count, cols, _) = self.cells(r);
-        let h = [super::golden::LIST.0, 72, 99][self.view];
+        let h = [super::golden::LIST.0, 72, 99, 30][self.view];
         if let Some((offset, _, _)) = self.scroll {
             (
                 (offset / h * cols) as usize,
@@ -850,11 +926,11 @@ impl Files {
     }
     fn cell(&self, r: Rect, i: usize) -> Rect {
         let (_, cols, w) = self.cells(r);
-        let h = [super::golden::LIST.0, 72, 99][self.view];
+        let h = [super::golden::LIST.0, 72, 99, 30][self.view];
         Rect::new(
             r.x + 140 + i as i32 % cols * w,
             r.y + 102 + i as i32 / cols * h - self.visible_items(r).2,
-            w - 2,
+            if self.view == 3 { w / 2 - 2 } else { w - 2 },
             h - 2,
         )
     }
@@ -878,7 +954,7 @@ impl Files {
             0xffffff,
             12,
         );
-        let views = ["Liste", "Küçük simge", "Büyük simge"];
+        let views = ["Liste", "Küçük simge", "Büyük simge", "Sütunlar"];
         let sort = ["Varsayılan", "İsim", "Tür", "Boyut"];
         for (i, name) in [
             "Masaüstü",
@@ -907,7 +983,17 @@ impl Files {
                     0
                 },
             );
-            label(c, a.x + 9, a.y + 6, name, 0xf3f5ff);
+            let mark = Rect::new(a.x + 7, a.y + 8, 12, 11);
+            c.outline(mark, 0x53a8ff);
+            if i < 2 {
+                c.stroke(
+                    (mark.x + 1, mark.y - 2),
+                    (mark.x + 5, mark.y - 2),
+                    1,
+                    0x53a8ff,
+                );
+            }
+            crate::graphics::font::draw(c, a.x + 26, a.y + 6, name, 0xf3f5ff, Face::Small);
         }
         let items = self.items();
         let count = self.cells(r).0;
@@ -938,15 +1024,17 @@ impl Files {
                 } else if self.view == 0 && n % 2 == 1 {
                     c.round(b, 5, 0xffffff, 11);
                 }
-                let size = [super::golden::LIST.1, 33, 54][self.view];
+                let size = [super::golden::LIST.1, 33, 54, 20][self.view];
                 c.clipped(b, |c| {
-                    let x = if self.view == 0 {
+                    let x = if matches!(self.view, 0 | 3) {
                         b.x + 4
                     } else {
                         b.x + (b.w - size) / 2
                     };
                     icon(c, file_icon(e), Rect::new(x, b.y + 4, size, size));
-                    if self.view == 0 {
+                    if self.view == 3 {
+                        label(c, x + 30, b.y + 6, &e.name, 0xffffff);
+                    } else if self.view == 0 {
                         c.clipped(Rect::new(x + 30, b.y, b.w - 117, b.h), |c| {
                             label(c, x + 30, b.y + 2, &e.name, 0xffffff)
                         });
@@ -974,6 +1062,27 @@ impl Files {
                 });
             }
         });
+        if self.view == 3 {
+            if let Some(id) = items.get(self.selected) {
+                let col = Rect::new(
+                    r.x + 140 + (r.w - 305) / 2,
+                    r.y + 102,
+                    (r.w - 305) / 2,
+                    r.h - 138,
+                );
+                c.round(col, 7, 0xffffff, 9);
+                c.clipped(col, |c| {
+                    for (i, e) in self.fs.list(*id).enumerate() {
+                        let y = col.y + i as i32 * 30;
+                        if y >= col.bottom() {
+                            break;
+                        }
+                        icon(c, file_icon(e), Rect::new(col.x + 5, y + 4, 20, 20));
+                        label(c, col.x + 33, y + 6, &e.name, 0xffffff);
+                    }
+                });
+            }
+        }
         let a = Rect::new(r.right() - 157, r.y + 102, 145, r.h - 145);
         c.round(a, 10, 0xffffff, 8);
         if let Some(e) = items
