@@ -168,6 +168,12 @@ impl Desktop<'_> {
         c.present(dirty);
     }
     fn pointer(&mut self, p: Pointer, last: Pointer, sys: &mut System) -> Option<Rect> {
+        if p.buttons & 1 == 0 || self.wm.active() != Some(App::Tool(8)) {
+            self.space.tools.paint.release();
+        } else if last.buttons & 1 != 0 && self.space.tools.paint.drawing() {
+            let r = self.wm.front()?.rect;
+            return self.space.tools.paint.drag(r, p.x, p.y);
+        }
         if let Some(dirty) = self.interact(p, last) {
             return dirty;
         }
@@ -513,7 +519,7 @@ pub fn run(
                 if let Some(App::Tool(n)) = d.wm.active() {
                     d.tool_key(n, key);
                     dirty = if matches!(key, crate::keyboard::Key::Save)
-                        || (n == 6 && matches!(key, crate::keyboard::Key::Enter))
+                        || (matches!(n, 6 | 8) && matches!(key, crate::keyboard::Key::Enter))
                     {
                         Some(bounds)
                     } else {

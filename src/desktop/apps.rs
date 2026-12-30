@@ -149,7 +149,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.18.0", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.19.0", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);
@@ -163,7 +163,11 @@ impl Desktop<'_> {
                     ),
                     format!("Bellek  {} MiB", self.ram / 1048576),
                     format!("Boş     {} KiB", self.free / 1024),
-                    format!("Heap    {} / 1024 KiB", crate::heap::used() / 1024),
+                    format!(
+                        "Heap    {} / {} KiB",
+                        crate::heap::used() / 1024,
+                        crate::heap::active() / 1024
+                    ),
                     format!(
                         "Giriş   {}  /  Fare {}",
                         if self.ps2 { "PS/2 US" } else { "COM1" },

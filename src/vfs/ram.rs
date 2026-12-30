@@ -108,12 +108,23 @@ impl Vfs for RamFs {
         if !h.writable || !self.nodes[i].entry.writable {
             return Err(Error::Denied);
         }
-        if data.len() > LIMIT {
+        if data.len() > FILE_BYTES || self.total() - self.nodes[i].bytes.len() + data.len() > QUOTA
+        {
             return Err(Error::Full);
         }
         let target = &mut self.nodes[i].bytes;
+        if target.capacity() > 65536 && data.len() < target.capacity() / 4 {
+            let mut replacement = Vec::new();
+            replacement
+                .try_reserve_exact(data.len())
+                .map_err(|_| Error::Full)?;
+            replacement.extend_from_slice(data);
+            *target = replacement;
+            log("WRITE", h.id);
+            return Ok(());
+        }
         target
-            .try_reserve(data.len().saturating_sub(target.len()))
+            .try_reserve_exact(data.len().saturating_sub(target.len()))
             .map_err(|_| Error::Full)?;
         target.clear();
         target.extend_from_slice(data);
@@ -158,6 +169,16 @@ impl RamFs {
         let id = self.allocate(BIN, name, dir)?;
         self.trash.push((id, ROOT));
         Ok(id)
+    }
+    // Include discarded nodes because restore also reconstructs the trash.
+    pub fn snapshot_sectors(&self) -> usize {
+        self.nodes
+            .iter()
+            .map(|n| 1 + n.bytes.len().div_ceil(512))
+            .sum()
+    }
+    pub fn total(&self) -> usize {
+        self.nodes.iter().map(|n| n.bytes.len()).sum()
     }
     pub fn size(&self, id: Id) -> usize {
         self.nodes
@@ -218,7 +239,9 @@ impl RamFs {
                     plan.push(n.entry.id);
                 }
             }
-            if base + plan.len() > MAX {
+            if base + plan.len() > MAX
+                || self.total() + plan.iter().map(|id| self.size(*id)).sum::<usize>() > QUOTA
+            {
                 return Err(Error::Full);
             }
             let mut made = Vec::new();

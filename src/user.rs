@@ -126,6 +126,26 @@ user_begin:
     int 0x80
     push rax
     mov r12, rax
+    mov edi, 1
+    mov esi, 123
+    mov eax, 5
+    int 0x80
+    cmp rax, -3
+    jne .Lbad_user
+    mov rdi, r12
+    mov esi, r12d
+    mov eax, 5
+    int 0x80
+    test rax, rax
+    jne .Lbad_user
+    mov eax, 6
+    int 0x80
+    cmp eax, r12d
+    jne .Lbad_user
+    mov eax, 6
+    int 0x80
+    cmp rax, -11
+    jne .Lbad_user
     mov eax, 99
     int 0x80
     cmp rax, -38

@@ -35,6 +35,10 @@ impl Kind {
 }
 #[derive(Clone, Copy)]
 struct Slot {
+    weight: u8,
+    remaining: u8,
+    inbox: [u32; 8],
+    pending: usize,
     pid: u64,
     kind: Kind,
     state: State,
@@ -45,7 +49,30 @@ struct Slot {
     last_call: u64,
     name: [u8; 40],
 }
+impl Slot {
+    fn send(&mut self, value: u32) -> u64 {
+        if self.pending == self.inbox.len() {
+            return (-11i64) as u64;
+        }
+        self.inbox[self.pending] = value;
+        self.pending += 1;
+        0
+    }
+    fn receive(&mut self) -> u64 {
+        if self.pending == 0 {
+            return (-11i64) as u64;
+        }
+        let value = self.inbox[0];
+        self.inbox.copy_within(1..self.pending, 0);
+        self.pending -= 1;
+        u64::from(value)
+    }
+}
 const EMPTY: Slot = Slot {
+    weight: 1,
+    remaining: 0,
+    inbox: [0; 8],
+    pending: 0,
     pid: 0,
     kind: Kind::Kernel,
     state: State::Exited,
@@ -162,6 +189,7 @@ fn launch(
             fault: 0,
             last_call: timer::ticks(),
             name,
+            ..EMPTY
         };
         Ok(pid)
     })
@@ -194,7 +222,7 @@ fn validate(i: usize, sp: usize) {
     assert_eq!(unsafe { (low as *const usize).read_volatile() }, COOKIE);
 }
 
-// int 0x80 ABI: RAX number/result, RDI exit value. No user pointers.
+// int 0x80: RAX number/result, RDI exit value or PID, ESI message. No pointers.
 // Return value to the assembly stub: resume, sleep, or retire this slot.
 #[no_mangle]
 extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
@@ -220,6 +248,16 @@ extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
                 WORK[i].store(regs[8], Relaxed);
                 return 2;
             }
+            // Fixed-size values only, never dereference a userspace address.
+            5 => match t
+                .slots
+                .iter_mut()
+                .find(|s| s.pid == regs[8] && s.kind.is_user() && s.state != State::Exited)
+            {
+                Some(peer) => peer.send(regs[9] as u32),
+                None => (-3i64) as u64,
+            },
+            6 => t.slots[i].receive(),
             _ => (-38i64) as u64,
         };
         0
@@ -261,13 +299,21 @@ extern "C" fn biz_schedule(sp: usize, reason: usize) -> usize {
         2 if old != 0 => State::Exited,
         _ => State::Ready,
     };
-    for step in 1..=N {
+    // Only timer interrupts can extend a slice. Sleep and exit always yield.
+    let extend = reason == 0 && old != 0 && prev.remaining > 0;
+    if extend {
+        prev.remaining -= 1;
+    }
+    for step in usize::from(!extend)..=N {
         let i = (old + step) % N;
         let s = &mut t.slots[i];
         if matches!(s.state, State::Sleeping(until) if now.wrapping_sub(until) < (1 << 63)) {
             s.state = State::Ready;
         }
         if s.state == State::Ready {
+            if step != 0 {
+                s.remaining = s.weight - 1;
+            }
             validate(i, s.sp);
             s.state = State::Running;
             t.current = i;
@@ -413,6 +459,35 @@ pub fn snapshot() -> Snapshot {
 pub fn command(cmd: &str, args: &str, out: &mut impl Write) {
     let arg = args.trim();
     match cmd {
+        "priority" => {
+            let mut parts = arg.split_whitespace();
+            let pid = parts
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            let weight = parts.next().and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+            if pid > 1
+                && (1..=4).contains(&weight)
+                && parts.next().is_none()
+                && exclusive(|t| {
+                    if let Some(job) = t
+                        .slots
+                        .iter_mut()
+                        .find(|s| s.pid == pid && s.state != State::Exited)
+                    {
+                        job.weight = weight;
+                        job.remaining = 0;
+                        true
+                    } else {
+                        false
+                    }
+                })
+            {
+                let _ = writeln!(out, "PID {pid} weight {weight}");
+            } else {
+                let _ = writeln!(out, "priority <active PID> <1-4>");
+            }
+        }
         "ps" => {
             let slots = snapshot();
             let _ = writeln!(out, "PID Job State IRQ-switches Work/Result Fault");
@@ -466,7 +541,18 @@ pub fn check() {
             core::hint::spin_loop();
         }
     }
+    let mut mailbox = EMPTY;
+    for v in 0..8 {
+        assert_eq!(mailbox.send(v), 0);
+    }
+    assert_eq!(mailbox.send(9), (-11i64) as u64);
+    for v in 0..8 {
+        assert_eq!(mailbox.receive(), v);
+    }
+    assert_eq!(mailbox.receive(), (-11i64) as u64);
+    crate::serial::send("MAILBOX FIFO OK\n");
     let a = spawn(Kind::Counter).unwrap();
+    exclusive(|t| t.slots[1].weight = 3);
     let b = spawn(Kind::Counter).unwrap();
     let c = spawn(Kind::Pulse).unwrap();
     let tasks = snapshot();
@@ -483,6 +569,8 @@ pub fn check() {
     assert!(exclusive(
         |t| t.current == 0 && t.slots[..3].iter().all(|s| s.cuts >= 2)
     ));
+    assert!(exclusive(|t| t.slots[1].samples > t.slots[1].cuts));
+    crate::serial::send("WEIGHTED SLICE OK\n");
     crate::serial::send("PREEMPT IRQ OK\n");
     for pid in [a, b, c] {
         kill(pid).unwrap();

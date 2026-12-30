@@ -200,9 +200,11 @@ impl Desktop<'_> {
             );
         }
     }
-    // P6 RGB, one dimensions line. The VFS already limits files to 4096 bytes.
+    // P6 RGB, one dimensions line. The preferences slot has its own size limit.
     pub(super) fn wall_from(&mut self, id: Id) {
-        let parsed = ppm(&self.files.fs, id).map(|(w, h, data)| (w, h, data.to_vec()));
+        let parsed = ppm(&self.files.fs, id)
+            .filter(|(_, _, data)| data.len() <= crate::vfs::LIMIT)
+            .map(|(w, h, data)| (w, h, data.to_vec()));
         if let Some(wall) = parsed {
             self.prefs.dawn = false;
             self.prefs.wall = Some(wall);

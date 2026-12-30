@@ -1,7 +1,7 @@
 use crate::{
     graphics::canvas::Canvas,
     keyboard::Key,
-    vfs::{RamFs, Vfs, LIMIT, ROOT},
+    vfs::{RamFs, Vfs, FILE_BYTES as LIMIT, ROOT},
 };
 use alloc::{format, string::String, vec::Vec};
 
@@ -45,7 +45,7 @@ impl Utilities {
     }
 }
 // A new file only. Never overwrite an existing document or extract a path.
-fn save(fs: &mut RamFs, name: &str, data: &[u8]) -> Option<()> {
+pub(super) fn save(fs: &mut RamFs, name: &str, data: &[u8]) -> Option<()> {
     if data.len() > LIMIT {
         return None;
     }
@@ -57,15 +57,19 @@ fn save(fs: &mut RamFs, name: &str, data: &[u8]) -> Option<()> {
     Some(())
 }
 pub(super) fn capture(c: &Canvas<'_>, fs: &mut RamFs) -> String {
-    // One P6 image fits in the current 4096-byte VFS file limit.
-    let mut data = b"P6\n48 27\n255\n".to_vec();
-    for y in 0..27 {
-        for x in 0..48 {
+    // Preserve the physical screen aspect ratio within the file budget.
+    let (sw, sh) = c.screen.dimensions();
+    let w = (180 * sw / sh).clamp(1, 320);
+    let h = (w * sh / sw).clamp(1, 180);
+    let mut data = format!("P6\n{w} {h}\n255\n").into_bytes();
+    data.reserve_exact(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
             let mut rgb = [0u32; 3];
             for j in 0..4 {
                 for i in 0..4 {
                     let p = c
-                        .sample_view((x * 8 + 2 * i + 1, 384), (y * 8 + 2 * j + 1, 216))
+                        .sample_view((x * 8 + 2 * i + 1, 8 * w), (y * 8 + 2 * j + 1, 8 * h))
                         .to_be_bytes();
                     for (sum, channel) in rgb.iter_mut().zip(&p[1..]) {
                         *sum += u32::from(*channel);
@@ -129,6 +133,6 @@ pub(super) fn check() {
     assert_eq!(unpack(&pack(&data).unwrap()).unwrap(), data);
     assert!(unpack(b"BZR1x").is_none());
     assert!(unpack(b"BZR1\x00a").is_none());
-    assert!(unpack(&[&b"BZR1"[..], &[255; 34]].concat()).is_none());
+    assert!(unpack(&[&b"BZR1"[..], &[255; 1600][..]].concat()).is_none());
     crate::serial::send("ARCHIVE CHECK OK\n");
 }

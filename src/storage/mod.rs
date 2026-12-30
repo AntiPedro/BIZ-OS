@@ -53,7 +53,8 @@ fn checkpoint(
     }
     let mut dirs = vec![(crate::vfs::BIN, 255u8), (ROOT, 0u8)];
     let mut ids = vec![ROOT];
-    header[9] = 1;
+    header[9] = 2;
+    let mut cursor = 1u64;
     let mut count = 0u8;
     let mut crc = u32::MAX;
     while let Some((dir, parent)) = dirs.pop() {
@@ -61,7 +62,11 @@ fn checkpoint(
             if usize::from(count) >= MAX {
                 return Err(Fault::Format);
             }
-            let sector = 1 + u64::from(count) * 9;
+            let sector = cursor;
+            cursor += 1 + fs.size(entry.id).div_ceil(512) as u64;
+            if cursor > 433 {
+                return Err(Fault::Format);
+            }
             count += 1;
             let mut meta = [0; 512];
             ids.push(entry.id);
@@ -80,7 +85,7 @@ fn checkpoint(
             } else {
                 let data = fs.read(fs.open(entry.id, false)?)?;
                 crc = extend(crc, data);
-                meta[4..6].copy_from_slice(&(data.len() as u16).to_le_bytes());
+                meta[4..8].copy_from_slice(&(data.len() as u32).to_le_bytes());
                 for (i, chunk) in data.chunks(512).enumerate() {
                     let mut block = [0; 512];
                     block[..chunk.len()].copy_from_slice(chunk);
@@ -132,23 +137,44 @@ fn checkpoint(
 fn restore(disk: &mut impl Block) -> Result<(RamFs, Layout)> {
     let mut layout = Layout::default();
     let header = disk.read(0)?;
-    if &header[..8] != MAGIC || header[9] > 1 || usize::from(header[8]) > MAX {
+    if &header[..8] != MAGIC || header[9] > 2 || usize::from(header[8]) > MAX {
         return Err(Fault::Format);
     }
     let mut fs = RamFs::default();
     let mut crc = u32::MAX;
     let mut ids: Vec<Id> = vec![ROOT];
     let mut locked = Vec::new();
+    let mut cursor = 1u64;
     for i in 0..header[8] {
-        let sector = 1 + u64::from(i) * 9;
+        let sector = if header[9] == 2 {
+            cursor
+        } else {
+            1 + u64::from(i) * 9
+        };
+        if sector >= 433 {
+            return Err(Fault::Format);
+        }
         let m = disk.read(sector)?;
 
-        let len = usize::from(u16::from_le_bytes([m[4], m[5]]));
-        if m[1] > 1 || m[2] > 1 || m[3] > 40 || len > LIMIT || (m[1] == 1 && len != 0) {
+        let len = if header[9] == 2 {
+            word(&m, 4) as usize
+        } else {
+            usize::from(u16::from_le_bytes([m[4], m[5]]))
+        };
+        cursor = sector + 1 + len.div_ceil(512) as u64;
+        if cursor > 433 || (header[9] < 2 && len > LIMIT) {
+            return Err(Fault::Format);
+        }
+        if m[1] > 1
+            || m[2] > 1
+            || m[3] > 40
+            || len > crate::vfs::FILE_BYTES
+            || (m[1] == 1 && len != 0)
+        {
             return Err(Fault::Format);
         }
         let name = core::str::from_utf8(&m[8..8 + usize::from(m[3])]).map_err(|_| Fault::Format)?;
-        let id = if m[0] == 255 && header[9] == 1 {
+        let id = if m[0] == 255 && header[9] >= 1 {
             fs.import_trash(name, m[1] == 1)?
         } else {
             let parent = *ids.get(usize::from(m[0])).ok_or(Fault::Format)?;
@@ -176,7 +202,7 @@ fn restore(disk: &mut impl Block) -> Result<(RamFs, Layout)> {
         }
         crc = extend(crc, &m);
     }
-    if header[9] == 1 {
+    if header[9] >= 1 {
         let extra = disk.read(433)?;
         let mut links = Vec::new();
         for i in 0..fs.discarded().len() {
@@ -321,6 +347,11 @@ impl Volume {
         Ok(result)
     }
     pub fn save(&mut self, fs: &RamFs, layout: Layout) -> bool {
+        // Refuse an oversized image before touching either generation.
+        if fs.snapshot_sectors() > 432 {
+            crate::serial::send("SNAPSHOT FULL\n");
+            return false;
+        }
         let Some(next) = self.seq.checked_add(1) else {
             return false;
         };
@@ -382,7 +413,10 @@ pub fn check() {
     let dir = fs.create(ROOT, "dir", true).unwrap();
     let a = fs.create(ROOT, "same", false).unwrap();
     let b = fs.create(dir, "same", false).unwrap();
+    let large = vec![0x5a; 100_001];
+    fs.write(fs.open(a, true).unwrap(), &large).unwrap();
     fs.discard(&[b, a]).unwrap();
+    assert_eq!(fs.snapshot_sectors(), 3 + large.len().div_ceil(512));
     let layout = Layout {
         positions: vec![(dir, 42, 71)],
         apps: [Some((12, 34)), None],
@@ -397,6 +431,11 @@ pub fn check() {
     assert_eq!(settings.wall, layout.wall);
     let first = restored.restore(None).unwrap();
     assert_eq!(restored.stat(first).unwrap().parent, ROOT);
+    assert_eq!(
+        restored.read(restored.open(first, false).unwrap()).unwrap(),
+        large
+    );
+    crate::serial::send("PACKED SNAPSHOT OK\n");
     let second = restored.restore(None).unwrap();
     assert_eq!(restored.stat(second).unwrap().parent, new_dir);
     let mut corrupted = disk.read(434).unwrap();

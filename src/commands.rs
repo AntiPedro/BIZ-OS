@@ -23,7 +23,7 @@ pub fn run(
         ),
         "help" => {
             term.show(SKY, "Available commands\n");
-            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\nrun sum.biz\n");
+            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\npriority heap df run sum.biz\n");
             term.show(WHITE,"ls cat mkdir write copy move trash restore\nweb browse calc beep play video apps install uninstall\nsync whoami profile owner | profile guest\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
@@ -35,7 +35,7 @@ pub fn run(
                 let _ = writeln!(term, "{reason}");
             }
         },
-        "ps" | "run" | "kill" => crate::process::command(cmd, args, term),
+        "priority" | "ps" | "run" | "kill" => crate::process::command(cmd, args, term),
         "graphics" => {
             if !crate::graphics::run(term.screen, frames, input, sys) {
                 term.show(RED, "Insufficient graphics buffer capacity.\n");
@@ -67,7 +67,7 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.18.0\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.19.0\n"),
         "info" => term.show(
             WHITE,
             if input.ps2 {
@@ -97,6 +97,29 @@ pub fn run(
             } else {
                 term.show(RED, "RTC unavailable.\n")
             }
+        }
+        "df" => {
+            let _ = writeln!(
+                term,
+                "Snapshot sectors required={} limit=432",
+                fs.snapshot_sectors()
+            );
+            let _ = writeln!(
+                term,
+                "RAM VFS bytes used={} quota={} file_max={}",
+                fs.total(),
+                crate::vfs::QUOTA,
+                crate::vfs::FILE_BYTES
+            );
+        }
+        "heap" => {
+            let _ = writeln!(
+                term,
+                "Heap bytes used={} active={} mapped={}",
+                crate::heap::used(),
+                crate::heap::active(),
+                crate::heap::CAPACITY
+            );
         }
         "tasks" => sys.scheduler.report(term),
         "uptime" => {

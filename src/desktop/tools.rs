@@ -12,7 +12,7 @@ use alloc::{
     format,
     string::{String, ToString},
 };
-pub(super) const NAMES: [&str; 8] = [
+pub(super) const NAMES: [&str; 9] = [
     "Hesap Makinesi",
     "Takvim",
     "Notlar",
@@ -21,6 +21,7 @@ pub(super) const NAMES: [&str; 8] = [
     "Hatırlatıcılar",
     "Arşiv",
     "Ekran Alıntısı",
+    "Bız Çizim",
 ];
 const KEYS: &[u8] = b"C<%/789*456-123+0N^=";
 #[derive(Default)]
@@ -28,19 +29,25 @@ pub(super) struct Tools {
     expression: String,
     offset: i32,
     note: Document,
-    pub(super) status: [String; 8],
+    pub(super) status: [String; NAMES.len()],
+    pub(super) paint: super::paint::Paint,
     pub(super) extra: super::utilities::Utilities,
 }
 pub(crate) fn symbol(c: &mut Canvas<'_>, n: usize, a: Rect) {
     if n < 4 {
         crate::ui::icon::paint(c, 16 + n, a);
     } else if n >= 5 {
-        c.round(a, a.w / 4, [0x246abb, 0x946937, 0x5a438a][n - 5], 255);
+        c.round(
+            a,
+            a.w / 4,
+            [0x246abb, 0x946937, 0x5a438a, 0x177d76][n - 5],
+            255,
+        );
         center(
             c,
             a.x + a.w / 2,
             a.y + a.h / 2 - 9,
-            ["R", "BZ", "P6"][n - 5],
+            ["R", "BZ", "P6", "Ç"][n - 5],
             0xffffff,
             Face::Bold,
         );
@@ -55,6 +62,7 @@ fn key_box(a: Rect, i: usize) -> Rect {
 #[cfg(feature = "scheduler-tests")]
 pub(crate) fn check_calculator() {
     super::utilities::check();
+    super::paint::check();
     super::image::check();
     assert_eq!(calculate("9-2"), Some(7));
     assert_eq!(calculate("7*-6"), Some(-42));
@@ -122,6 +130,7 @@ impl Desktop<'_> {
                         crate::audio::play(&mut sys.audio, fs, &path).into();
                 }
             }
+            8 => self.space.tools.paint.press(a, x, y),
             4 | 7 => self.tool_key(n, Key::Enter),
             5 | 6 if y >= a.y + 100 && y < a.y + 380 => {
                 let row = ((y - a.y - 100) / 28) as usize;
@@ -221,6 +230,20 @@ impl Desktop<'_> {
                 }
                 _ => {}
             },
+            8 => match key {
+                Key::Enter | Key::Save if self.files.guest => {
+                    tools.status[n] = "Misafir kaydedemez".into()
+                }
+                Key::Enter | Key::Save => {
+                    tools.status[n] = tools
+                        .paint
+                        .save(&mut self.files.fs)
+                        .unwrap_or_else(|| "Kayıt başarısız".into())
+                }
+                Key::Backspace => tools.paint.clear(),
+                Key::Text('z' | 'Z') => tools.paint.undo(),
+                _ => {}
+            },
             7 if matches!(key, Key::Enter) => tools.extra.capture = true,
             4 if matches!(key, Key::Enter) => {
                 self.space.dynamic = !self.space.dynamic;
@@ -299,11 +322,12 @@ impl Desktop<'_> {
                     }
                 }
             }
+            8 => tools.paint.draw(c, a, t.ink),
             7 => center(
                 c,
                 mid,
                 a.y + 155,
-                "Enter ile 48 x 27 PPM ekran alıntısı kaydet",
+                "Enter ile PPM ekran alıntısı kaydet",
                 t.ink,
                 Face::Body,
             ),

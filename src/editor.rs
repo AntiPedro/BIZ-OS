@@ -1,7 +1,7 @@
 use crate::keyboard::Key;
 use alloc::{collections::VecDeque, string::String};
 
-const COMMANDS: [&str; 41] = [
+const COMMANDS: [&str; 44] = [
     "help",
     "clear",
     "about",
@@ -23,6 +23,9 @@ const COMMANDS: [&str; 41] = [
     "ps",
     "run",
     "kill",
+    "priority",
+    "heap",
+    "df",
     "ls",
     "cat",
     "mkdir",

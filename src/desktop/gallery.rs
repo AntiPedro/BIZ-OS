@@ -180,7 +180,7 @@ impl Gallery {
             );
             c.clipped(a, |c| {
                 if !self.image(c, fs, id, dest) {
-                    label(c, x, y, "Görsel açılamadı (PNG/JPEG en çok 96 x 96)", ink);
+                    label(c, x, y, "Görsel açılamadı (PNG/JPEG en çok 320 x 320)", ink);
                 }
             });
             return;

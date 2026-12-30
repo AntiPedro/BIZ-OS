@@ -3,7 +3,13 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-// Each independent bitmap manages 64 KiB. Allocations never cross banks.
+// Small runs share a bitmap. Larger runs claim consecutive whole banks.
+use core::sync::atomic::AtomicUsize;
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+pub const CAPACITY: usize = PAGES * 4096;
+pub fn active() -> usize {
+    ACTIVE.load(Ordering::Acquire) * SIZE
+}
 const SIZE: usize = 65536;
 const BANKS: usize = PAGES * 4096 / SIZE;
 const UNIT: usize = SIZE / 64;
@@ -23,33 +29,76 @@ fn mask(layout: Layout) -> Option<u64> {
 // permanent supervisor pages. Before map_heap, the bitmap refuses all requests.
 unsafe impl GlobalAlloc for Arena {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let Some(bits) = mask(layout) else {
+        if layout.size() > CAPACITY || layout.align() > 4096 || layout.size() == 0 {
             return null_mut();
-        };
-        let stride = layout.align().div_ceil(UNIT);
-        for (index, bank) in self.0.iter().enumerate() {
-            for start in (0..=bits.leading_zeros() as usize).step_by(stride) {
-                let run = bits << start;
-                let mut old = bank.load(Ordering::Acquire);
-                while old & run == 0 {
-                    match bank.compare_exchange_weak(
-                        old,
-                        old | run,
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    ) {
-                        Ok(_) => return (HEAP + index * SIZE + start * UNIT) as *mut u8,
-                        Err(actual) => old = actual,
+        }
+        loop {
+            let limit = ACTIVE.load(Ordering::Acquire);
+            if limit == 0 {
+                return null_mut();
+            }
+            if layout.size() > SIZE {
+                let count = layout.size().div_ceil(SIZE);
+                let mut start = 0;
+                while start + count <= limit {
+                    let mut end = start;
+                    while end < start + count
+                        && self.0[end]
+                            .compare_exchange(0, u64::MAX, Ordering::AcqRel, Ordering::Acquire)
+                            .is_ok()
+                    {
+                        end += 1;
+                    }
+                    if end == start + count {
+                        return (HEAP + start * SIZE) as *mut u8;
+                    }
+                    // Only release banks this attempt acquired. No blocking on preemption.
+                    for bank in &self.0[start..end] {
+                        bank.store(0, Ordering::Release);
+                    }
+                    start = end + 1;
+                }
+            } else {
+                let Some(bits) = mask(layout) else {
+                    return null_mut();
+                };
+                let stride = layout.align().div_ceil(UNIT);
+                for (index, bank) in self.0[..limit].iter().enumerate() {
+                    if bank.load(Ordering::Relaxed) == u64::MAX {
+                        continue;
+                    }
+                    for start in (0..=bits.leading_zeros() as usize).step_by(stride) {
+                        let run = bits << start;
+                        let mut old = bank.load(Ordering::Acquire);
+                        while old & run == 0 {
+                            match bank.compare_exchange_weak(
+                                old,
+                                old | run,
+                                Ordering::AcqRel,
+                                Ordering::Acquire,
+                            ) {
+                                Ok(_) => return (HEAP + index * SIZE + start * UNIT) as *mut u8,
+                                Err(actual) => old = actual,
+                            }
+                        }
                     }
                 }
             }
+            if limit == BANKS {
+                return null_mut();
+            }
+            ACTIVE.fetch_max((limit * 2).min(BANKS), Ordering::AcqRel);
         }
-        null_mut()
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         // GlobalAlloc requires the original pointer and matching layout.
-        if let Some(bits) = mask(layout) {
+        if layout.size() > SIZE {
+            let first = (ptr as usize - HEAP) / SIZE;
+            for bank in &self.0[first..first + layout.size().div_ceil(SIZE)] {
+                bank.store(0, Ordering::Release);
+            }
+        } else if let Some(bits) = mask(layout) {
             let delta = (ptr as usize).wrapping_sub(HEAP);
             if delta < SIZE * BANKS && delta.is_multiple_of(UNIT) {
                 let bank = &self.0[delta / SIZE];
@@ -74,6 +123,7 @@ pub unsafe fn start() {
     for bank in &ARENA.0 {
         bank.store(0, Ordering::Release);
     }
+    ACTIVE.store(16, Ordering::Release);
     let page = Layout::from_size_align(4096, 4096).unwrap();
     let full = Layout::from_size_align(SIZE, 4096).unwrap();
     // Exercise bounds without dereferencing invalid addresses or freeing twice.
@@ -97,6 +147,19 @@ pub unsafe fn start() {
         let bytes = alloc::vec![0xabu8; 2049];
         assert_eq!(core::hint::black_box(&bytes)[2048], 0xab);
     }
+    {
+        let mut data = alloc::vec![0u8;2*1024*1024+1];
+        for (i, v) in data.iter_mut().step_by(4096).enumerate() {
+            *v = (i % 251) as u8;
+        }
+        assert_eq!(
+            core::hint::black_box(&data)[2 * 1024 * 1024],
+            (512 % 251) as u8
+        );
+        assert!(active() >= data.len());
+    }
     assert_eq!(used(), 0, "Heap leak");
+    ACTIVE.store(16, Ordering::Release);
+    crate::serial::send("HEAP MULTIBANK OK\n");
     crate::serial::send("HEAP OK\n");
 }

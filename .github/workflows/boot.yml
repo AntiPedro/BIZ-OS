@@ -1,7 +1,7 @@
 name: Bız OS UEFI
 on:
   push:
-    branches: [main]
+    branches: [main, development/v0.19-horizon]
   pull_request:
   workflow_dispatch:
     inputs:

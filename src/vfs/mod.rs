@@ -5,7 +5,10 @@ use core::fmt::Write;
 pub use ram::RamFs;
 pub const BIN: Id = Id(u32::MAX);
 pub const ROOT: Id = Id(0);
+// Keep legacy packet and executable limits independent of storage.
 pub const LIMIT: usize = 4096;
+pub const FILE_BYTES: usize = 192 * 1024;
+pub const QUOTA: usize = 2 * 1024 * 1024;
 pub const MAX: usize = 48;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Id(u32);
@@ -86,7 +89,14 @@ pub fn check() {
     assert_eq!(fs.remove(dir), Err(Error::NotEmpty));
     fs.rename(id, "b").unwrap();
     assert_eq!(fs.path(id).unwrap(), "/Türkçe/b");
-    assert_eq!(fs.write(h, &[0; LIMIT + 1]), Err(Error::Full));
+    {
+        let payload = alloc::vec![0xa5;FILE_BYTES+1];
+        fs.write(h, &payload[..FILE_BYTES]).unwrap();
+        assert_eq!(fs.write(h, &payload), Err(Error::Full));
+        assert_eq!(fs.read(ro).unwrap(), &payload[..FILE_BYTES]);
+        fs.write(h, data).unwrap();
+        crate::serial::send("VFS LARGE OK\n");
+    }
     fs.protect(id, true).unwrap();
     assert_eq!(fs.write(h, b"x"), Err(Error::Denied));
     assert_eq!(fs.read(ro).unwrap(), data);

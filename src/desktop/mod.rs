@@ -14,6 +14,7 @@ mod image;
 mod interaction;
 mod library;
 mod menu_bar;
+mod paint;
 mod preferences;
 mod profiles;
 mod search;

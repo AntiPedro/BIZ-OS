@@ -36,3 +36,13 @@ run factor.biz
 ps
 uninstall factor.biz
 ~~~
+
+## v0.19 geliştirme dalı
+
+`int 0x80` çağrılarında RAX hem çağrı numarasını hem sonucu taşır.
+
+- 5 ile RDI içindeki etkin kullanıcı PID’sine ESI içindeki 32 bit sözcüğü gönder. Başarıda 0, bulunamayan veya çekirdeğe ait hedefte -3, dolu kuyrukta -11 döner.
+- 6 ile kendi kuyruğundan en eski sözcüğü al. Sonuç 64 bite sıfırla genişletilir. Boş kuyruk -11 döndürür.
+- Her süreç en çok sekiz sözcük bekletebilir. Çağrılar beklemez. Gönderen kimliği doğrulanmadığından iletiler yetki kanıtı olarak kullanılamaz.
+
+`priority PID 1` varsayılan zaman dilimini geri yükler. En büyük ağırlık 4’tür. Bu ayar tek işlemcideki kesme dilimlerini etkiler.

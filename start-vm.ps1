@@ -1,20 +1,20 @@
 # Launch the verified release artifact placed in the project's build/vm folder.
-param([switch]$Audio, [switch]$Windowed)
+param([switch]$Audio, [switch]$Windowed, [ValidateSet('0.18.0','0.19.0')][string]$Version='0.19.0')
 $ErrorActionPreference = 'Stop'
 $vm = Join-Path $PSScriptRoot 'build/vm'
-$release = @('release-v0.18.0') |
+$release = @("release-v$Version") |
     Where-Object { Test-Path -LiteralPath (Join-Path $vm "$_/biz-os.iso") -PathType Leaf } |
     Sort-Object { (Get-Item -LiteralPath (Join-Path $vm "$_/biz-os.iso")).LastWriteTimeUtc } -Descending |
     Select-Object -First 1
 if (-not $release) { throw 'Missing tested Bız OS ISO in build/vm.' }
 $iso = Join-Path $vm "$release/biz-os.iso"
 if (-not (Test-Path -LiteralPath $iso -PathType Leaf)) {
-    throw 'Missing build/vm/release-v0.18.0/biz-os.iso from GitHub Actions.'
+    throw "Missing build/vm/release-v$Version/biz-os.iso from GitHub Actions."
 }
 $id = [guid]::NewGuid().ToString('N')
 Copy-Item -LiteralPath (Join-Path $vm 'template.fd') -Destination (Join-Path $vm "$id.fd")
 $options = @(
-    '-name "Bız OS v0.18.0" -display sdl -L app/share',
+    ('-name "Bız OS v{0}" -display sdl -L app/share' -f $Version),
     '-machine q35,accel=whpx,usb=off -smp 2 -m 2048M',
     '-nodefaults -nic none -device VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080 -monitor none -boot order=d',
     "-serial file:$id.log",
