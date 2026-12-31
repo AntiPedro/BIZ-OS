@@ -1,0 +1,24 @@
+/* Live guest profile only. Keep identity, permission and warning controls intact. */
+:root:not([privatebrowsingmode]) {
+  --toolbar-bgcolor:#29292e !important;
+  --toolbar-color:#f4f4f6 !important;
+  --toolbar-field-background-color:#404047 !important;
+  --toolbar-field-color:white !important;
+  --toolbarbutton-border-radius:16px !important;
+  --tab-border-radius:13px !important;
+  --tab-min-height:32px !important;
+}
+:root:not([privatebrowsingmode]) #navigator-toolbox {
+  background:linear-gradient(#33333a,#242428) !important;
+  color:#fafafa !important;
+}
+#urlbar:not([open]) #urlbar-background {
+  border-radius:22px !important;
+  box-shadow:inset 0 1px rgba(255,255,255,.14),0 1px 4px #0003 !important;
+}
+#nav-bar {padding:4px 10px !important;}
+.tabbrowser-tab .tab-background {transition:background-color .14s ease-out !important;}
+:root:not([privatebrowsingmode]) .tab-background[selected] {
+  background:#52525a !important;
+  box-shadow:inset 0 1px #ffffff20,0 1px 4px #0003 !important;
+}

@@ -19,7 +19,7 @@ xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom python3-pil
 pcmanfm mousepad firefox-esr xterm galculator htop scrot
-gir1.2-wnck-3.0 xfce4-terminal python3-xlib xdotool x11-utils
+gir1.2-wnck-3.0 gir1.2-vte-2.91 xfce4-terminal python3-xlib xdotool x11-utils
 mpv file-roller evince ristretto xfce4-taskmanager gnome-contacts
 gnome-clocks gnome-calendar cheese gnome-maps gnome-weather
 synaptic baobab deja-dup zenity fonts-inter arandr xvfb xauth
@@ -29,10 +29,13 @@ home=$root/etc/skel
 mkdir -p "$root/usr/share/biz" "$home/.config/openbox" "$home/.config/gtk-3.0" "$root/etc/lightdm/lightdm.conf.d"
 cp ../baker-beach.jpg ../Baker-Beach.md ../strait.png "$root/usr/share/biz/"
 cp ../glass.so "$root/usr/share/biz/libglass.so"
-cp ../linux-live/{glass,windows,backdrop,organizer}.py "$root/usr/share/biz/"
+cp ../linux-live/{glass,windows,backdrop,organizer,viewers}.py "$root/usr/share/biz/"
 cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp -r ../tahoe ../LICENSE ../GoldenGate ../layout.json ../linux-live/dock.py "$root/usr/share/biz/"
 cp ../linux-live/autostart "$home/.config/openbox/"
+mkdir -p "$home/.config/biz-browser/chrome"
+cp ../linux-live/userChrome.css "$home/.config/biz-browser/chrome/"
+printf '%s\n' 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);' > "$home/.config/biz-browser/user.js"
 chmod +x "$home/.config/openbox/autostart"
 cp ../linux-live/*.tint2rc "$home/.config/"
 sed -i "s/^panel_size = 100% .*/panel_size = 100% $(sed -n 's/^pub const BAR:i32=\([0-9]*\);/\1/p' ../layout.rs)/" "$home/.config/top.tint2rc"

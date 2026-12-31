@@ -6,7 +6,8 @@ from gi.repository import Gdk, Gtk, GLib
 
 LAYOUT = json.loads(Path("/usr/share/biz/layout.json").read_text())
 SLOTS = {"files":0, "editor":3, "calc":4, "notes":5, "clock":7, "photos":8,
-         "media":9, "settings":12, "help":1, "reminders":1}
+         "calendar":6, "media":9, "terminal":10, "monitor":11, "settings":12,
+         "help":1, "reminders":1, "launcher":1}
 
 
 class Genie(Gtk.Window):

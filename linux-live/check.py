@@ -53,7 +53,7 @@ for _ in range(100):
     Gtk.main_iteration_do(False)
 assert len(photos.grid.get_children()) >= 2
 # Exercise the installed entry point, not just the embedded widget.
-for mode in ("calc", "editor", "clock", "calendar", "monitor"):
+for mode in ("calc", "editor", "clock", "calendar", "monitor", "media", "terminal"):
     process = subprocess.Popen([sys.executable, str(ROOT/"apps.py"), mode])
     try:
         for _ in range(60):

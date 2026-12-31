@@ -15,7 +15,7 @@ Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca
 | finder, ajustes | GTK gezinme, arama, klasörler ve ayarlar. Dosya yönetiminin kalan işlemleri PCManFM ile yapılır |
 | notas, lembretes, textedit | UTF-8 metin, oturumluk notlar ve işaretlenebilir liste. Zamanlanmış bildirim yok |
 | relogio, calendario, musica, quicktime | Saat, GTK takvimi ve yerel medya seçimi. Alarm ve takvim için GNOME, oynatma için mpv |
-| safari, preview, monitor, arquivador | Firefox ESR, Ristretto, Evince, Xfce görev yöneticisi ve File Roller |
+| safari, preview, monitor, arquivador | Firefox ESR (canlı oturuma özel userChrome), Ristretto, Evince, /proc tabanlı Görevler ve File Roller |
 | contatos, mapas, clima, photobooth | GNOME ve Cheese uygulamaları. Çevrimiçi içerik ve kamera çevrimdışı, USB kapalı VM'de kullanılamaz |
 | appstore, timemachine | Synaptic ve Déjà Dup bağımsız araçlar. Paket kurulumu ve kalıcı yedekleme bu canlı ISO'nun test kapsamına girmez |
 

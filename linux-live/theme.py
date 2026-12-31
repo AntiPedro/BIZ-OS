@@ -9,7 +9,7 @@ base = Path("/etc/skel/.config")
 launcher = Path("/usr/local/bin/biz-terminal")
 launcher.parent.mkdir(exist_ok=True, parents=True)
 launcher.write_text("""#!/bin/sh
-exec /usr/bin/xfce4-terminal --disable-server --hide-menubar --hide-toolbar --geometry=86x25 --title='Bız OS · Terminal' --working-directory="$HOME" --execute /bin/bash -i
+exec python3 /usr/share/biz/apps.py terminal
 """)
 launcher.chmod(0o755)
 channel = ET.Element("channel", name="xfce4-terminal", version="1.0")

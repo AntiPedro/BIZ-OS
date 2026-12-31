@@ -10,6 +10,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk, GObject
 from windows import decorate
+import viewers
 
 ROOT = Path("/usr/share/biz")
 HOME = Path.home()
@@ -17,6 +18,7 @@ DATA = HOME / ".local/share/biz"
 DATA.mkdir(parents=True, exist_ok=True)
 LAYOUT = json.loads((ROOT/"layout.json").read_text())
 NAMES = dict(calc="Hesap Makinesi", editor="Metin Düzenleyici", clock="Saat",
+             terminal="Terminal",
              calendar="Takvim", monitor="Görevler",
              files="Dosyalar", photos="Fotoğraflar", settings="Sistem Ayarları",
              notes="Notlar", reminders="Hatırlatıcılar", media="Medya", help="Kısayollar")
@@ -71,6 +73,10 @@ class App(Gtk.Window):
         self.set_default_size(min(w,screen.get_width()-58), min(h,screen.get_height()-190))
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("destroy", Gtk.main_quit)
+        if mode == "terminal":
+            decorate(self)
+            viewers.terminal(self,LAYOUT["TERM"])
+            return
         if mode in ("calc", "editor", "clock"):
             from utilities import Calculator, Editor, clock
             w, h = {"calc": (230, 399), "editor": (800, 520), "clock": (360, 430)}[mode]
@@ -110,7 +116,7 @@ class App(Gtk.Window):
         elif mode == "settings":
             self.settings()
         elif mode == "media":
-            self.media()
+            viewers.player(self,button)
         else:
             self.main.add(label("Super + Boşluk    Uygulamalar\nSuper + Tab    Pencereler\n"
                                 "Super + E    Dosyalar\nSuper + P    Fotoğraflar\n"
@@ -118,6 +124,8 @@ class App(Gtk.Window):
                                 "Ctrl + Alt + T    Terminal\nAlt + F4    Kapat"))
 
     def browser(self):
+        self.jobs = set()
+        self.connect("destroy",viewers.cancel)
         self.history = []
         self.index = -1
         self.generation = 0
@@ -269,6 +277,7 @@ class App(Gtk.Window):
                 self.status.set_text(exc.message)
 
     def refresh(self):
+        viewers.cancel(self)
         self.generation += 1
         clear(self.grid)
         self.model.clear()
@@ -310,10 +319,8 @@ class App(Gtk.Window):
         tile = column()
         tile.set_size_request(size, size)
         if p.suffix.lower() in (".jpg", ".png", ".jpeg", ".webp") and p.is_file():
-            try:
-                image = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(p), size, size, True))
-            except GLib.Error:
-                image = Gtk.Image.new_from_icon_name("image-missing", Gtk.IconSize.DIALOG)
+            image = Gtk.Image.new_from_icon_name("image-x-generic", Gtk.IconSize.DIALOG)
+            viewers.decode(self,image,p,size)
         elif p.is_dir():
             image = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
                 str(ROOT/"tahoe/folder default.png"), 68, 68, True))
@@ -457,18 +464,6 @@ class App(Gtk.Window):
                 b.get_style_context().add_class("chosen")
         page("Görünüm")
 
-    def media(self):
-        def choose():
-            dialog = Gtk.FileChooserDialog(title="Medya aç", transient_for=self, action=Gtk.FileChooserAction.OPEN)
-            dialog.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Oynat", Gtk.ResponseType.OK)
-            if dialog.run() == Gtk.ResponseType.OK:
-                name = dialog.get_filename()
-                button(self.main, Path(name).name, lambda: run("mpv", "--force-window", "--", name))
-                self.show_all()
-                run("mpv", "--force-window", "--", name)
-            dialog.destroy()
-        button(self.side, "Dosya aç", choose)
-        self.main.add(label("Yerel müzik veya video dosyası seçin."))
 
 
 if __name__ == "__main__":

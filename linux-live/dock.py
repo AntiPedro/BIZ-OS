@@ -21,7 +21,7 @@ layout = json.loads((ROOT / "layout.json").read_text())
 apps = [
     ("Finder", "Dosyalar", ["python3", str(ROOT/"apps.py"), "files"]),
     ("Launchpad", "Uygulamalar", ["python3", str(ROOT/"dock.py"), "--apps"]),
-    ("Safari", "Firefox", ["firefox-esr"]),
+    ("Safari", "Firefox", ["firefox-esr", "-profile", str(Path.home()/".config/biz-browser")]),
     ("TextEdit", "Metin Düzenleyici", ["python3", str(ROOT/"apps.py"), "editor"]),
     ("Calculator", "Hesap Makinesi", ["python3", str(ROOT/"apps.py"), "calc"]),
     ("Notes", "Notlar", ["python3", str(ROOT/"apps.py"), "notes"]),

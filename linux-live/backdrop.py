@@ -3,6 +3,7 @@ from functools import lru_cache
 from PIL import Image, ImageOps
 from Xlib import X, display, error
 from Xlib.ext import composite
+from gi.repository import GdkX11
 
 
 @lru_cache(maxsize=1)
