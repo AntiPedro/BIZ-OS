@@ -7,6 +7,11 @@ from pathlib import Path
 
 PROMPT = "biz@os:~$ "
 READY = "DESKTOP READY\n"
+PAGE_BYTES = 4096
+HEAP_PAGES = 4096
+GUARD_BASE = 0xffff_c000_0000_0000
+# Lower guard, heap, upper guard. The probe reads the last word before stack 0.
+STACK_PROBE = GUARD_BASE + (HEAP_PAGES + 2) * PAGE_BYTES - 8
 
 
 def expect(vm, log, offset, marker, timeout=12):
@@ -70,10 +75,11 @@ def probe_faults(vm, log):
         report = expect(vm, log, offset, "CPU halted.")
         if message not in report or "RIP=" not in report or "ERR=" not in report:
             raise AssertionError(report)
-        if suffix == "pf" and "CR2=0xffffc00000000000" not in report:
-            raise AssertionError("Wrong guard address")
-        if suffix == "stack" and "CR2=0xffffc00000101ff8" not in report:
-            raise AssertionError("Wrong kernel stack guard address")
+        if suffix in ("pf", "stack"):
+            expected = STACK_PROBE if suffix == "stack" else GUARD_BASE
+            fault = re.search(r"FAULT 14 PAGE FAULT[^\n]*\bCR2=(0x[0-9a-fA-F]+)\b", report)
+            if not fault or int(fault[1], 16) != expected:
+                raise AssertionError(f"{suffix}: expected CR2={expected:#x}, got {report!r}")
         offset = log.stat().st_size
         vm.stdin.write(b"system_reset\n")
         vm.stdin.flush()
@@ -518,11 +524,10 @@ def pixels(vm, log, width, height, name):
 def expected_pool_kib(width, height):
     # 16 MiB heap, eleven tables, seven guarded stacks, three private user spaces and three compositor planes plus up to 8 MiB of client surfaces.
     stack_pages = (4 + 3) * 8
-    heap_pages = 4096
     table_pages = 11 + 3 * 6
     surface = min(8 * 1024 * 1024, width * height * 4)
     canvas_pages = (width * height * 4 * 3 + surface + 4095) // 4096
-    return (heap_pages + table_pages + stack_pages + canvas_pages) * 4
+    return (HEAP_PAGES + table_pages + stack_pages + canvas_pages) * 4
 
 
 def graphics(vm, log, width, height):
@@ -992,7 +997,7 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "heap", "mapped=16777216")
+            check(vm, log, "heap", f"mapped={HEAP_PAGES * PAGE_BYTES}")
             check(vm, log, "df", "quota=2097152 file_max=196608")
             check(vm, log, "version", "Bız OS Kernel v0.19.0\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
