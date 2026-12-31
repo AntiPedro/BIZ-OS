@@ -37,4 +37,16 @@ menuitem:hover {background:#087df5;}
 #gate-title button#light-minimize {background:#febc2e;}
 #gate-title button#light-maximize {background:#28c840;}
 #gate-title button#light-maximize:disabled {background:#656568;}
-window.gate decoration {border-radius:14px;box-shadow:0 7px 16px rgba(0,0,0,.38);}
+/* Picom supplies the exterior shadow. GTK only owns the resize border. */
+window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decoration {
+  margin:0; padding:0; border:1px solid #49494b; border-radius:12px;
+  background:transparent; box-shadow:none;
+}
+.gate .side button image {color:#64b4ff;}
+.gate .side button.chosen image {color:white;}
+.gate .side button {padding:3px 8px;}
+.gate .side button label {font-size:10pt;}
+.gate .side button box {margin:0;}
+.gate .side .section {font-size:9pt;font-weight:bold;color:#929298;}
+.gate .side list row {padding:8px;border-radius:8px;}
+.gate .side list row:selected {background-color:#535257;}

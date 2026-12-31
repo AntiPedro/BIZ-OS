@@ -144,6 +144,11 @@ try:
         else:
             raise RuntimeError("No window for "+title)
         if title == "files":
+            # A CSD inset must not create an opaque Arc frame around the sidebar.
+            inset = after.crop((w//2-530, h//2-120, w//2-510, h//2+120))
+            if sum(count for count,rgb in inset.getcolors(4800)
+                   if max(abs(a-b) for a,b in zip(rgb,(45,51,62))) < 3) > 4200:
+                raise RuntimeError("Unexpected thick GTK frame")
             key("ctrl-m")
             time.sleep(1)
             if difference(before, capture("minimized"), (w//4,h//4,3*w//4,3*h//4)) >= 10:

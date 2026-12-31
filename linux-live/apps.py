@@ -8,7 +8,7 @@ import time
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk
+from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk, GObject
 from windows import decorate
 
 ROOT = Path("/usr/share/biz")
@@ -116,15 +116,25 @@ class App(Gtk.Window):
         self.generation = 0
         self.compact = False
         self.path = HOME
-        self.side.add(label("Favoriler" if self.mode == "files" else "Arşiv"))
-        for text, path in [("Ev", HOME), ("Masaüstü", HOME/"Desktop"), ("Belgeler", HOME/"Documents"),
-                           ("Resimler", HOME/"Pictures"), ("İndirilenler", HOME/"Downloads"),
-                           ("Duvar kâğıtları", ROOT)]:
-            if path.parent == HOME:
-                path.mkdir(exist_ok=True)
+        section = label("Favoriler" if self.mode == "files" else "Arşiv")
+        section.get_style_context().add_class("section")
+        self.side.add(section)
+        places = [("Ev", HOME, "user-home")]
+        for name, key, icon in [("Masaüstü","DESKTOP","user-desktop"), ("Belgeler","DOCUMENTS","folder-documents"),
+                                ("Resimler","PICTURES","folder-pictures"), ("İndirilenler","DOWNLOAD","folder-download"),
+                                ("Müzik","MUSIC","folder-music"), ("Videolar","VIDEOS","folder-videos")]:
+            value = GLib.get_user_special_dir(getattr(GLib.UserDirectory, "DIRECTORY_"+key))
+            path = Path(value) if value else HOME/name
+            if path.is_dir() and path != HOME:
+                places.append((name,path,icon))
+        places.append(("Duvar kâğıtları", ROOT, "image-x-generic"))
+        for text, path, icon in places:
             item = button(self.side, text, lambda p=path: self.visit(p))
-            item.set_image(Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.MENU))
+            item.set_image(Gtk.Image.new_from_icon_name(icon+"-symbolic", Gtk.IconSize.MENU))
             item.set_always_show_image(True)
+            item.set_alignment(0, .5)
+            if path == (HOME if self.mode=="files" else ROOT):
+                item.get_style_context().add_class("chosen")
         button(self.side, "Çöp Kutusu", lambda: run("pcmanfm", "trash:///"))
         button(self.side, "Dosya işlemleri", lambda: run("pcmanfm", self.path))
         button(self.tools, "‹", lambda: self.back(-1))
@@ -152,14 +162,20 @@ class App(Gtk.Window):
         pane = Gtk.ScrolledWindow()
         pane.add(self.grid)
         self.views.add_named(pane, "grid")
-        self.model = Gtk.ListStore(str, str, str, str, str)
+        self.model = Gtk.ListStore(str, str, str, str, str, str, GObject.TYPE_INT64, float)
         self.table = Gtk.TreeView(model=self.model)
         for i, name in enumerate(("Ad", "Boyut", "Tür", "Değiştirilme")):
             renderer = Gtk.CellRendererText(ypad=8)
-            col = Gtk.TreeViewColumn(name, renderer, text=i)
+            col = Gtk.TreeViewColumn(name)
+            if i == 0:
+                image = Gtk.CellRendererPixbuf(xpad=8)
+                col.pack_start(image,False)
+                col.add_attribute(image,"icon-name",5)
+            col.pack_start(renderer,True)
+            col.add_attribute(renderer,"text",i)
             col.set_expand(i == 0)
             col.set_resizable(True)
-            col.set_sort_column_id(i)
+            col.set_sort_column_id((0,6,2,7)[i])
             self.table.append_column(col)
         self.table.connect("row-activated", lambda _, path, col: self.open_path(Path(self.model[path][4])))
         pane = Gtk.ScrolledWindow()
@@ -277,7 +293,9 @@ class App(Gtk.Window):
                 directory = p.is_dir()
                 self.model.append([p.name, "—" if directory else GLib.format_size(info.st_size),
                                    "Klasör" if directory else p.suffix[1:].upper() or "Dosya",
-                                   datetime.fromtimestamp(info.st_mtime).strftime("%d %b %Y  %H:%M"), str(p)])
+                                   datetime.fromtimestamp(info.st_mtime).strftime("%d %b %Y  %H:%M"), str(p),
+                                   "folder" if directory else "text-x-generic", info.st_size,
+                                   float(info.st_mtime)])
             except (OSError, ValueError, OverflowError):
                 pass
             return True
@@ -427,6 +445,7 @@ class App(Gtk.Window):
             b = button(self.side, name, lambda n=name: page(n))
             b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON))
             b.set_always_show_image(True)
+            b.set_alignment(0, .5)
             if name == "Görünüm":
                 b.get_style_context().add_class("chosen")
         page("Görünüm")

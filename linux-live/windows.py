@@ -95,6 +95,9 @@ def shrink(app):
 
 
 def decorate(app, tools=None, sidebar=100):
+    screen = app.get_screen()
+    if screen.is_composited() and screen.get_rgba_visual():
+        app.set_visual(screen.get_rgba_visual())
     header = Gtk.HeaderBar()
     header.set_show_close_button(False)
     header.set_custom_title(Gtk.Box())
