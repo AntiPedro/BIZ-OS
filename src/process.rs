@@ -38,6 +38,10 @@ struct Slot {
     weight: u8,
     remaining: u8,
     inbox: [u32; 8],
+    origins: [u64; 8],
+    last_sender: u64,
+    restricted: bool,
+    grants: [(u64, bool); N],
     pending: usize,
     head: usize,
     limit: usize,
@@ -65,13 +69,26 @@ impl Slot {
         self.limit = limit as usize;
         0
     }
-    fn send(&mut self, value: u32) -> u64 {
+    // Rights live on the receiver. A reused slot never inherits the old PID.
+    fn deliver(&mut self, source: usize, pid: u64, value: u32) -> u64 {
+        let (allowed, once) = self.grants[source];
+        if self.restricted && pid != self.pid && allowed != pid {
+            return (-13i64) as u64;
+        }
+        let result = self.send(value, pid);
+        if result == 0 && once {
+            self.grants[source] = (0, false);
+        }
+        result
+    }
+    fn send(&mut self, value: u32, pid: u64) -> u64 {
         if self.pending >= self.limit {
             return (-11i64) as u64;
         }
         // Index by physical capacity so resizing never reorders queued words.
         let tail = (self.head + self.pending) % self.inbox.len();
         self.inbox[tail] = value;
+        self.origins[tail] = pid;
         self.pending += 1;
         0
     }
@@ -80,6 +97,7 @@ impl Slot {
             return (-11i64) as u64;
         }
         let value = self.inbox[self.head];
+        self.last_sender = self.origins[self.head];
         self.head = (self.head + 1) % self.inbox.len();
         self.pending -= 1;
         u64::from(value)
@@ -89,6 +107,10 @@ const EMPTY: Slot = Slot {
     weight: 1,
     remaining: 0,
     inbox: [0; 8],
+    origins: [0; 8],
+    last_sender: 0,
+    restricted: false,
+    grants: [(0, false); N],
     pending: 0,
     head: 0,
     limit: 8,
@@ -110,7 +132,7 @@ struct Table {
     next: u64,
 }
 struct Global(UnsafeCell<Table>);
-// SAFETY: only the boot CPU runs. Every access masks IRQs; NMI and fatal
+// SAFETY: only the boot CPU accesses this process table. Every access masks IRQs; NMI and fatal
 // kernel handlers never touch this table. No borrow may survive a stack switch.
 unsafe impl Sync for Global {}
 static JOBS: Global = Global(UnsafeCell::new(Table {
@@ -132,8 +154,9 @@ static JOBS: Global = Global(UnsafeCell::new(Table {
 pub fn init(frames: &mut crate::memory::Frames) {
     exclusive(|t| {
         t.kernel = crate::user::root();
+        let zero = frames.take().expect("shared zero frame").address();
         for space in &mut t.spaces[1..] {
-            *space = crate::user::Space::reserve(frames, t.kernel);
+            *space = crate::user::Space::reserve(frames, t.kernel, zero);
         }
     });
 }
@@ -254,37 +277,69 @@ extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
     exclusive(|t| {
         let i = t.current;
         t.slots[i].last_call = timer::ticks();
-        let job = t.slots[i];
+        let job = &t.slots[i];
         assert!(job.kind.is_user());
-        regs[14] = match regs[14] {
-            1 => job.pid,
-            2 => timer::ticks(),
-            3 => {
-                regs[14] = 0;
-                return 1;
-            }
-            4 => {
-                WORK[i].store(regs[8], Relaxed);
-                return 2;
-            }
-            // Fixed-size values only, never dereference a userspace address.
-            5 => match t
-                .slots
-                .iter_mut()
-                .find(|s| s.pid == regs[8] && s.kind.is_user() && s.state != State::Exited)
-            {
-                Some(peer) => peer.send(regs[9] as u32),
-                None => (-3i64) as u64,
-            },
-            6 => t.slots[i].receive(),
-            7 => t.slots[i].queue_status(),
-            8 => t.slots[i].set_limit(regs[8]),
-            _ => (-38i64) as u64,
-        };
+        let caller = job.pid;
+        regs[14] =
+            match regs[14] {
+                1 => job.pid,
+                2 => timer::ticks(),
+                3 => {
+                    regs[14] = 0;
+                    return 1;
+                }
+                4 => {
+                    WORK[i].store(regs[8], Relaxed);
+                    return 2;
+                }
+                // Fixed-size values only, never dereference a userspace address.
+                5 => match t
+                    .slots
+                    .iter_mut()
+                    .find(|s| s.pid == regs[8] && s.kind.is_user() && s.state != State::Exited)
+                {
+                    Some(peer) => peer.deliver(i, caller, regs[9] as u32),
+                    None => (-3i64) as u64,
+                },
+                6 => t.slots[i].receive(),
+                7 => t.slots[i].queue_status(),
+                8 => t.slots[i].set_limit(regs[8]),
+                9 => {
+                    t.slots[i].restricted = true;
+                    t.slots[i].grants = [(0, false); N];
+                    0
+                }
+                10 if regs[9] <= 2 => {
+                    match t.slots.iter().position(|s| {
+                        s.pid == regs[8] && s.kind.is_user() && s.state != State::Exited
+                    }) {
+                        Some(peer) => {
+                            t.slots[i].grants[peer] = if regs[9] == 0 {
+                                (0, false)
+                            } else {
+                                (regs[8], regs[9] == 2)
+                            };
+                            0
+                        }
+                        None => (-3i64) as u64,
+                    }
+                }
+                10 => (-22i64) as u64,
+                11 => job.last_sender,
+                _ => (-38i64) as u64,
+            };
         0
     })
 }
 
+#[no_mangle]
+extern "C" fn biz_zero_write(address: usize) -> usize {
+    exclusive(|t| {
+        usize::from(
+            t.slots[t.current].kind.is_user() && t.spaces[t.current].resolve_zero_write(address),
+        )
+    })
+}
 #[no_mangle]
 extern "C" fn biz_user_fault(vector: u64, error: u64, rip: u64, addr: u64) {
     let pid = exclusive(|t| {
@@ -406,6 +461,9 @@ pub struct Task {
     kind: Kind,
     state: State,
     quiet: bool,
+    pub pending: usize,
+    pub limit: usize,
+    pub restricted: bool,
     pub switches: u64,
     pub samples: u64,
     pub result: u64,
@@ -469,6 +527,9 @@ pub fn snapshot() -> Snapshot {
                 name: s.name,
                 kind: s.kind,
                 state: s.state,
+                pending: s.pending,
+                limit: s.limit,
+                restricted: s.restricted,
                 switches: s.cuts,
                 samples: s.samples,
                 result: WORK[i].load(Relaxed),
@@ -562,25 +623,42 @@ pub fn check() {
             core::hint::spin_loop();
         }
     }
+    let mut port = Slot {
+        restricted: true,
+        pid: 8,
+        limit: 1,
+        ..EMPTY
+    };
+    assert_eq!(port.deliver(1, 4, 10), (-13i64) as u64);
+    port.grants[1] = (4, true);
+    assert_eq!(port.deliver(1, 5, 10), (-13i64) as u64);
+    assert_eq!(port.deliver(2, 8, 0), 0);
+    assert_eq!(port.deliver(1, 4, 10), (-11i64) as u64);
+    assert_eq!(port.receive(), 0);
+    assert_eq!(port.deliver(1, 4, 10), 0);
+    assert_eq!(port.deliver(1, 4, 11), (-13i64) as u64);
+    assert_eq!(port.receive(), 10);
+    assert_eq!(port.last_sender, 4);
+    crate::serial::send("PORT RIGHTS OK\n");
     let mut ring = EMPTY;
     assert_eq!(ring.set_limit(0), (-22i64) as u64);
     assert_eq!(ring.set_limit(9), (-22i64) as u64);
     assert_eq!(ring.set_limit(2), 0);
-    assert_eq!(ring.send(0), 0);
+    assert_eq!(ring.send(0, 1), 0);
     for v in 1..32 {
-        assert_eq!(ring.send(v), 0);
+        assert_eq!(ring.send(v, 1), 0);
         assert_eq!(ring.set_limit(1), (-16i64) as u64);
         assert_eq!(ring.queue_status(), (2u64 << 32) | 2);
-        assert_eq!(ring.send(42), (-11i64) as u64);
+        assert_eq!(ring.send(42, 1), (-11i64) as u64);
         assert_eq!(ring.receive(), u64::from(v - 1));
     }
     assert_eq!(ring.receive(), 31);
     crate::serial::send("IPC LIMIT WRAP OK\n");
     let mut mailbox = EMPTY;
     for v in 0..8 {
-        assert_eq!(mailbox.send(v), 0);
+        assert_eq!(mailbox.send(v, 1), 0);
     }
-    assert_eq!(mailbox.send(9), (-11i64) as u64);
+    assert_eq!(mailbox.send(9, 1), (-11i64) as u64);
     for v in 0..8 {
         assert_eq!(mailbox.receive(), v);
     }
@@ -627,9 +705,21 @@ pub fn check() {
             asm!("cli");
         }
         let pair = (spawn(Kind::User).unwrap(), spawn(Kind::User).unwrap());
+        exclusive(|t| {
+            for (receiver, sender, peer) in [(1, 2, pair.1), (2, 1, pair.0)] {
+                let s = &mut t.slots[receiver];
+                s.restricted = true;
+                s.grants[sender] = (peer, true);
+                // SAFETY: neither task has run. save_gprs places R14 at word 1.
+                // Normal launches leave it zero and skip the peer exchange.
+                unsafe {
+                    (s.sp as *mut u64).add(1).write(peer);
+                }
+            }
+        });
         let tasks = snapshot();
         assert!(tasks[1].user() && tasks[1].stoppable());
-        assert_eq!(tasks[1].assigned_kib(), Some(56));
+        assert_eq!(tasks[1].assigned_kib(), Some(60));
         unsafe {
             asm!("sti");
         }
@@ -642,6 +732,8 @@ pub fn check() {
         assert!(slot.cuts > 0);
         assert_eq!(WORK[i].load(Relaxed), pid);
     }
+    crate::serial::send("PORT PEER EXCHANGE OK\n");
+    crate::serial::send("ZERO PAGE ISOLATION OK\n");
     crate::serial::send("RING3 SYSCALL ISOLATION OK\n");
     for (mode, vector, error) in [(1, 14, 5), (2, 14, 7), (3, 14, 21), (4, 13, 0)] {
         launch(Kind::User, mode, None, "").unwrap();

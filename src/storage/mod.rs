@@ -363,6 +363,15 @@ impl Volume {
             .write(0, [0; 512])
             .and_then(|_| slot.flush())
             .and_then(|_| checkpoint(&mut slot, fs, &layout, head))
+            // Validate the new generation from disk before retiring the old one.
+            .and_then(|_| restore(&mut slot))
+            .and_then(|_| {
+                if slot.read(0)?[16..24] == next.to_le_bytes() {
+                    Ok(())
+                } else {
+                    Err(Fault::Format)
+                }
+            })
             .is_err()
         {
             return false;

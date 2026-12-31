@@ -286,7 +286,8 @@ pub fn run(
     );
     let mut pointer = input.mouse.state;
     let mut saved = crate::storage::Layout::default();
-    let mut volume = crate::storage::Volume::open(frames, &mut d.files.fs, &mut saved);
+    let mut volume = crate::devices::Device::Volume
+        .attach(|| crate::storage::Volume::open(frames, &mut d.files.fs, &mut saved));
     d.import(saved.prefs);
     d.files.positions = saved.positions;
     d.prefs.wall = saved.wall;
@@ -313,7 +314,8 @@ pub fn run(
     d.wallpaper(c);
     d.paint(c, bounds);
     cursor::draw(c, pointer);
-    let mut gpu = graphics::virtio_gpu::Gpu::attach(frames, c);
+    let mut gpu =
+        crate::devices::Device::Gpu.attach(|| graphics::virtio_gpu::Gpu::attach(frames, c));
     if let Some(device) = &mut gpu {
         if device.present(c, Some(bounds), pointer) {
             serial::send("VIRTIO GPU SCANOUT OK\n");
@@ -323,6 +325,7 @@ pub fn run(
     }
     d.free = frames.usable - frames.used;
     d.session.push("Bız OS   /   Masaüstü hazır");
+    crate::devices::report(&mut serial::Log);
     serial::send("DESKTOP READY\n");
     let mut last_tick = timer::ticks();
     let mut last_app = 0;
@@ -562,6 +565,7 @@ pub fn run(
                             command.split_whitespace().next(),
                             Some(
                                 "kill"
+                                    | "priority"
                                     | "shutdown"
                                     | "reboot"
                                     | "panic"

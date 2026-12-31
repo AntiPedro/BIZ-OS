@@ -26,10 +26,12 @@ pub enum Error {
 pub type Result<T> = core::result::Result<T, Error>;
 #[derive(Clone, Copy)]
 pub struct Handle {
+    epoch: u64,
     id: Id,
     writable: bool,
 }
 pub struct Entry {
+    epoch: u64,
     pub id: Id,
     pub parent: Id,
     pub name: String,
@@ -51,7 +53,11 @@ pub trait Vfs {
         if writable && !e.writable {
             return Err(Error::Denied);
         }
-        Ok(Handle { id, writable })
+        Ok(Handle {
+            id,
+            writable,
+            epoch: e.epoch,
+        })
     }
     fn read(&self, h: Handle) -> Result<&[u8]>;
     fn write(&mut self, h: Handle, data: &[u8]) -> Result<()>;
@@ -101,6 +107,9 @@ pub fn check() {
     assert_eq!(fs.write(h, b"x"), Err(Error::Denied));
     assert_eq!(fs.read(ro).unwrap(), data);
     fs.protect(id, false).unwrap();
+    assert_eq!(fs.write(h, data), Err(Error::Denied));
+    fs.write(fs.open(id, true).unwrap(), data).unwrap();
+    crate::serial::send("VFS REVOKE OK\n");
     fs.remove(id).unwrap();
     let next = fs.create(dir, "b", false).unwrap();
     assert_eq!(fs.read(h), Err(Error::Missing));

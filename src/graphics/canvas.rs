@@ -245,10 +245,20 @@ impl<'a> Canvas<'a> {
             && self.target.is_none()
     }
     /// Destination is a disjoint, CPU-owned DMA page at the same pixel offset.
-    pub(super) unsafe fn stage_run(&self, start: usize, dst: *mut u32, n: usize) {
+    pub(super) unsafe fn stage_run(&self, start: usize, dst: *mut u32, n: usize) -> bool {
         debug_assert!(start % PIXELS + n <= PIXELS && start + n <= self.count);
         // The caller splits the run at the page and scanline boundaries.
-        unsafe { core::ptr::copy_nonoverlapping(self.address(start), dst, n) }
+        // SAFETY: the zero-initialized backing page is CPU-owned until submit.
+        // Compare only the current page run. Never read the display MMIO.
+        unsafe {
+            let from = core::slice::from_raw_parts(self.address(start), n);
+            let to = core::slice::from_raw_parts_mut(dst, n);
+            if from == to {
+                return false;
+            }
+            to.copy_from_slice(from);
+        }
+        true
     }
     pub(crate) fn sample_view(&self, x: (usize, usize), y: (usize, usize)) -> u32 {
         let (w, h) = self.screen.dimensions();

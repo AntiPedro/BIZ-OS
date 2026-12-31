@@ -23,7 +23,7 @@ pub fn run(
         ),
         "help" => {
             term.show(SKY, "Available commands\n");
-            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\npriority heap df run sum.biz\n");
+            term.show(WHITE,"help clear about version info memory echo\ntime uptime colors reboot shutdown panic\ngraphics display mouse exit tasks ps run kill\npriority heap df cpus devices wc run sum.biz\n");
             term.show(WHITE,"ls cat mkdir write copy move trash restore\nweb browse calc beep play video apps install uninstall\nsync whoami profile owner | profile guest\n");
             term.show(GOLD, "panic stops the kernel until reset.\n");
         }
@@ -67,7 +67,7 @@ pub fn run(
             SKY,
             "Bız OS - an independent Rust kernel.\nBız Terminal / Copyright © 2026 Bız OS\n",
         ),
-        "version" => term.show(SKY, "Bız OS Kernel v0.19.0\n"),
+        "version" => term.show(SKY, "Bız OS Kernel v0.25.0\n"),
         "info" => term.show(
             WHITE,
             if input.ps2 {
@@ -98,6 +98,24 @@ pub fn run(
                 term.show(RED, "RTC unavailable.\n")
             }
         }
+        "wc" => {
+            use crate::vfs::Vfs;
+            if let Some(bytes) = crate::tools::lookup(fs, args.trim())
+                .and_then(|id| fs.open(id, false).ok())
+                .and_then(|handle| fs.read(handle).ok())
+            {
+                let (lines, zeros, remote) = crate::smp::analyze(bytes);
+                let _ = writeln!(
+                    term,
+                    "bytes={} newlines={lines} nul={zeros} AP blocks={remote}",
+                    bytes.len()
+                );
+            } else {
+                term.show(RED, "wc <file>\n");
+            }
+        }
+        "devices" => crate::devices::report(term),
+        "cpus" => crate::smp::stats(term),
         "df" => {
             let _ = writeln!(
                 term,

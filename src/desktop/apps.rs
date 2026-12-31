@@ -149,7 +149,7 @@ impl Desktop<'_> {
             App::Terminal => self.term.paint(c, content, &self.editor),
             App::About => {
                 crate::ui::icon::icon(c, App::About, Rect::new(x, y, 54, 54));
-                c.text(x + 74, y + 3, "Bız OS  v0.19.0", t.ink);
+                c.text(x + 74, y + 3, "Bız OS  v0.25.0", t.ink);
                 label(c, x + 74, y + 30, "Bız Desktop", t.ink);
                 label(c, x, y + 76, "Rust / x86_64 / UEFI", t.ink);
                 label(c, x, y + 110, "© 2026 Bız OS", t.ink);

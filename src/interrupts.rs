@@ -45,6 +45,21 @@ extern "C" {
     fn install_segments(gdtr: *const Descriptor);
 }
 
+/// # Safety
+/// Only a secondary CPU with interrupts disabled may load these descriptors.
+/// Code and data already have accessed bits set. Never load the BSP TSS here.
+pub(crate) unsafe fn ap_segments() {
+    static AP_GDT: [u64; 3] = [0, 0x00af_9b00_0000_ffff, 0x00cf_9300_0000_ffff];
+    let gdtr = Descriptor {
+        limit: 23,
+        base: AP_GDT.as_ptr() as usize,
+    };
+    // SAFETY: immutable descriptors live for the entire kernel lifetime.
+    unsafe {
+        install_segments(&gdtr);
+    }
+}
+
 pub fn init() {
     let gdtr = Descriptor {
         limit: (core::mem::size_of::<[u64; 7]>() - 1) as u16,

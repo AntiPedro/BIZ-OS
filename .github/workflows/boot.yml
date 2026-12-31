@@ -1,7 +1,7 @@
 name: Bız OS UEFI
 on:
   push:
-    branches: [main, development/v0.19-horizon]
+    branches: [main, development/v0.19-horizon, development/v0.25]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -83,6 +83,10 @@ jobs:
           cp build/small.iso build/parallel.iso
           bash ci/boot.sh build/parallel.iso
           python3 ci/audio_check.py
+      - name: Verify four-CPU kernel queues and AP wakeups
+        run: |
+          cp build/small.iso build/parallel4.iso
+          bash ci/boot.sh build/parallel4.iso
       - name: Decode PCM WAV and verify isolated AC97 output
         run: |
           python3 ci/audio_check.py generate

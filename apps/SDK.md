@@ -53,3 +53,14 @@ uninstall factor.biz
 - Çağrı 8 kendi sınırını RDI ile 1–8 arasında ayarlar. Başarı 0, geçersiz değer -22, bekleyen mesaj sayısından küçük sınır -16 döndürür. Mesajlar korunur. Yeni süreçlerin varsayılan sınırı 8'dir.
 
 Tasarımda [XNU port durum alanları](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/port.h) incelendi. Bız OS süreç başına tek kuyruk kullanır. Mach port hakları ve Mach ABI uyumluluğu yoktur.
+
+## v0.25 geliştirme dalı
+
+`int 0x80` ile çağrı numarası RAX içinde verilir. PID alanları 64 bittir.
+
+- 9 alıcının kutusunu kısıtlar ve önceki gönderim izinlerini sıfırlar. Bekleyen mesajları silmez. İlk durum v0.19 ile uyumluluk için açıktır.
+- 10 alıcının kutusu için RDI içindeki kullanıcı PID’sine izin tanımlar. RSI 0 iptal, 1 kalıcı gönderim, 2 tek gönderim anlamına gelir. Başarı 0, geçersiz mod -22, geçersiz hedef -3 döndürür. Önce 9 ile erişimi sınırla.
+- 5 kısıtlı kutuda izinsiz gönderime -13 döndürür. Kaynak PID çekirdek tarafından eklenir. Dolu kuyruk tek kullanımlık hakkı tüketmez. Süreç kendi kutusuna gönderebilir.
+- 11 başarıyla alınan son mesajın kaynak PID’sini döndürür. İlk okumadan önce 0 döner. Boş kuyrukta başarısız okuma bu değeri değiştirmez.
+
+0x401000 adresindeki 4096 baytlık veri alanı başlangıçta ortak sıfır sayfasını okur. İlk yazmada çekirdek sürecin özel, çalıştırılamaz sayfasını bağlar. Kod 0x400000 adresinde salt okunur kalır.

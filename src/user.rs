@@ -2,7 +2,8 @@
 use crate::memory::{Frames, PAGE};
 use core::arch::{asm, global_asm};
 
-pub const SPACE_PAGES: usize = 6;
+pub const SPACE_PAGES: usize = 7;
+const DATA: usize = CODE + 4096;
 const CODE: usize = 0x400000;
 const TOP: usize = CODE + 4 * 4096;
 const NX: u64 = 1 << 63;
@@ -12,6 +13,10 @@ pub struct Space {
     root: u64,
     code: u64,
     stack: u64,
+    offset: u64,
+    data_entry: u64,
+    private: u64,
+    zero: u64,
 }
 
 pub fn root() -> u64 {
@@ -28,15 +33,19 @@ impl Space {
         root: 0,
         code: 0,
         stack: 0,
+        offset: 0,
+        data_entry: 0,
+        private: 0,
+        zero: 0,
     };
-    pub fn reserve(frames: &mut Frames, kernel: u64) -> Self {
+    pub fn reserve(frames: &mut Frames, kernel: u64, zero: u64) -> Self {
         let offset = frames.offset;
         let mut take = || frames.take().expect("user slot frames").address();
-        let [pml4, pdpt, pd, pt, code, stack]: [u64; SPACE_PAGES] =
+        let [pml4, pdpt, pd, pt, code, stack, private]: [u64; SPACE_PAGES] =
             core::array::from_fn(|_| take());
         let page = |p: u64| (offset + p) as *mut u64;
-        // SAFETY: six distinct owned frames in the Limine direct map. The new
-        // root is inactive. No user mappings are global or alias kernel frames.
+        // SAFETY: seven distinct owned frames in the Limine direct map. The new
+        // root is inactive. User pages are not global. Only the immutable zero page is shared.
         unsafe {
             for p in [pml4, pdpt, pd, pt] {
                 page(p).write_bytes(0, 512);
@@ -55,6 +64,10 @@ impl Space {
             root: pml4,
             code: offset + code,
             stack: offset + stack,
+            offset,
+            data_entry: offset + pt + 8,
+            private,
+            zero,
         }
     }
 
@@ -66,9 +79,11 @@ impl Space {
         let start = core::ptr::addr_of!(user_begin);
         let len = core::ptr::addr_of!(user_end) as usize - start as usize;
         assert!(self.root != 0 && len <= PAGE as usize);
-        // SAFETY: only called on a suspended, unpublished slot. Scrub both
-        // pages before reuse. The linked payload contains no kernel references.
+        // SAFETY: only called on a suspended, unpublished slot. Scrub code and stack
+        // before reuse. The linked payload contains no kernel references.
         unsafe {
+            // Reset the data mapping on slot reuse. The zero page is shared read-only.
+            (self.data_entry as *mut u64).write_volatile(self.zero | 5 | NX);
             let code = self.code as *mut u8;
             code.write_bytes(0, PAGE as usize);
             (self.stack as *mut u8).write_bytes(0, PAGE as usize);
@@ -100,6 +115,25 @@ impl Space {
         [CODE, 0x23, 0x202, TOP, 0x1b]
     }
 
+    pub fn resolve_zero_write(self, addr: usize) -> bool {
+        if !(DATA..DATA + 4096).contains(&addr) || root() != self.root {
+            return false;
+        }
+        // SAFETY: only the active user task on the BSP owns this PTE. IRQs are
+        // masked. Ignore hardware access bits, never upgrade arbitrary mappings.
+        unsafe {
+            let entry = self.data_entry as *mut u64;
+            let old = entry.read_volatile();
+            if old & (ADDRESS | 7 | NX) != (self.zero | 5 | NX) {
+                return false;
+            }
+            let offset = self.offset;
+            ((offset + self.private) as *mut u8).write_bytes(0, PAGE as usize);
+            entry.write_volatile(self.private | 7 | NX);
+            asm!("invlpg [{}]",in(reg)DATA,options(nostack,preserves_flags));
+        }
+        true
+    }
     pub fn activate(self, kernel: u64, user: bool) {
         let next = if user { self.root } else { kernel };
         if next != root() {
@@ -126,6 +160,35 @@ user_begin:
     int 0x80
     push rax
     mov r12, rax
+    mov rbx, 0x401000
+    cmp qword ptr [rbx], 0
+    jne .Lbad_user
+    mov [rbx], r12
+    test r14, r14
+    jz .Llocal_demo
+    mov rdi, r14
+    mov esi, r12d
+    mov eax, 5
+    int 0x80
+    test rax, rax
+    jne .Lbad_user
+    mov eax, 5
+    int 0x80
+    cmp rax, -13
+    jne .Lbad_user
+.Lwait_peer:
+    pause
+    mov eax, 6
+    int 0x80
+    cmp rax, -11
+    je .Lwait_peer
+    cmp rax, r14
+    jne .Lbad_user
+    mov eax, 11
+    int 0x80
+    cmp rax, r14
+    jne .Lbad_user
+.Llocal_demo:
     mov edi, 1
     mov esi, 123
     mov eax, 5
@@ -157,6 +220,20 @@ user_begin:
     shl rdx, 32
     cmp rax, rdx
     jne .Lbad_user
+    mov eax, 11
+    int 0x80
+    cmp rax, r12
+    jne .Lbad_user
+    mov eax, 9
+    int 0x80
+    test rax, rax
+    jne .Lbad_user
+    mov eax, 10
+    mov rdi, 1
+    mov esi, 2
+    int 0x80
+    cmp rax, -3
+    jne .Lbad_user
     mov eax, 99
     int 0x80
     cmp rax, -38
@@ -174,6 +251,8 @@ user_begin:
     mov eax, 3
     int 0x80
     test rax, rax
+    jne .Lbad_user
+    cmp [rbx], r12
     jne .Lbad_user
     cmp [rsp], r12
     jne .Lbad_user

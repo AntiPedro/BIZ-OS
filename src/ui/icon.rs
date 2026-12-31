@@ -78,8 +78,11 @@ pub(crate) fn paint(c: &mut Canvas<'_>, index: usize, r: Rect) {
     let base = index * 128 * 128 * 4;
     // The atlas contains a shadow derived from the actual silhouette.
     // Size-specific Lanczos layers are generated once in CI.
-    const SIZES: [usize; 23] = [
-        18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64, 44, 46, 50, 56, 60, 72, 80, 96, 58, 90, 116,
+    // Match every normal Dock size at native resolution, including odd steps.
+    const SIZES: [usize; 56] = [
+        18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+        41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
+        64, 66, 68, 70, 72, 76, 80, 90, 96, 116,
     ];
     const STRIDE: usize = {
         let mut i = 0;

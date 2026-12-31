@@ -39,7 +39,7 @@ with (out / "type.bin").open("wb") as atlas, (out / "retina.bin").open("wb") as 
                 atlas.write(bytes([advance]))
                 mask = tile.resize((24,26), Image.Resampling.LANCZOS)
                 # Suppress ringing around stems and retain fractional advances.
-                atlas.write(mask.point([max(0, min(255, round((a-4)*255/247))) for a in range(256)]).tobytes())
+                atlas.write(mask.point([max(0, min(255, round((a-8)*255/239))) for a in range(256)]).tobytes())
 assert (out / "retina.bin").stat().st_size == 8 * 131 * 2 * 48 * 52
 assert (out / "type.bin").stat().st_size == 8 * 131 * 4 * 625
 assert len(kern) == 8*131*131

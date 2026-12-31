@@ -98,6 +98,7 @@ pub struct Gpu {
     w: usize,
     h: usize,
     live: bool,
+    initialized: bool,
     cursor: Option<crate::mouse::Pointer>,
 }
 impl Gpu {
@@ -154,6 +155,7 @@ impl Gpu {
             w,
             h,
             live: true,
+            initialized: false,
             cursor: None,
         };
         g.submit(0x100, &[], 0x1101)?;
@@ -236,6 +238,13 @@ impl Gpu {
         pointer: crate::mouse::Pointer,
     ) -> bool {
         use super::canvas::Rect;
+        if dirty.is_none()
+            && self
+                .cursor
+                .is_some_and(|p| (p.x, p.y) == (pointer.x, pointer.y))
+        {
+            return self.live;
+        }
         let old = self.cursor.replace(pointer);
         let footprint = |p: crate::mouse::Pointer| Rect::new(p.x, p.y, 14, 20);
         let mut r = dirty.unwrap_or_else(|| footprint(pointer));
@@ -264,6 +273,7 @@ impl Gpu {
     }
     fn transfer(&mut self, c: &Canvas<'_>, area: super::canvas::Rect) -> bool {
         if !self.live || (self.w, self.h) != c.screen.dimensions() {
+            crate::devices::Device::Gpu.failed();
             return false;
         }
         let r = c.output_region(area);
@@ -271,6 +281,11 @@ impl Gpu {
             return true;
         }
         let native = c.native_xrgb();
+        let (mut first, mut end) = if native && self.initialized {
+            (r.bottom(), r.y)
+        } else {
+            (r.y, r.bottom())
+        };
         for y in r.y..r.bottom() {
             let mut x = r.x as usize;
             while x < r.right() as usize {
@@ -282,7 +297,10 @@ impl Gpu {
                 // bounded by the rectangular damage and the frame length.
                 unsafe {
                     if native {
-                        c.stage_run(i, dst, n)
+                        if c.stage_run(i, dst, n) {
+                            first = first.min(y);
+                            end = end.max(y + 1);
+                        }
                     } else {
                         for j in 0..n {
                             dst.add(j).write(c.output_rgb(x + j, y as usize))
@@ -295,6 +313,8 @@ impl Gpu {
         if let Some(pointer) = self.cursor {
             super::cursor::raster(c, pointer, |x, y, fg, alpha| {
                 if x < self.w && y < self.h && r.contains(x as i32, y as i32) {
+                    first = first.min(y as i32);
+                    end = end.max(y as i32 + 1);
                     let i = y * self.w + x;
                     let addr = self.image[i / 1024].address() + self.offset;
                     let rgb = super::color::mix(c.output_rgb(x, y), fg, alpha);
@@ -303,12 +323,22 @@ impl Gpu {
                 }
             });
         }
+        if end <= first {
+            return true;
+        }
+        let r = super::canvas::Rect::new(r.x, first, r.w, end - first);
         let offset = 4 * (r.y as usize * self.w + r.x as usize);
         let (x, y, w, h) = (r.x as u32, r.y as u32, r.w as u32, r.h as u32);
         self.live = self
             .submit(0x105, &[x, y, w, h, offset as u32, 0, 1, 0], 0x1100)
             .is_some()
             && self.submit(0x104, &[x, y, w, h, 1, 0], 0x1100).is_some();
+        if self.live {
+            self.initialized = true;
+            crate::devices::transfer(u64::from(w) * u64::from(h) * 4);
+        } else {
+            crate::devices::Device::Gpu.failed();
+        }
         self.live
     }
 }

@@ -7,6 +7,7 @@ mod audio;
 mod biz;
 mod commands;
 mod desktop;
+mod devices;
 mod editor;
 mod graphics;
 mod heap;
@@ -104,7 +105,7 @@ pub extern "C" fn _start() -> ! {
     interrupts::init();
     let mut sys = system::System::new();
     let display = screen().expect("No supported framebuffer");
-    smp::start(display.dimensions());
+    devices::Device::Display.set(true);
     // This is the only allocator initialization, on the boot CPU.
     let mut frames = unsafe { memory::Frames::init() };
     frames.check();
@@ -113,8 +114,9 @@ pub extern "C" fn _start() -> ! {
     unsafe { heap::start() };
     process::init(&mut frames);
     timer::start();
+    smp::start(display.dimensions());
     sys.scheduler.start();
-    sys.audio = audio::Audio::attach(&mut frames);
+    sys.audio = devices::Device::Audio.attach(|| audio::Audio::attach(&mut frames));
     #[cfg(feature = "scheduler-tests")]
     {
         process::check();
@@ -129,6 +131,8 @@ pub extern "C" fn _start() -> ! {
     network::probe(&mut frames, &mut sys.page);
     let mut term = Terminal::new(display);
     let mut input = Input::new(display.dimensions());
+    devices::Device::Keyboard.set(input.ps2);
+    devices::Device::Mouse.set(input.mouse.id.is_some());
     display.describe(&mut serial::Log);
     if let Some(mut canvas) = graphics::canvas::Canvas::capture(display, &mut frames) {
         smp::report();

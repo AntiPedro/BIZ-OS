@@ -49,6 +49,7 @@ impl Vfs for RamFs {
             name: String::new(),
             directory: true,
             writable: true,
+            epoch: 0,
         };
         if id == ROOT || id == BIN {
             return Ok(&ROOT_ENTRY);
@@ -94,7 +95,11 @@ impl Vfs for RamFs {
     }
     fn protect(&mut self, id: Id, readonly: bool) -> Result<()> {
         let i = self.index(id)?;
-        self.nodes[i].entry.writable = !readonly;
+        let entry = &mut self.nodes[i].entry;
+        if readonly && entry.writable {
+            entry.epoch = entry.epoch.checked_add(1).ok_or(Error::Denied)?;
+        }
+        entry.writable = !readonly;
         log("PROTECT", id);
         Ok(())
     }
@@ -105,7 +110,7 @@ impl Vfs for RamFs {
     }
     fn write(&mut self, h: Handle, data: &[u8]) -> Result<()> {
         let i = self.index(h.id)?;
-        if !h.writable || !self.nodes[i].entry.writable {
+        if h.epoch != self.nodes[i].entry.epoch || !h.writable || !self.nodes[i].entry.writable {
             return Err(Error::Denied);
         }
         if data.len() > FILE_BYTES || self.total() - self.nodes[i].bytes.len() + data.len() > QUOTA
@@ -153,6 +158,7 @@ impl RamFs {
                 name: name.into(),
                 directory,
                 writable: true,
+                epoch: 0,
             },
             bytes: Vec::new(),
         });
