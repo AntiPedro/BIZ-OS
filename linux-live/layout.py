@@ -6,7 +6,7 @@ from pathlib import Path
 tables = {}
 for line in Path(sys.argv[1]).read_text().splitlines():
     name = line.split(":")[0].split()[-1:]
-    if name in (["PHOTO_GRID"], ["KEYS"], ["TERM"]):
+    if name in (["PHOTO_GRID"], ["KEYS"], ["TERM"], ["STRIPS"], ["FADE"], ["OVERVIEW"]):
         pairs = line.split("=", 1)[1].rstrip(";").replace("(", "[").replace(")", "]")
         tables[name[0]] = json.loads(pairs)
     if name and name[0] in ("METRICS", "STEP", "ZOOM", "HOP", "BAR", "LIGHTS", "PHOTO_HEADER", "RIM", "FALLOFF"):

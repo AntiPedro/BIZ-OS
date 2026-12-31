@@ -8,9 +8,9 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Wnck", "3.0")
-from gi.repository import Gtk, Gdk, GLib, Wnck
+from gi.repository import Gtk, Gdk, GLib, Wnck, GdkPixbuf, Pango
 from Xlib import display, Xatom
-from glass import Strip
+from glass import Strip, lib
 
 ROOT = Path("/usr/share/biz")
 HEIGHT = json.loads((ROOT/"layout.json").read_text())["BAR"]
@@ -51,25 +51,77 @@ def keypress(key):
 
 
 def overview():
+    gi.require_version("GdkX11","3.0")
+    from gi.repository import GdkX11
+    candidates = list(reversed(windows()))
     panel = Gtk.Window(title="Pencereler")
     panel.set_position(Gtk.WindowPosition.CENTER)
-    panel.set_border_width(15)
+    panel.get_style_context().add_class("gate")
+    panel.set_decorated(False)
+    panel.fullscreen()
     panel.set_keep_above(True)
     panel.connect("destroy", Gtk.main_quit)
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    panel.connect("key-press-event", lambda _, e: panel.destroy() if e.keyval==Gdk.KEY_Escape else False)
+    box = Gtk.Fixed()
     panel.add(box)
-    spaces = Gtk.Box(spacing=4)
-    box.add(spaces)
+    spaces = Gtk.Box(spacing=10)
+    box.put(spaces,24,25)
+    close = Gtk.Button(label="Pencereler   ×")
+    close.connect("clicked",lambda *_: panel.destroy())
+    spaces.add(close)
     for space in screen.get_workspaces():
-        button = Gtk.Button(label=str(space.get_number()+1))
+        button = Gtk.Button(label="Masaüstü "+str(space.get_number()+1))
         button.connect("clicked", lambda _, ws=space: (ws.activate(Gtk.get_current_event_time()), panel.destroy()))
         spaces.add(button)
-    for w in reversed(windows()):
-        button = Gtk.Button(label=w.get_name()[:54])
-        button.set_image(Gtk.Image.new_from_pixbuf(w.get_icon()))
-        button.set_always_show_image(True)
-        button.connect("clicked", lambda _, target=w: (show(target), panel.destroy()))
-        box.add(button)
+    table = json.loads((ROOT/"layout.json").read_text())["OVERVIEW"]
+    width,height = panel.get_screen().get_width(),panel.get_screen().get_height()
+    pages = Gtk.Stack()
+    pages.set_size_request(width,height-80)
+    box.put(pages,0,80)
+    for start in range(0,max(1,len(candidates)),12):
+        group = candidates[start:start+12]
+        grid = Gtk.Fixed()
+        pages.add_named(grid,str(start))
+        if not group:
+            grid.put(Gtk.Label(label="Açık pencere yok"),40,35)
+        if len(candidates)>12:
+            page = Gtk.Button(label=str(start//12+1))
+            page.connect("clicked",lambda _,key=str(start):pages.set_visible_child_name(key))
+            spaces.add(page)
+        offset = len(group)*(len(group)-1)//2
+        for idx,w in enumerate(group):
+            x,y,bw,bh = table[offset+idx]
+            bw,bh = int(bw*width/1920),int(bh*(height-80)/972)
+            button = Gtk.Button()
+            button.set_size_request(bw,bh)
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
+            button.add(content)
+            preview = w.get_icon()
+            if not w.is_minimized() and w.is_on_workspace(screen.get_active_workspace()):
+                display = Gdk.Display.get_default()
+                display.error_trap_push()
+                try:
+                    foreign = GdkX11.X11Window.foreign_new_for_display(display,w.get_xid())
+                    if foreign and foreign.get_width()*foreign.get_height() <= 4096000:
+                        snap = Gdk.pixbuf_get_from_window(foreign,0,0,foreign.get_width(),foreign.get_height())
+                        if snap:
+                            ratio = min((bw-40)/snap.get_width(),(bh-55)/snap.get_height(),1)
+                            preview = snap.scale_simple(max(1,int(snap.get_width()*ratio)),
+                                max(1,int(snap.get_height()*ratio)),GdkPixbuf.InterpType.BILINEAR)
+                finally:
+                    display.error_trap_pop_ignored()
+            content.pack_start(Gtk.Image.new_from_pixbuf(preview),True,True,0)
+            caption = Gtk.Label(label=w.get_name())
+            caption.set_ellipsize(Pango.EllipsizeMode.END)
+            content.add(caption)
+            button.connect("clicked", lambda _, target=w: (show(target), panel.destroy()))
+            grid.put(button,int(x*width/1920),int((y-108)*(height-80)/972))
+    start_time = GLib.get_monotonic_time()
+    def fade(widget, clock):
+        t = max(0,(clock.get_frame_time()-start_time)/180000)
+        widget.set_opacity(lib.transition(t))
+        return t<1
+    panel.add_tick_callback(fade)
     return panel
 
 

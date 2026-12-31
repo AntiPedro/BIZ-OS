@@ -291,6 +291,15 @@ def launcher():
     return window
 
 
+if "--stats" in sys.argv:
+    path = Path.home()/".cache/biz-frames"
+    dialog = Gtk.MessageDialog(text="Bız OS · Dock", buttons=Gtk.ButtonsType.CLOSE)
+    dialog.format_secondary_text(path.read_text() if path.is_file() else "Önce imleci Dock üzerinde hareket ettirin.")
+    dialog.set_position(Gtk.WindowPosition.CENTER)
+    dialog.run()
+    dialog.destroy()
+    sys.exit(0)
+
 if "--about" in sys.argv:
     about = Gtk.AboutDialog()
     about.set_program_name("Bız OS")

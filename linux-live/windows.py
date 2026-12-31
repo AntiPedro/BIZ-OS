@@ -1,0 +1,134 @@
+"""GTK title strip and in-memory Genie animation for Bız OS application windows."""
+import json
+from pathlib import Path
+import cairo
+from gi.repository import Gdk, Gtk, GLib
+
+LAYOUT = json.loads(Path("/usr/share/biz/layout.json").read_text())
+SLOTS = {"files":0, "editor":3, "calc":4, "notes":5, "clock":7, "photos":8,
+         "media":9, "settings":12, "help":1, "reminders":1}
+
+
+class Genie(Gtk.Window):
+    def __init__(self, app, pixel_map, target):
+        super().__init__(type=Gtk.WindowType.POPUP)
+        self.set_visual(app.get_screen().get_rgba_visual())
+        self.set_app_paintable(True)
+        self.set_accept_focus(False)
+        self.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        self.set_keep_above(True)
+        x, y = app.get_position()
+        w, h = pixel_map.get_width(), pixel_map.get_height()
+        dx, dy, self.tile = target
+        left, top = min(x,dx), min(y,dy)
+        self.move(left, top)
+        self.set_default_size(max(x+w, dx+self.tile)-left, max(y+h,dy+self.tile)-top)
+        self.source = Gdk.cairo_surface_create_from_pixbuf(pixel_map, 1, None)
+        self.frame = (x-left,y-top,w,h)
+        self.dest = (dx-left,dy-top)
+        self.index = 0
+        self.start = GLib.get_monotonic_time()
+        self.connect("draw", self.draw_frame)
+        self.connect("realize", lambda win: win.get_window().input_shape_combine_region(cairo.Region(),0,0))
+        self.add_tick_callback(self.advance)
+
+    def advance(self, _, clock):
+        elapsed = (clock.get_frame_time()-self.start)/360000
+        if elapsed >= 1:
+            self.destroy()
+            return False
+        self.index = max(0, int(32*elapsed))
+        self.queue_draw()
+        return True
+
+    def draw_frame(self, _, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0,0,0,0)
+        cr.paint()
+        x,y,w,h = self.frame
+        dx,dy = self.dest
+        for j in range(32):
+            k,a,b = LAYOUT["STRIPS"][32*self.index+j]
+            scale = k/1024
+            left = x+(dx-x)*scale
+            width = w+(self.tile-w)*scale
+            t = y+j*h/32
+            u = y+(j+1)*h/32
+            top = t+(dy+j*self.tile/32-t)*a/1024
+            bottom = u+(dy+(j+1)*self.tile/32-u)*b/1024
+            if bottom <= top:
+                continue
+            cr.save()
+            cr.rectangle(left,top,width,bottom-top+0.65)
+            cr.clip()
+            cr.translate(left,top)
+            cr.scale(width/w, (bottom-top)*32/h)
+            cr.set_source_surface(self.source,0,-j*h/32)
+            cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+            cr.paint_with_alpha(LAYOUT["FADE"][self.index]/255)
+            cr.restore()
+        return True
+
+
+def shrink(app):
+    screen = app.get_screen()
+    surface = app.get_window()
+    if not screen.is_composited() or not screen.get_rgba_visual() or not surface:
+        app.iconify()
+        return
+    w,h = surface.get_width(),surface.get_height()
+    if w*h > 3200000:
+        app.iconify()
+        return
+    image = Gdk.pixbuf_get_from_window(surface,0,0,w,h)
+    if not image:
+        app.iconify()
+        return
+    width = screen.get_width()
+    step = min(width//17,64,max(LAYOUT["STEP"],width//40))
+    tile,_,pad,_,margin,_,_ = LAYOUT["METRICS"][step]
+    tx = round(width/2+(SLOTS[app.mode]-6.5)*step-tile/2)
+    target = (tx,screen.get_height()-margin-pad-tile,tile)
+    app.genie = Genie(app,image,target)
+    app.iconify()
+    app.genie.show_all()
+
+
+def decorate(app, tools=None, sidebar=100):
+    header = Gtk.HeaderBar()
+    header.set_show_close_button(False)
+    header.set_has_subtitle(False)
+    header.set_name("gate-title")
+    lights = Gtk.Box(spacing=7)
+    lights.set_valign(Gtk.Align.CENTER)
+    lights.set_size_request(sidebar-13,-1)
+    for i,(name, tip, mark, action) in enumerate([
+        ("close","Kapat","×",app.close),
+        ("minimize","Küçült","−",lambda:shrink(app)),
+        ("maximize","Büyüt","+",lambda:app.unmaximize() if app.is_maximized() else app.maximize())
+    ]):
+        button = Gtk.Button(label="")
+        button.set_name("light-"+name)
+        button.set_tooltip_text(tip)
+        button.set_can_focus(False)
+        button.connect("clicked",lambda _, f=action:f())
+        button.connect("enter-notify-event",lambda b,_,m=mark:b.set_label(m))
+        button.connect("leave-notify-event",lambda b,_:b.set_label(""))
+        if i==2 and not app.get_resizable():
+            button.set_sensitive(False)
+        lights.pack_start(button,False,False,0)
+    header.pack_start(lights)
+    if tools is not None:
+        header.pack_start(tools)
+    elif app.mode not in ("calc","clock"):
+        header.set_title(app.get_title().split(" · ")[-1])
+    name = app.get_title()
+    app.set_titlebar(header)
+    app.set_title(name)
+    header.show_all()
+    def shortcut(_, event):
+        if event.keyval == Gdk.KEY_m and event.state & Gdk.ModifierType.CONTROL_MASK:
+            shrink(app)
+            return True
+        return False
+    app.connect("key-press-event",shortcut)

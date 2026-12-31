@@ -9,6 +9,7 @@ import time
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk
+from windows import decorate
 
 ROOT = Path("/usr/share/biz")
 HOME = Path.home()
@@ -74,6 +75,7 @@ class App(Gtk.Window):
             w, h = {"calc": (230, 399), "editor": (800, 520), "clock": (360, 430)}[mode]
             self.set_default_size(w, h)
             self.set_resizable(mode == "editor")
+            decorate(self)
             self.add({"calc": Calculator, "editor": lambda: Editor(self), "clock": clock}[mode]())
             return
         row = Gtk.Box(spacing=10)
@@ -88,7 +90,7 @@ class App(Gtk.Window):
         row.pack_start(self.main, True, True, 0)
         self.tools = Gtk.Box(spacing=6)
         self.tools.set_size_request(-1, LAYOUT["PHOTO_HEADER"])
-        self.main.pack_start(self.tools, False, False, 0)
+        decorate(self, self.tools, sidebar)
         self.heading = label(NAMES[mode])
         self.heading.get_style_context().add_class("heading")
         self.tools.add(self.heading)

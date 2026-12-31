@@ -21,7 +21,15 @@ Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca
 
 Kaynak işlevler ve lisans notları third_party/GoldenGate ve assets/tahoe altında korunur.
 Kaynak masaüstünün fotoğrafı, Windows servisleri, DWM önizlemeleri, WebView2,
-Genie animasyonu, gerçek cam kırılması, yükleyici ve Windows kancaları taşınmadı.
+yükleyici ve Windows kancaları taşınmadı.
+Linux cam efekti, arka plandaki duvar kâğıdının bir şeridini bulanıklaştırıp
+libglass.so ile kenarlarda renk kanallarını farklı mesafelerde örnekler.
+Canlı pencerelerin görüntüsü cam dokusuna dahil edilmez. Super + F8 son Dock
+animasyonunun GTK kare aralıklarını gösterir. Monitör FPS ölçümü değildir.
+Ctrl + M veya sarı düğme, Bız uygulamalarında genio.rs kaynaklı STRIPS
+ve FADE tablolarıyla pencereyi küçültür. Geri yükleme anlıktır.
+Super + Tab, Mission Control düzen tablosuyla oturum pencerelerini gruplar.
+Önizlemeler tek karedir. Küçültülmüş pencereler simgeyle temsil edilir.
 Baker Beach ve strait mevcut Bız OS görselleridir. Klasördeki her varlığın yeniden dağıtım izni varsayılmadı.
 
 ## Kontrol

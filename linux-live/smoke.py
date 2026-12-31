@@ -117,7 +117,7 @@ try:
                             ("meta_l-n", "notes"), ("meta_l-a", "settings"),
                             ("meta_l-spc", "launcher"), ("meta_l-t", "vte"),
                             ("meta_l-c", "calculator"), ("meta_l-d", "editor"),
-                            ("meta_l-k", "clock")]:
+                            ("meta_l-k", "clock"), ("meta_l-tab", "overview")]:
         before = capture("before")
         key(shortcut)
         stable = 0
@@ -136,6 +136,18 @@ try:
                 break
         else:
             raise RuntimeError("No window for "+title)
+        if title == "files":
+            key("ctrl-m")
+            time.sleep(1)
+            if difference(before, capture("minimized"), (w//4,h//4,3*w//4,3*h//4)) >= 10:
+                raise RuntimeError("Genie minimize did not return to desktop")
+            key("alt-tab")
+            for _ in range(10):
+                if difference(after, capture("restored"), (w//4,h//4,3*w//4,3*h//4)) < 10:
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError("Cannot restore files")
         if title == "vte":
             # A blank VTE widget or error dialog must not count as a working shell.
             # seq 100 prints enough lines to fill the terminal, also on Turkish Q.

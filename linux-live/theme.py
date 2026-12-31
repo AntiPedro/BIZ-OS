@@ -64,6 +64,7 @@ for key, command in {
     "W-n": "apps.py notes", "W-a": "apps.py settings", "W-Tab": "shell.py --overview",
     "W-t": "/usr/local/bin/biz-terminal", "W-c": "apps.py calc",
     "W-d": "apps.py editor", "W-k": "apps.py clock",
+    "W-F8": "dock.py --stats",
 }.items():
     for old in keyboard.findall(ns+"keybind"):
         if old.get("key") == key:

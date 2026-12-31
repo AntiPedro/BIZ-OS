@@ -28,3 +28,13 @@ headerbar button.maximize {background-color:#28c840;}
 menu {background:#29292c;color:white;border:1px solid #56565a;padding:6px;border-radius:12px;}
 menuitem {padding:5px 12px;border-radius:6px;}
 menuitem:hover {background:#087df5;}
+#gate-title {background:#232325;min-height:42px;padding:3px 12px;box-shadow:inset 0 -1px rgba(255,255,255,.04);}
+#gate-title button#light-close, #gate-title button#light-minimize, #gate-title button#light-maximize {
+  min-width:13px; min-height:13px; padding:0; margin:0; border:none; border-radius:50%;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.32);color:#301913;font: bold 10px Inter;
+}
+#gate-title button#light-close {background:#ff5f57;}
+#gate-title button#light-minimize {background:#febc2e;}
+#gate-title button#light-maximize {background:#28c840;}
+#gate-title button#light-maximize:disabled {background:#656568;}
+window.gate decoration {border-radius:14px;box-shadow:0 7px 16px rgba(0,0,0,.38);}
