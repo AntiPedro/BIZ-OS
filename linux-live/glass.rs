@@ -1,0 +1,141 @@
+//! Linux ABI for Golden Gate. Original portable sections are included unchanged.
+#![allow(dead_code)]
+use std::{cell::RefCell, collections::HashMap};
+fn velocidade() -> f32 { 1.0 }
+include!("../third_party/GoldenGate/liquid_native.inc");
+
+#[derive(Default)]
+struct Dock {
+    pointer: Spring,
+    amount: Spring,
+    light: LuzSegue,
+    light_moving: bool,
+    old_x: f32,
+}
+thread_local! { static STATE: RefCell<Dock> = RefCell::new(Dock::default()); }
+
+#[no_mangle]
+pub extern "C" fn advance(x: f32, y: f32, dt: f32) -> i32 {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let dt = dt.clamp(0.001, 0.1);
+        if x >= 0.0 { s.old_x = x; }
+        let target = s.old_x;
+        let mut moving = s.pointer.step(target, Tuning::new(0.10, 1.0), dt);
+        moving |= s.amount.step(if x < 0.0 {0.0} else {1.0}, Tuning::SMOOTH, dt);
+        moving |= s.light.passo(x, y, dt);
+        if !moving && x < 0.0 { s.pointer = Spring::default(); }
+        moving as i32
+    })
+}
+#[no_mangle]
+pub extern "C" fn zoom(center: f32, tile: f32) -> f32 {
+    STATE.with(|s| {
+        let s = s.borrow();
+        mag_falloff_curve((center-s.pointer.value).abs(), 3.0*tile, true)*s.amount.value
+    })
+}
+#[no_mangle]
+pub extern "C" fn light(axis: i32) -> f32 {
+    STATE.with(|s| if axis==0 { s.borrow().light.x } else { s.borrow().light.y })
+}
+#[no_mangle]
+pub extern "C" fn transition(t:f32)->f32 { ease_out(t) }
+
+// Adapted from comum/src/liquido_gpu.rs, HLSL bevel, lensf and shade.
+// REGULAR has zero pinch, sideways and corner dispersion.
+fn bevel(t:f32)->f32 {
+    let u = 1.0-t.clamp(0.0,1.0);
+    1.0-(1.0-u*u).max(0.0).sqrt()
+}
+#[derive(Default,Clone,Copy)]
+struct Lens { dx:f32, dy:f32, dispersion:f32, alpha:f32, gain:f32, white:f32 }
+fn optics(depth:f32, nx:f32, ny:f32, half:f32)->Lens {
+    let m=Material::REGULAR;
+    let d=depth.max(0.0);
+    let shift=m.outer_refraction*bevel(d/m.outer_depth)-m.refraction*bevel(d/m.depth);
+    let facing= -0.6*nx-0.8*ny;
+    let near=facing.max(0.0);
+    let far=(-facing).max(0.0);
+    let dispersion=m.dispersion*lerp(1.0,-0.55,smoothstep(0.0,0.5,far));
+    let e=1.0-smoothstep(0.0,(half*0.95).clamp(1.0,34.0),d);
+    let rw=m.rim_width.max(0.9);
+    let line=(-((d-rw*0.55)/(rw*0.68)).powi(2)).exp();
+    let profile=0.55*line+0.225*(-d/(rw*3.2)).exp();
+    let halo=(-d/2.0).exp()*(m.inner_glow*2.4).min(0.6)*smoothstep(0.0,0.5,far);
+    let dir=(1.0-0.9*m.dark_edge)*near.powf(1.6)+far.powf(1.2);
+    let key=lerp(m.rim_base,1.0,dir.min(1.0));
+    let rim=(m.rim*(key*profile+dir*halo)).clamp(0.0,1.0);
+    let white=lerp(m.inner_glow*e*e*far,1.0,rim);
+    Lens{dx:nx*shift,dy:ny*shift,dispersion,alpha:(depth+0.5).clamp(0.0,1.0),
+         gain:(1.0-m.inner_shadow*e*e*near)*(1.0-white),white}
+}
+
+#[no_mangle]
+pub extern "C" fn blur_radius()->f32 { Material::REGULAR.blur }
+
+/// # Safety
+/// Caller holds non-overlapping RGB and RGBA byte arrays of the specified
+/// lengths alive until return. The GTK adapter allocates both, no retained refs.
+#[no_mangle]
+pub unsafe extern "C" fn render(src:*const u8, n:usize, dst:*mut u8, count:usize,
+                               width:usize, height:usize, radius:f32)->i32 {
+    if !(8..=8192).contains(&width) || !(4..=256).contains(&height)
+        || src.is_null() || dst.is_null() || !radius.is_finite()
+        || n!=width*height*3 || count!=width*height*4 {return 0}
+    // SAFETY: fixed lengths checked above and allocations owned by caller.
+    let input=unsafe{std::slice::from_raw_parts(src,n)};
+    let output=unsafe{std::slice::from_raw_parts_mut(dst,count)};
+    let half=height as f32/2.0;
+    let shape=perfil_sq(sq_raio(radius,width as f32/2.0,half));
+    let m=Material::REGULAR;
+    for y in 0..height {
+        let ey=(height-1-y).min(y) as f32+0.5;
+        let sy=if y<height/2 {-1.0} else {1.0};
+        let middle=optics(ey,0.0,sy,half);
+        for x in 0..width {
+            let ex=(width-1-x).min(x) as f32+0.5;
+            let sx=if x<width/2 {-1.0} else {1.0};
+            let lens=if ex<shape.p && ey<shape.p {
+                let sign=if ey<shape.y_at(ex) {-1.0} else {1.0};
+                let nx=(shape.p-ex).max(0.0);
+                let ny=(shape.p-ey).max(0.0);
+                let scale=nx.hypot(ny).max(0.001);
+                optics(sign*shape.dist(ex,ey),sx*nx/scale,sy*ny/scale,half)
+            } else if ex<ey {optics(ex,sx,0.0,half)} else {middle};
+            let sample=|c:usize| {
+                let k=1.0+(1.0-c as f32)*lens.dispersion;
+                let a=(x as f32+k*lens.dx).round().clamp(0.0,(width-1) as f32) as usize;
+                let b=(y as f32+k*lens.dy).round().clamp(0.0,(height-1) as f32) as usize;
+                input[3*(b*width+a)+c] as f32/255.0
+            };
+            let rgb=[sample(0),sample(1),sample(2)];
+            let lum=rgb[0]*0.299+rgb[1]*0.587+rgb[2]*0.114;
+            let pos=(y*width+x)*4;
+            for c in 0..3 {
+                let value=lerp(lum,rgb[c],m.saturation);
+                output[pos+c]=(255.0*(lens.white+lens.gain*(0.07+value*0.82))) as u8;
+            }
+            output[pos+3]=(255.0*lens.alpha) as u8;
+        }
+    }
+    1
+}
+
+#[test]
+fn verify() {
+    assert_eq!(zoom(0.0,48.0),0.0);
+    for _ in 0..100 {advance(50.0,12.0,0.016);}
+    assert!((zoom(50.0,48.0)-1.0).abs()<0.01);
+    assert_eq!(zoom(200.0,48.0),0.0);
+    let input=vec![91;320*60*3];
+    let mut output=vec![0;320*60*4];
+    // SAFETY: these independent allocations remain live throughout both calls.
+    unsafe {
+        assert_eq!(render(input.as_ptr(),input.len(),output.as_mut_ptr(),output.len(),320,60,20.0),1);
+        assert_eq!(render(input.as_ptr(),1,output.as_mut_ptr(),output.len(),320,60,20.0),0);
+    }
+    assert_eq!(output[3],0);
+    assert_eq!(output[4*(320*30+160)+3],255);
+    assert_ne!(output[160*4],output[(30*320+160)*4]);
+}

@@ -1,5 +1,15 @@
 # Golden Gate kaynak dökümü
 
+Linux Live için liquid_native.inc doğrudan yerel rust-teste paketinden alınır.
+comum/src/liquido.rs satır 69–76, 305–322, 332–387, 886–895 ve 953–1017
+ile shell/src/vidro.rs satır 13–54 ve 109–202 kullanılır. Material impl bloğu
+REGULAR sonrasında kapatılır. shell/src/dock.rs mag_falloff_curve ve
+shell/src/anim.rs satır 85–142 aynı dosyadadır. Linux derlemesi glass.rs
+ile bu parçaları libglass.so içine bağlar. Windows hız ayarı yerine varsayılan
+1.0 kullanılır. liquido_gpu.rs bevel, lensf ve shade işlemlerinin bir alt kümesi
+CPU için yeniden yazılmıştır. Arka plan kaynağı duvar kâğıdıdır. Açık
+pencerelerden gerçek zamanlı piksel yakalanmaz.
+
 Kaynak, kullanıcının verdiği BızOS_2.0-main paketinin rust-teste ağacıdır.
 Proje bağlantısı https://github.com/the-anonymous-vigilante/WacOS_2.0
 Yerel paketin Licence.md metni bu dizinde korunmuştur. Çevrimiçi sürümle

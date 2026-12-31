@@ -10,6 +10,7 @@ shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd", "vars.fd")
 vm = subprocess.Popen([
     "qemu-system-x86_64", "-machine", "q35,usb=off", "-accel", "tcg",
     "-cpu", "max", "-smp", "2", "-m", "2048", "-nodefaults",
+    "-device", "virtio-tablet-pci",
     "-nic", "none", "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
     "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
     "-drive", "if=pflash,unit=1,format=raw,file=vars.fd",
@@ -43,7 +44,7 @@ def difference(a, b, box):
 try:
     assert "QMP" in json.loads(vm.stdout.readline())
     command("qmp_capabilities")
-    wallpaper = Image.open("baker-beach.jpg").convert("RGB")
+    wallpaper = Image.open("strait.png").convert("RGB")
     # Keep the boot branding available for review even after the desktop loads.
     for attempt in range(110):
         time.sleep(0.5 if attempt < 20 else 5)
@@ -81,6 +82,22 @@ try:
             break
     else:
         raise RuntimeError("Golden Gate Dock icon missing or misplaced")
+    def pointer(px, py):
+        events = [{"type":"abs","data":{"axis":axis,"value":int(32767*pos/(span-1))}}
+                  for axis, pos, span in [("x",px,w),("y",py,h)]]
+        command("input-send-event", events=events)
+
+    still = capture("rest")
+    pointer(w//2, y+size//2)
+    for _ in range(12):
+        time.sleep(1)
+        hovered = capture("magnified")
+        if difference(still, hovered, (w//2-110,y-24,w//2+110,y+size)) > 9:
+            break
+    else:
+        raise RuntimeError("Dock did not magnify on pointer entry")
+    pointer(w//2,h//2)
+    time.sleep(2)
     command("human-monitor-command", **{"command-line": "sendkey ctrl-alt-t"})
     for _ in range(15):
         time.sleep(2)

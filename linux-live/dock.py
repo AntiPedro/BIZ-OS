@@ -14,6 +14,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk
 import shell
+from glass import Strip, lib
 
 ROOT = Path("/usr/share/biz")
 layout = json.loads((ROOT / "layout.json").read_text())
@@ -56,7 +57,13 @@ class Dock(Gtk.Window):
             raise RuntimeError("No alpha compositor")
         self.set_visual(screen.get_rgba_visual())
         self.width = screen.get_width()
-        self.height = 165
+        self.height = 160
+        self.gain = .52
+        self.texture = Strip(self, self.height, bottom=True)
+        self.last_frame = None
+        self.pointer_y = 0
+        self.indicators = set()
+        self.frame_times = []
         self.set_default_size(self.width, self.height)
         self.move((screen.get_width()-self.width)//2, screen.get_height()-self.height)
         self.step = min(self.width//(len(apps)+3), 64, max(layout["STEP"], self.width//40))
@@ -67,7 +74,8 @@ class Dock(Gtk.Window):
         self.bounce = {}
         self.connect("realize", lambda win: shell.reserve(win, bottom=self.tile+self.top+self.bottom+self.margin))
         for signal in ("window-opened", "window-closed", "active-window-changed"):
-            shell.screen.connect(signal, lambda *_: self.queue_draw())
+            shell.screen.connect(signal, self.refresh_windows)
+        self.refresh_windows()
         self.ticking = False
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK |
                         Gdk.EventMask.BUTTON_PRESS_MASK)
@@ -76,26 +84,39 @@ class Dock(Gtk.Window):
         self.connect("button-press-event", self.click)
         self.connect("draw", self.paint)
 
+    def refresh_windows(self, *_):
+        current = shell.windows()
+        self.indicators = {i for i in range(len(apps)) if self.running(i, current)}
+        self.queue_draw()
+
     def animate(self):
         if not self.ticking:
+            self.last_frame = None
+            self.frame_times = []
+            pref = Path.home()/".config/biz-zoom"
+            value = pref.read_text().strip() if pref.is_file() else ""
+            self.gain = min(65,int(value))/100 if value.isdigit() and len(value)<4 else .52
             self.ticking = True
             self.add_tick_callback(self.frame)
 
     def motion(self, _, event):
         self.hover = event.x
+        self.pointer_y = event.y
         self.animate()
 
     def leave(self, *_):
         self.hover = None
         self.animate()
 
-    def running(self, i):
+    def running(self, i, current=None):
+        if current is None:
+            current = shell.windows()
         _, label, args = apps[i]
         if args[0] in ("python3", "/usr/local/bin/biz-terminal"):
-            return [w for w in shell.windows() if w.get_name() == "Bız OS · "+label]
+            return [w for w in current if w.get_name() == "Bız OS · "+label]
         if args[0] == "pcmanfm":
             return []
-        return [w for w in shell.windows() if args[0].split("-esr")[0] in (w.get_class_group_name() or "").lower()]
+        return [w for w in current if args[0].split("-esr")[0] in (w.get_class_group_name() or "").lower()]
 
     def click(self, _, event):
         if event.button not in (1, 3):
@@ -125,18 +146,27 @@ class Dock(Gtk.Window):
                 break
 
     def frame(self, _, clock):
-        moving = False
+        now = clock.get_frame_time()
+        elapsed = (now-self.last_frame)/1000000 if self.last_frame else 1/60
+        if self.last_frame and elapsed > 0:
+            self.frame_times.append(elapsed)
+        self.last_frame = now
+        moving = lib.advance(-1 if self.hover is None else self.hover, self.pointer_y, elapsed)
+        gain = min(self.gain, (self.width-len(apps)*self.step-2*self.pad-4)/(4*self.tile))
         for i, size in enumerate(self.sizes):
             center = self.width/2 + (i-(len(apps)-1)/2)*self.step
-            index = 256 if self.hover is None else min(256, round(abs(self.hover-center)*64/self.step))
-            target = self.tile*(1 + 0.52*layout["ZOOM"][index]/256)
-            if abs(target-size) > 0.15:
-                moving = True
-                self.sizes[i] += (target-size)*0.32
-            else:
-                self.sizes[i] = target
-        self.queue_draw()
-        self.ticking = moving or bool(self.bounce)
+            self.sizes[i] = self.tile*(1 + max(0, gain)*lib.zoom(center, self.tile))
+        span = min(self.width, (len(apps)+3)*self.step+2*self.pad+12)
+        self.queue_draw_area((self.width-span)//2, 0, span, self.height)
+        self.ticking = bool(moving or self.bounce)
+        if (not self.ticking or len(self.frame_times)>=240) and len(self.frame_times)>=5:
+            samples = sorted(self.frame_times)
+            mean = sum(samples)/len(samples)
+            p99 = samples[math.ceil(.99*len(samples))-1]
+            (Path.home()/".cache").mkdir(exist_ok=True)
+            (Path.home()/".cache/biz-frames").write_text(
+                f"Dock · {len(samples)} kare · {1/mean:.1f} FPS · {1000*mean:.1f} ms · p99 {1000*p99:.1f} ms")
+            self.frame_times.clear()
         return self.ticking
 
     def paint(self, _, cr):
@@ -150,17 +180,26 @@ class Dock(Gtk.Window):
         base = self.height-self.margin
         top = base-self.tile-self.top-self.bottom
         r = self.radius
+        self.texture.draw(cr, left, top, width, base-top, r)
         for j, (x, y) in enumerate(((left+width-r, top+r), (left+width-r, base-r),
                                      (left+r, base-r), (left+r, top+r))):
             cr.arc(x, y, r, (j-1)*math.pi/2, j*math.pi/2)
         cr.close_path()
         glass = cairo.LinearGradient(0, top, 0, base)
-        glass.add_color_stop_rgba(0, .87, .92, 1, .42)
-        glass.add_color_stop_rgba(1, .10, .14, .21, .58)
+        glass.add_color_stop_rgba(0, .87, .92, 1, .14)
+        glass.add_color_stop_rgba(1, .10, .14, .21, .19)
         cr.set_source(glass)
         cr.fill_preserve()
         cr.set_line_width(1.2)
-        cr.set_source_rgba(1, 1, 1, .62)
+        cr.set_source_rgba(1, 1, 1, .24)
+        cr.stroke_preserve()
+        lx, ly = lib.light(0), lib.light(1)
+        if lx >= 0:
+            span = min(width,base-top)*.5+max(width,base-top)*.18
+            highlight = cairo.RadialGradient(lx, ly, 0, lx, ly, span)
+            for t in (0,45,100):
+                highlight.add_color_stop_rgba(t/100,1,1,1,.75*layout["FALLOFF"][t]/255)
+            cr.set_source(highlight)
         cr.stroke()
         x = left+self.pad+gap/2
         self.boxes = []
@@ -175,8 +214,9 @@ class Dock(Gtk.Window):
             self.boxes.append((round(x), y, size))
             region.union(cairo.RectangleInt(round(x), y, size, size))
             Gdk.cairo_set_source_pixbuf(cr, icon(i, size), round(x), y)
-            cr.paint()
-            if self.running(i):
+            cr.rectangle(round(x), y, size, size)
+            cr.fill()
+            if i in self.indicators:
                 cr.set_source_rgba(1, 1, 1, .95)
                 cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)
                 cr.fill()

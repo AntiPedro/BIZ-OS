@@ -9,7 +9,7 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     if name in (["PHOTO_GRID"], ["KEYS"], ["TERM"]):
         pairs = line.split("=", 1)[1].rstrip(";").replace("(", "[").replace(")", "]")
         tables[name[0]] = json.loads(pairs)
-    if name and name[0] in ("METRICS", "STEP", "ZOOM", "HOP", "BAR", "LIGHTS", "PHOTO_HEADER"):
+    if name and name[0] in ("METRICS", "STEP", "ZOOM", "HOP", "BAR", "LIGHTS", "PHOTO_HEADER", "RIM", "FALLOFF"):
         tables[name[0]] = json.loads(line.split("=", 1)[1].rstrip(";"))
 assert len(tables["ZOOM"]) == 257 and len(tables["HOP"]) == 63
 assert tables["BAR"] > 0 and len(tables["METRICS"][tables["STEP"]]) == 7

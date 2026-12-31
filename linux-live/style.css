@@ -15,3 +15,16 @@ headerbar button.maximize {background-color:#28c840;}
 .gate button#digit, .gate button#op {min-width:0;min-height:0;border-radius:24px;padding:0;font-size:15pt;}
 .gate button#op {background-color:#eb8b20;}
 .gate button#op:hover {background-color:#f7ac50;}
+.gate .side button.chosen {background:#087df5;color:white;}
+.gate .heading {font-weight:700;font-size:11pt;padding:0 8px;}
+.gate .side button {min-height:24px;padding:4px 9px;}
+.gate treeview {background:#202021;color:#efeff0;}
+.gate treeview:selected {background:#087df5;}
+.gate treeview header button {background:#242426;border-radius:0;color:#aaaab0;font-size:9pt;}
+.gate entry {border:1px solid rgba(255,255,255,.12);}
+.gate flowboxchild {border-radius:9px;}
+#bar {background-color:rgba(6,12,24,.19);}
+#bar button {text-shadow:0 1px 2px rgba(0,0,0,.55);padding:0 7px;}
+menu {background:#29292c;color:white;border:1px solid #56565a;padding:6px;border-radius:12px;}
+menuitem {padding:5px 12px;border-radius:6px;}
+menuitem:hover {background:#087df5;}

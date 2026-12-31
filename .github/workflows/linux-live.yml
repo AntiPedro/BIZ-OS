@@ -16,6 +16,9 @@ jobs:
       - name: Build disposable Debian Live image
         run: |
           mkdir -p build/live
+          rustc --edition 2021 --test linux-live/glass.rs -O -o build/glass-test
+          build/glass-test
+          rustc --edition 2021 --crate-type cdylib -O linux-live/glass.rs -o build/live/glass.so
           cp -r linux-live assets/baker-beach.jpg assets/Baker-Beach.md assets/strait.png build/live/
           cp -r assets/tahoe LICENSE third_party/GoldenGate build/live/
           rustc --edition 2021 ci/golden.rs -o build/golden

@@ -81,9 +81,8 @@ shadow-offset-y = -9;
 shadow-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
 corner-radius = 13;
 rounded-corners-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
-# QEMU XRender can leave only hover damage visible after a map/unmap.
-# Recompose the full frame on updates, without opacity transitions.
-use-damage = false;
+# No opacity transitions during mapping. Only composite invalidated areas.
+use-damage = true;
 fading = false;
 """)
 (base / "gtk-3.0/gtk.css").write_text((root / "style.css").read_text())

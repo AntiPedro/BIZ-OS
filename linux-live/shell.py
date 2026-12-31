@@ -10,6 +10,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Wnck", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Wnck
 from Xlib import display, Xatom
+from glass import Strip
 
 ROOT = Path("/usr/share/biz")
 HEIGHT = json.loads((ROOT/"layout.json").read_text())["BAR"]
@@ -85,6 +86,8 @@ class Bar(Gtk.Window):
         if visual:
             self.set_visual(visual)
         self.set_default_size(self.get_screen().get_width(), HEIGHT)
+        self.strip = Strip(self, HEIGHT)
+        self.connect("draw", self.glass)
         self.move(0, 0)
         self.connect("realize", lambda win: reserve(win, top=HEIGHT))
         self.box = Gtk.Box()
@@ -109,11 +112,15 @@ class Bar(Gtk.Window):
                                              ("Saat", lambda: run("gnome-clocks"))], True)
         self.item("Ayarlar", lambda: [("Görünüm", lambda: self.open_app("settings")),
                                        ("Etkinlik", lambda: run("xfce4-taskmanager"))], True)
-        self.item("Ara", lambda: [("Uygulama ara", self.launcher)], True)
+        self.item("⌕", lambda: [("Uygulama ara", self.launcher)], True)
         screen.connect("active-window-changed", self.changed)
         self.changed()
         self.tick()
         GLib.timeout_add_seconds(5, self.tick)
+
+    def glass(self, widget, cr):
+        self.strip.draw(cr, 0, 0, self.strip.width, HEIGHT, 0)
+        return False
 
     def launcher(self):
         run("python3", str(ROOT/"dock.py"), "--apps")
@@ -126,7 +133,14 @@ class Bar(Gtk.Window):
         if win and win.is_skip_tasklist():
             return
         self.active = win
-        self.title.set_label((win.get_application().get_name() or win.get_name())[:18] if win and win.get_application() else "Masaüstü")
+        title = "Masaüstü"
+        if win:
+            title = win.get_name() or title
+            if title.startswith("Bız OS · "):
+                title = title[9:]
+            elif win.get_application():
+                title = win.get_application().get_name() or title
+        self.title.set_label(title[:20])
 
     def tick(self):
         self.clock.set_label(datetime.datetime.now().strftime("%a %d %b  %H:%M"))

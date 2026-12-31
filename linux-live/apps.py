@@ -1,5 +1,6 @@
 """Bız OS live session applications. All user content stays in the live home."""
 from pathlib import Path
+from datetime import datetime
 import json
 import subprocess
 import sys
@@ -7,7 +8,7 @@ import time
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GdkPixbuf, GLib, Gio
+from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk
 
 ROOT = Path("/usr/share/biz")
 HOME = Path.home()
@@ -25,6 +26,13 @@ def run(*args):
 
 def button(box, text, action):
     b = Gtk.Button(label=text)
+    if box.get_style_context().has_class("side"):
+        b.get_child().set_xalign(0)
+        def choose(_):
+            for other in box.get_children():
+                other.get_style_context().remove_class("chosen")
+            b.get_style_context().add_class("chosen")
+        b.connect("clicked", choose)
     b.connect("clicked", lambda _: action())
     box.pack_start(b, False, False, 0)
     return b
@@ -56,8 +64,9 @@ class App(Gtk.Window):
         self.mode = mode
         self.get_style_context().add_class("gate")
         screen = self.get_screen()
-        width = min(1250 if mode == "photos" else 940, screen.get_width()-58)
-        self.set_default_size(width, min(740, screen.get_height()-190))
+        w, h = {"photos": (1250,780), "settings": (840,690), "files": (1004,668),
+                "notes": (948,635), "reminders": (850,570)}.get(mode, (880,580))
+        self.set_default_size(min(w,screen.get_width()-58), min(h,screen.get_height()-190))
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("destroy", Gtk.main_quit)
         if mode in ("calc", "editor", "clock"):
@@ -70,7 +79,8 @@ class App(Gtk.Window):
         row = Gtk.Box(spacing=10)
         self.add(row)
         self.side = column()
-        self.side.set_size_request(162, -1)
+        sidebar = {"settings": 226, "files": 210, "notes": 202}.get(mode,162)
+        self.side.set_size_request(sidebar, -1)
         self.side.get_style_context().add_class("side")
         row.pack_start(self.side, False, False, 0)
         self.main = column()
@@ -79,7 +89,9 @@ class App(Gtk.Window):
         self.tools = Gtk.Box(spacing=6)
         self.tools.set_size_request(-1, LAYOUT["PHOTO_HEADER"])
         self.main.pack_start(self.tools, False, False, 0)
-        self.tools.add(label(NAMES[mode]))
+        self.heading = label(NAMES[mode])
+        self.heading.get_style_context().add_class("heading")
+        self.tools.add(self.heading)
         self.status = label("")
         self.main.pack_end(self.status, False, False, 0)
         if mode in ("files", "photos"):
@@ -102,12 +114,15 @@ class App(Gtk.Window):
         self.generation = 0
         self.compact = False
         self.path = HOME
-        for text, path in [("Ev", HOME), ("Masaüstü", HOME/"Desktop"),
+        self.side.add(label("Favoriler" if self.mode == "files" else "Arşiv"))
+        for text, path in [("Ev", HOME), ("Masaüstü", HOME/"Desktop"), ("Belgeler", HOME/"Documents"),
                            ("Resimler", HOME/"Pictures"), ("İndirilenler", HOME/"Downloads"),
                            ("Duvar kâğıtları", ROOT)]:
             if path.parent == HOME:
                 path.mkdir(exist_ok=True)
-            button(self.side, text, lambda p=path: self.visit(p))
+            item = button(self.side, text, lambda p=path: self.visit(p))
+            item.set_image(Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.MENU))
+            item.set_always_show_image(True)
         button(self.side, "Çöp Kutusu", lambda: run("pcmanfm", "trash:///"))
         button(self.side, "Dosya işlemleri", lambda: run("pcmanfm", self.path))
         button(self.tools, "‹", lambda: self.back(-1))
@@ -130,8 +145,68 @@ class App(Gtk.Window):
         self.connect("size-allocate", self.fit_grid)
         self.grid.set_activate_on_single_click(False)
         self.grid.connect("child-activated", lambda _, c: self.open_path(c.path))
-        scroll(self.main, self.grid)
+        self.views = Gtk.Stack()
+        self.main.pack_start(self.views, True, True, 0)
+        pane = Gtk.ScrolledWindow()
+        pane.add(self.grid)
+        self.views.add_named(pane, "grid")
+        self.model = Gtk.ListStore(str, str, str, str, str)
+        self.table = Gtk.TreeView(model=self.model)
+        for i, name in enumerate(("Ad", "Boyut", "Tür", "Değiştirilme")):
+            renderer = Gtk.CellRendererText(ypad=8)
+            col = Gtk.TreeViewColumn(name, renderer, text=i)
+            col.set_expand(i == 0)
+            col.set_resizable(True)
+            col.set_sort_column_id(i)
+            self.table.append_column(col)
+        self.table.connect("row-activated", lambda _, path, col: self.open_path(Path(self.model[path][4])))
+        pane = Gtk.ScrolledWindow()
+        pane.add(self.table)
+        self.views.add_named(pane, "list")
+        self.views.show_all()
+        self.listing = self.mode == "files"
+        button(self.tools, "☷", self.switch_view)
+        self.connect("key-press-event", self.preview)
         self.visit(ROOT if self.mode=="photos" else HOME)
+
+    def switch_view(self):
+        self.listing = not self.listing
+        self.refresh()
+
+    def preview(self, _, event):
+        if event.keyval != Gdk.KEY_space or self.query.has_focus():
+            return False
+        if self.listing:
+            model, it = self.table.get_selection().get_selected()
+            if it is None:
+                return False
+            path = Path(model[it][4])
+        else:
+            selection = self.grid.get_selected_children()
+            if not selection:
+                return False
+            path = selection[0].path
+        dialog = Gtk.Dialog(title=path.name, transient_for=self, modal=True)
+        dialog.add_button("Kapat", Gtk.ResponseType.CLOSE)
+        try:
+            if path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
+                widget = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                    str(path), min(960,self.get_screen().get_width()-100), min(630,self.get_screen().get_height()-160), True))
+            elif path.is_file():
+                with path.open("rb") as f:
+                    content = f.read(4096)
+                widget = label(content.decode("utf-8",errors="replace").replace(chr(0)," ")[:1000])
+                widget.set_max_width_chars(72)
+                widget.set_lines(20)
+            else:
+                widget = label(str(path))
+        except (OSError, GLib.Error) as err:
+            widget = label(str(err))
+        dialog.get_content_area().add(widget)
+        dialog.show_all()
+        dialog.run()
+        dialog.destroy()
+        return True
 
     def fit_grid(self, *_):
         width = min(4096, max(320, self.get_allocated_width()))
@@ -152,6 +227,7 @@ class App(Gtk.Window):
             self.refresh()
 
     def zoom(self, compact):
+        self.listing = False
         self.compact = compact
         self.fit_grid()
         self.refresh()
@@ -170,6 +246,8 @@ class App(Gtk.Window):
     def refresh(self):
         self.generation += 1
         clear(self.grid)
+        self.model.clear()
+        self.views.set_visible_child_name("list" if self.listing else "grid")
         try:
             paths = sorted((p for p in self.path.iterdir() if not p.name.startswith(".")
                             and self.query.get_text().casefold() in p.name.casefold()),
@@ -181,6 +259,8 @@ class App(Gtk.Window):
             paths = [p for p in paths if p.suffix.lower() in (".jpg", ".png", ".jpeg", ".webp") or
                      (p.is_dir() and self.path != ROOT)]
         self.status.set_text(f"{self.path}   ·   {len(paths)} öğe")
+        if self.listing:
+            self.views.set_visible_child_name("list")
         GLib.idle_add(self.populate, iter(paths), self.generation)
 
     def populate(self, paths, generation):
@@ -189,6 +269,16 @@ class App(Gtk.Window):
         p = next(paths, None)
         if p is None:
             return False
+        if self.listing:
+            try:
+                info = p.stat()
+                directory = p.is_dir()
+                self.model.append([p.name, "—" if directory else GLib.format_size(info.st_size),
+                                   "Klasör" if directory else p.suffix[1:].upper() or "Dosya",
+                                   datetime.fromtimestamp(info.st_mtime).strftime("%d %b %Y  %H:%M"), str(p)])
+            except (OSError, ValueError, OverflowError):
+                pass
+            return True
         size = 84 if self.compact else 132
         tile = column()
         tile.set_size_request(size, size)
@@ -274,20 +364,53 @@ class App(Gtk.Window):
 
     def settings(self):
         panel = column()
+        panel.set_border_width(14)
         scroll(self.main, panel)
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text("Ayarlarda ara")
+        search.set_width_chars(13)
+        self.side.add(search)
+        def search_items(entry):
+            for child in self.side.get_children():
+                if isinstance(child, Gtk.Button):
+                    child.set_visible(entry.get_text().casefold() in child.get_label().casefold())
+        search.connect("search-changed", search_items)
+
+        def wallpaper(file):
+            (HOME/".config/biz-wallpaper").write_text(file)
+            run("feh", "--no-fehbg", "--bg-fill", ROOT/file)
+
         def page(name):
             clear(panel)
-            panel.add(label(name))
+            self.heading.set_text(name)
             if name == "Duvar kâğıdı":
-                for file in ("baker-beach.jpg", "strait.png"):
+                for file in ("strait.png","baker-beach.jpg"):
                     pic = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
                         str(ROOT/file), 250, 140, True))
-                    b = button(panel, "", lambda f=file: run("feh", "--no-fehbg", "--bg-fill", ROOT/f))
+                    b = button(panel, "", lambda f=file: wallpaper(f))
                     b.set_image(pic)
                     b.set_always_show_image(True)
             elif name == "Görünüm":
+                panel.add(label("Liquid Glass"))
+                preview = button(panel, "Golden Gate", lambda: page("Duvar kâğıdı"))
+                preview.set_image_position(Gtk.PositionType.TOP)
+                preview.set_image(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                    str(ROOT/"strait.png"), 345, 175, True)))
+                preview.set_always_show_image(True)
                 button(panel, "Tema ve yazı tipi", lambda: run("lxappearance"))
                 button(panel, "Ekran çözünürlüğü", lambda: run("arandr"))
+            elif name == "Masaüstü ve Dock":
+                panel.add(label("Dock büyütmesi"))
+                scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 65, 1)
+                pref = HOME/".config/biz-zoom"
+                scale.set_value(int(pref.read_text()) if pref.exists() and pref.read_text().isdigit() else 52)
+                scale.connect("value-changed", lambda s: pref.write_text(str(round(s.get_value()))))
+                panel.add(scale)
+                def measure():
+                    stats = HOME/".cache/biz-frames"
+                    self.status.set_text(stats.read_text() if stats.is_file() else "Önce imleci Dock üzerinde hareket ettirin.")
+                button(panel, "Son Dock animasyonunu ölç", measure)
+                panel.add(label("Ölçüm yalnızca Dock çizim döngüsünü kapsar."))
             elif name == "Sistem":
                 panel.add(label("Bız OS Linux Live\nDebian 13 · Openbox\nOturum kapandığında değişiklikler kaybolur."))
                 button(panel, "Sistem izleyici", lambda: run("xfce4-taskmanager"))
@@ -296,8 +419,14 @@ class App(Gtk.Window):
                 for key, title in [("tr","Türkçe Q"), ("us","ABD")]:
                     button(panel, title, lambda k=key: run("setxkbmap", k))
             panel.show_all()
-        for name in ("Görünüm", "Duvar kâğıdı", "Klavye", "Sistem"):
-            button(self.side, name, lambda n=name: page(n))
+        for name, icon in [("Görünüm","preferences-desktop-theme"),("Masaüstü ve Dock","preferences-desktop"),
+                           ("Duvar kâğıdı","preferences-desktop-wallpaper"),("Klavye","input-keyboard"),
+                           ("Sistem","computer")]:
+            b = button(self.side, name, lambda n=name: page(n))
+            b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON))
+            b.set_always_show_image(True)
+            if name == "Görünüm":
+                b.get_style_context().add_class("chosen")
         page("Görünüm")
 
     def media(self):
