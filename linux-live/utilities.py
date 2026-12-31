@@ -79,21 +79,29 @@ def terminal(win):
         result = Gdk.RGBA()
         result.parse(f"#{n:06x}")
         return result
-    view.set_colors(color(fg), color(bg), [])
+    view.set_color_foreground(color(fg))
+    view.set_color_background(color(bg))
     view.set_font(Pango.FontDescription("DejaVu Sans Mono 11"))
     view.set_scrollback_lines(8000)
     view.set_size(86, 25)
     view.set_margin_start(x)
     view.set_margin_top(y)
     view.connect("child-exited", lambda *_: win.destroy())
-    args = (Vte.PtyFlags.DEFAULT, str(Path.home()), ["/bin/bash"], None,
-            GLib.SpawnFlags.DEFAULT, None, None)
-    try:
-        ok, _ = view.spawn_sync(*args)
-    except TypeError:
-        ok, _ = view.spawn_sync(*args, None)
-    if not ok:
-        raise RuntimeError("Terminal shell did not start")
+    def started(widget, pid, error, *_):
+        if error or pid < 0:
+            view.feed(("Bash başlatılamadı: " + str(error)).encode())
+        elif widget:
+            widget.grab_focus()
+
+    def start(widget):
+        # Launch once, with a mapped terminal and its final PTY dimensions.
+        widget.disconnect(handler)
+        widget.grab_focus()
+        widget.spawn_async(Vte.PtyFlags.DEFAULT, str(Path.home()), ["/bin/bash"],
+                           None, GLib.SpawnFlags.DEFAULT, None, None, -1,
+                           None, started, None)
+
+    handler = view.connect("map", start)
     def shortcut(_, event):
         mask = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
         if event.state & mask == mask:

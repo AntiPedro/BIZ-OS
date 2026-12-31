@@ -119,6 +119,21 @@ try:
                 break
         else:
             raise RuntimeError("No window for "+title)
+        if title == "vte":
+            # A blank VTE widget or error dialog must not count as a working shell.
+            # seq 100 prints enough lines to fill the terminal, also on Turkish Q.
+            for char in ("s", "e", "q", "spc", "1", "0", "0", "ret"):
+                command("human-monitor-command", **{"command-line": "sendkey "+char+" 50"})
+                time.sleep(0.2)
+            for _ in range(10):
+                time.sleep(1)
+                output = capture("vte-output")
+                changed = ImageChops.difference(after, output).convert("L")
+                changed = changed.crop((0, h//2-140, w//2, h//2+140))
+                if sum(changed.histogram()[45:]) > 400:
+                    break
+            else:
+                raise RuntimeError("VTE did not render shell output")
         key("alt-f4")
         for _ in range(12):
             if difference(before, capture("returned"), (w//4, h//4, 3*w//4, 3*h//4)) < 10:
