@@ -90,8 +90,8 @@ pub(super) fn capture(c: &Canvas<'_>, fs: &mut RamFs) -> String {
 fn unpack(data: &[u8]) -> Option<Vec<u8>> {
     let body = data.strip_prefix(b"BZR1")?;
     let mut result = Vec::new();
-    let pairs = body.chunks_exact(2);
-    if !pairs.remainder().is_empty() {
+    let (pairs, remainder) = body.as_chunks::<2>();
+    if !remainder.is_empty() {
         return None;
     }
     for pair in pairs {
