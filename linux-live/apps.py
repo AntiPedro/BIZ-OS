@@ -14,7 +14,8 @@ HOME = Path.home()
 DATA = HOME / ".local/share/biz"
 DATA.mkdir(parents=True, exist_ok=True)
 LAYOUT = json.loads((ROOT/"layout.json").read_text())
-NAMES = dict(files="Dosyalar", photos="Fotoğraflar", settings="Sistem Ayarları",
+NAMES = dict(calc="Hesap Makinesi", editor="Metin Düzenleyici", clock="Saat",
+             files="Dosyalar", photos="Fotoğraflar", settings="Sistem Ayarları",
              notes="Notlar", reminders="Hatırlatıcılar", media="Medya", help="Kısayollar")
 
 
@@ -59,6 +60,13 @@ class App(Gtk.Window):
         self.set_default_size(width, min(740, screen.get_height()-190))
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("destroy", Gtk.main_quit)
+        if mode in ("calc", "editor", "clock"):
+            from utilities import Calculator, Editor, clock
+            w, h = {"calc": (230, 399), "editor": (800, 520), "clock": (360, 430)}[mode]
+            self.set_default_size(w, h)
+            self.set_resizable(mode == "editor")
+            self.add({"calc": Calculator, "editor": lambda: Editor(self), "clock": clock}[mode]())
+            return
         row = Gtk.Box(spacing=10)
         self.add(row)
         self.side = column()

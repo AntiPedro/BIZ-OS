@@ -62,8 +62,8 @@ keyboard = tree.find(ns+"keyboard")
 for key, command in {
     "W-space": "dock.py --apps", "W-e": "apps.py files", "W-p": "apps.py photos",
     "W-n": "apps.py notes", "W-a": "apps.py settings", "W-Tab": "shell.py --overview",
-    "W-t": "/usr/local/bin/biz-terminal", "W-c": "utilities.py calc",
-    "W-d": "utilities.py editor", "W-k": "utilities.py clock",
+    "W-t": "/usr/local/bin/biz-terminal", "W-c": "apps.py calc",
+    "W-d": "apps.py editor", "W-k": "apps.py clock",
 }.items():
     for old in keyboard.findall(ns+"keybind"):
         if old.get("key") == key:

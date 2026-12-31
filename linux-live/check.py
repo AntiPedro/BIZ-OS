@@ -1,6 +1,9 @@
 """CI only. A temporary home in the image-building chroot, without a real display."""
 from pathlib import Path
-from apps import App
+import subprocess
+import sys
+import time
+from apps import App, NAMES, ROOT
 from utilities import Calculator, Editor, Gtk
 
 calc = Calculator()
@@ -40,4 +43,24 @@ for _ in range(100):
         break
     Gtk.main_iteration_do(False)
 assert len(photos.grid.get_children()) >= 2
+# Exercise the installed entry point, not just the embedded widget.
+for mode in ("calc", "editor", "clock"):
+    process = subprocess.Popen([sys.executable, str(ROOT/"apps.py"), mode])
+    try:
+        for _ in range(60):
+            if process.poll() is not None:
+                raise RuntimeError(f"{mode} exited with {process.returncode}")
+            result = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid",
+                                     str(process.pid)], capture_output=True, text=True)
+            if any(subprocess.check_output(["xdotool", "getwindowname", xid], text=True).strip()
+                   == "Bız OS · "+NAMES[mode] for xid in result.stdout.split()):
+                print("Mapped:", mode, flush=True)
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError(f"{mode} did not map its window")
+    finally:
+        if process.poll() is None:
+            process.terminate()
+        process.wait(timeout=5)
 print("Bız OS GTK checks passed", flush=True)

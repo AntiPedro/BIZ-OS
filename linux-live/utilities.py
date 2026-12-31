@@ -5,7 +5,6 @@ import json
 import operator
 from pathlib import Path
 import subprocess
-import sys
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -183,17 +182,3 @@ def clock():
     button.connect("clicked", lambda _: subprocess.Popen(["gnome-clocks"]))
     box.add(button)
     return box
-
-
-if __name__ == "__main__":
-    mode = sys.argv[1]
-    name = {"editor":"Metin Düzenleyici","calc":"Hesap Makinesi","clock":"Saat"}[mode]
-    window = Gtk.Window(title="Bız OS · "+name)
-    window.get_style_context().add_class("gate")
-    window.set_position(Gtk.WindowPosition.CENTER)
-    window.connect("destroy", Gtk.main_quit)
-    window.set_resizable(mode not in ("calc", "clock"))
-    window.add({"editor": lambda: Editor(window),
-                "calc": Calculator, "clock": clock}[mode]())
-    window.show_all()
-    Gtk.main()
