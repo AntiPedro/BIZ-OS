@@ -908,9 +908,9 @@ def main():
                     print(result,file=out)
                 return
             if sys.argv[-1].endswith("file=build/scheduler.iso"):
-                for marker in ("ARCHIVE CHECK OK","IMAGE CHECK OK","PAINT ROUNDTRIP OK","CALC CHECK OK", "SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
+                for marker in ("ARCHIVE CHECK OK","IMAGE CHECK OK","AA COVERAGE OK","PAINT ROUNDTRIP OK","CALC CHECK OK", "SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
                                "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK",
-                               "WEIGHTED SLICE OK", "MAILBOX FIFO OK", "PREEMPT IRQ OK", "PID LIFECYCLE OK",
+                               "WEIGHTED SLICE OK", "IPC LIMIT WRAP OK", "MAILBOX FIFO OK", "PREEMPT IRQ OK", "PID LIFECYCLE OK",
                                "RING3 SYSCALL ISOLATION OK", "USER FAULT RECOVERY OK",
                                "BIZ VALIDATION OK", "BIZ RING3 EXIT 55 OK"):
                     if marker not in boot:

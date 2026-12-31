@@ -146,6 +146,17 @@ user_begin:
     int 0x80
     cmp rax, -11
     jne .Lbad_user
+    mov edi, 3
+    mov eax, 8
+    int 0x80
+    test rax, rax
+    jne .Lbad_user
+    mov eax, 7
+    int 0x80
+    mov edx, 3
+    shl rdx, 32
+    cmp rax, rdx
+    jne .Lbad_user
     mov eax, 99
     int 0x80
     cmp rax, -38

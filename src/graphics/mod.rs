@@ -4,6 +4,7 @@ pub mod cursor;
 pub mod font;
 pub mod framebuffer;
 mod primitives;
+pub(crate) use primitives::aa_line;
 mod text;
 pub(crate) mod virtio_gpu;
 

@@ -23,56 +23,80 @@ impl Canvas<'_> {
         self.fill(Rect::new(r.right() - 1, r.y, 1, r.h), color);
     }
 
-    pub fn line(&mut self, mut a: (i32, i32), mut b: (i32, i32), color: u32) {
-        // Restrict the major axis before interpolation, even for extreme endpoints.
-        let steep = a.1.abs_diff(b.1) > a.0.abs_diff(b.0);
-        if steep {
-            a = (a.1, a.0);
-            b = (b.1, b.0)
-        }
-        if a.0 > b.0 {
-            core::mem::swap(&mut a, &mut b)
-        }
-        let limit = if steep { self.bounds.h } else { self.bounds.w };
-        let dx = (i128::from(b.0) - i128::from(a.0)).max(1);
-        let dy = i128::from(b.1) - i128::from(a.1);
-        for x in a.0.max(0)..=b.0.min(limit - 1) {
-            let y = (i128::from(a.1) + (i128::from(x) - i128::from(a.0)) * dy / dx) as i32;
-            if steep {
-                self.pixel(y, x, color)
-            } else {
-                self.pixel(x, y, color)
-            }
-        }
+    pub fn line(&mut self, a: (i32, i32), b: (i32, i32), color: u32) {
+        aa_line(self.clip, a, b, |x, y, alpha| {
+            self.blend(x, y, color, alpha)
+        });
     }
 
     pub fn circle(&mut self, cx: i32, cy: i32, radius: u16, color: u32) {
-        let (mut x, mut y) = (i32::from(radius), 0);
-        let mut error = 1 - x;
-        while x >= y {
-            for (dx, dy) in [
-                (x, y),
-                (y, x),
-                (-y, x),
-                (-x, y),
-                (-x, -y),
-                (-y, -x),
-                (y, -x),
-                (x, -y),
-            ] {
-                self.pixel(cx.saturating_add(dx), cy.saturating_add(dy), color);
-            }
-            y += 1;
-            if error < 0 {
-                error += 2 * y + 1
-            } else {
-                x -= 1;
-                error += 2 * (y - x) + 1
+        if radius == 0 {
+            self.pixel(cx, cy, color);
+            return;
+        }
+        // Scan only the thin annulus. Wider integer math keeps extreme centers safe.
+        let r = i64::from(radius);
+        let top = i64::from(cy);
+        let left = i64::from(cx);
+        for y in
+            i64::from(self.clip.y).max(top - r)..=i64::from(self.clip.bottom() - 1).min(top + r)
+        {
+            let dy2 = (y - top).pow(2);
+            let lo = ((r - 1).pow(2) - dy2).max(0).isqrt();
+            let hi = ((r + 1).pow(2) - dy2).isqrt();
+            for (start, end) in [(left - hi, left - lo.max(1)), (left + lo, left + hi)] {
+                for x in
+                    start.max(i64::from(self.clip.x))..=end.min(i64::from(self.clip.right() - 1))
+                {
+                    let distance = (((x - left).pow(2) + dy2) * 65536).isqrt();
+                    let alpha = (256 - (distance - r * 256).abs()).clamp(0, 255);
+                    self.blend(x as i32, y as i32, color, alpha as u8);
+                }
             }
         }
     }
 
     pub fn text(&mut self, x: i32, y: i32, text: &str, color: u32) {
         font::draw(self, x, y, text, color, font::Face::Title)
+    }
+}
+
+// Split coverage between neighboring pixels, clipping before iteration.
+// Euclidean division also handles descending lines at the viewport edge.
+pub(crate) fn aa_line(
+    clip: Rect,
+    mut a: (i32, i32),
+    mut b: (i32, i32),
+    mut emit: impl FnMut(i32, i32, u8),
+) {
+    let steep = a.1.abs_diff(b.1) > a.0.abs_diff(b.0);
+    if steep {
+        a = (a.1, a.0);
+        b = (b.1, b.0);
+    }
+    if a.0 > b.0 {
+        core::mem::swap(&mut a, &mut b);
+    }
+    let (start, end) = if steep {
+        (clip.y, clip.bottom())
+    } else {
+        (clip.x, clip.right())
+    };
+    let span = (i128::from(b.0) - i128::from(a.0)).max(1);
+    let rise = i128::from(b.1) - i128::from(a.1);
+    for x in a.0.max(start)..=b.0.min(end.saturating_sub(1)) {
+        let n = (i128::from(x) - i128::from(a.0)) * rise;
+        let y = i128::from(a.1) + n.div_euclid(span);
+        let frac = ((n.rem_euclid(span) * 255 + span / 2) / span) as u8;
+        for (v, alpha) in [(y, 255 - frac), (y + 1, frac)] {
+            if alpha == 0 {
+                continue;
+            }
+            let v = v as i32;
+            let (px, py) = if steep { (v, x) } else { (x, v) };
+            if clip.contains(px, py) {
+                emit(px, py, alpha);
+            }
+        }
     }
 }

@@ -46,3 +46,10 @@ uninstall factor.biz
 - Her süreç en çok sekiz sözcük bekletebilir. Çağrılar beklemez. Gönderen kimliği doğrulanmadığından iletiler yetki kanıtı olarak kullanılamaz.
 
 `priority PID 1` varsayılan zaman dilimini geri yükler. En büyük ağırlık 4’tür. Bu ayar tek işlemcideki kesme dilimlerini etkiler.
+
+### Mesaj kuyruğu
+
+- Çağrı 7 kendi kuyruğunun bekleyen mesaj sayısını EAX içinde ve sınırını RAX üst 32 bitinde döndürür.
+- Çağrı 8 kendi sınırını RDI ile 1–8 arasında ayarlar. Başarı 0, geçersiz değer -22, bekleyen mesaj sayısından küçük sınır -16 döndürür. Mesajlar korunur. Yeni süreçlerin varsayılan sınırı 8'dir.
+
+Tasarımda [XNU port durum alanları](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/port.h) incelendi. Bız OS süreç başına tek kuyruk kullanır. Mach port hakları ve Mach ABI uyumluluğu yoktur.

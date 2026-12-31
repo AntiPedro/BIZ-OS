@@ -39,6 +39,8 @@ struct Slot {
     remaining: u8,
     inbox: [u32; 8],
     pending: usize,
+    head: usize,
+    limit: usize,
     pid: u64,
     kind: Kind,
     state: State,
@@ -50,11 +52,26 @@ struct Slot {
     name: [u8; 40],
 }
 impl Slot {
+    fn queue_status(&self) -> u64 {
+        ((self.limit as u64) << 32) | self.pending as u64
+    }
+    fn set_limit(&mut self, limit: u64) -> u64 {
+        if !(1..=self.inbox.len() as u64).contains(&limit) {
+            return (-22i64) as u64;
+        }
+        if limit < self.pending as u64 {
+            return (-16i64) as u64;
+        }
+        self.limit = limit as usize;
+        0
+    }
     fn send(&mut self, value: u32) -> u64 {
-        if self.pending == self.inbox.len() {
+        if self.pending >= self.limit {
             return (-11i64) as u64;
         }
-        self.inbox[self.pending] = value;
+        // Index by physical capacity so resizing never reorders queued words.
+        let tail = (self.head + self.pending) % self.inbox.len();
+        self.inbox[tail] = value;
         self.pending += 1;
         0
     }
@@ -62,8 +79,8 @@ impl Slot {
         if self.pending == 0 {
             return (-11i64) as u64;
         }
-        let value = self.inbox[0];
-        self.inbox.copy_within(1..self.pending, 0);
+        let value = self.inbox[self.head];
+        self.head = (self.head + 1) % self.inbox.len();
         self.pending -= 1;
         u64::from(value)
     }
@@ -73,6 +90,8 @@ const EMPTY: Slot = Slot {
     remaining: 0,
     inbox: [0; 8],
     pending: 0,
+    head: 0,
+    limit: 8,
     pid: 0,
     kind: Kind::Kernel,
     state: State::Exited,
@@ -258,6 +277,8 @@ extern "C" fn biz_syscall(frame: *mut [u64; 20]) -> usize {
                 None => (-3i64) as u64,
             },
             6 => t.slots[i].receive(),
+            7 => t.slots[i].queue_status(),
+            8 => t.slots[i].set_limit(regs[8]),
             _ => (-38i64) as u64,
         };
         0
@@ -541,6 +562,20 @@ pub fn check() {
             core::hint::spin_loop();
         }
     }
+    let mut ring = EMPTY;
+    assert_eq!(ring.set_limit(0), (-22i64) as u64);
+    assert_eq!(ring.set_limit(9), (-22i64) as u64);
+    assert_eq!(ring.set_limit(2), 0);
+    assert_eq!(ring.send(0), 0);
+    for v in 1..32 {
+        assert_eq!(ring.send(v), 0);
+        assert_eq!(ring.set_limit(1), (-16i64) as u64);
+        assert_eq!(ring.queue_status(), (2u64 << 32) | 2);
+        assert_eq!(ring.send(42), (-11i64) as u64);
+        assert_eq!(ring.receive(), u64::from(v - 1));
+    }
+    assert_eq!(ring.receive(), 31);
+    crate::serial::send("IPC LIMIT WRAP OK\n");
     let mut mailbox = EMPTY;
     for v in 0..8 {
         assert_eq!(mailbox.send(v), 0);

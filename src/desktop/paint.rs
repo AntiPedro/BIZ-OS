@@ -70,12 +70,11 @@ impl Paint {
         let (u, v) = self.last?;
         let x = ((x - a.x) / s).clamp(0, W - 1);
         let y = ((y - a.y) / s).clamp(0, H - 1);
-        let steps = (x - u).abs().max((y - v).abs()).max(1);
-        for i in 0..=steps {
-            let px = u + (x - u) * i / steps;
-            let py = v + (y - v) * i / steps;
-            self.pixels[(py * W + px) as usize] = PALETTE[self.color];
-        }
+        let ink = PALETTE[self.color];
+        crate::graphics::aa_line(Rect::new(0, 0, W, H), (u, v), (x, y), |px, py, alpha| {
+            let dest = &mut self.pixels[(py * W + px) as usize];
+            *dest = crate::graphics::color::mix(*dest, ink, alpha);
+        });
         self.last = Some((x, y));
         Some(Rect::new(
             a.x + u.min(x) * s,
@@ -124,6 +123,19 @@ impl Paint {
 #[cfg(feature = "scheduler-tests")]
 pub(super) fn check() {
     use crate::vfs::{Vfs, ROOT};
+    let clip = Rect::new(0, 0, 3, 3);
+    let mut coverage = [0u8; 9];
+    crate::graphics::aa_line(clip, (2, 0), (0, 1), |x, y, a| {
+        coverage[(3 * y + x) as usize] = a
+    });
+    assert_eq!(coverage, [0, 127, 255, 255, 128, 0, 0, 0, 0]);
+    let mut count = 0;
+    crate::graphics::aa_line(clip, (1, i32::MIN), (1, i32::MAX), |x, y, a| {
+        assert_eq!((x, y, a), (1, count, 255));
+        count += 1;
+    });
+    assert_eq!(count, 3);
+    crate::serial::send("AA COVERAGE OK\n");
     let mut paint = Paint::default();
     let r = Rect::new(0, 0, 510, 438);
     let (a, _) = paper(r);

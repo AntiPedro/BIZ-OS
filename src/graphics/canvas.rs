@@ -768,16 +768,22 @@ impl Canvas<'_> {
                 let dy = radius - (y - r.y).min(r.bottom() - 1 - y);
                 let mut opacity = alpha;
                 if dx > 0 && dy > 0 {
-                    // Sample just the curved boundary at subpixel centers.
-                    let mut n = 0;
-                    for a in [1, 3, 5, 7] {
-                        for b in [1, 3, 5, 7] {
-                            n += u32::from(
-                                (8 * dx - a).pow(2) + (8 * dy - b).pow(2) <= (8 * radius).pow(2),
-                            );
-                        }
+                    // Only boundary pixels need the 8x8 coverage grid.
+                    let rr = radius * radius;
+                    if (dx - 1).pow(2) + (dy - 1).pow(2) >= rr {
+                        continue;
                     }
-                    opacity = ((u32::from(alpha) * n + 8) / 16) as u8;
+                    if dx * dx + dy * dy > rr {
+                        let mut n = 0;
+                        for a in (1..16).step_by(2) {
+                            for b in (1..16).step_by(2) {
+                                n += u32::from(
+                                    (16 * dx - a).pow(2) + (16 * dy - b).pow(2) <= 256 * rr,
+                                );
+                            }
+                        }
+                        opacity = ((u32::from(alpha) * n + 32) / 64) as u8;
+                    }
                 }
                 self.blend(x, y, color, opacity)
             }
