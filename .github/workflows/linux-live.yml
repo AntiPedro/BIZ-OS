@@ -17,6 +17,10 @@ jobs:
         run: |
           mkdir -p build/live
           cp -r linux-live assets/baker-beach.jpg assets/Baker-Beach.md build/live/
+          cp -r assets/tahoe LICENSE third_party/GoldenGate build/live/
+          rustc --edition 2021 ci/golden.rs -o build/golden
+          build/golden > build/live/layout.rs
+          python3 linux-live/layout.py build/live/layout.rs > build/live/layout.json
           docker run --rm --privileged -v "$PWD/build/live:/work" -w /work debian:trixie-slim bash linux-live/build.sh
       - name: Boot offline with UEFI and exercise desktop
         run: |

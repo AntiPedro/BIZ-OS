@@ -15,15 +15,18 @@ cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
+python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom
 pcmanfm mousepad firefox-esr xterm galculator htop scrot
 EOF
 root=config/includes.chroot
 home=$root/etc/skel
 mkdir -p "$root/usr/share/biz" "$home/.config/openbox" "$home/.config/gtk-3.0" "$root/etc/lightdm/lightdm.conf.d"
 cp ../baker-beach.jpg ../Baker-Beach.md "$root/usr/share/biz/"
+cp -r ../tahoe ../LICENSE ../GoldenGate ../layout.json ../linux-live/dock.py "$root/usr/share/biz/"
 cp ../linux-live/autostart "$home/.config/openbox/"
 chmod +x "$home/.config/openbox/autostart"
 cp ../linux-live/*.tint2rc "$home/.config/"
+sed -i "s/^panel_size = 100% .*/panel_size = 100% $(sed -n 's/^pub const BAR:i32=\([0-9]*\);/\1/p' ../layout.rs)/" "$home/.config/top.tint2rc"
 mkdir -p "$root/usr/local/share/applications"
 while read -r cmd icon label; do
   entry="/usr/local/share/applications/biz-$cmd.desktop"
@@ -61,5 +64,20 @@ sed '/<keyboard>/a\
 grep -q 'C-A-t' /etc/skel/.config/openbox/rc.xml
 HOOK
 chmod +x config/hooks/live/0900-biz.hook.chroot
+cat > config/hooks/live/0990-boot.hook.binary <<'HOOK'
+#!/bin/sh
+set -eu
+# Apply after live-build generates GRUB menus and before ISO creation.
+cfg=binary/boot/grub/grub.cfg
+test -s "$cfg"
+cat >> "$cfg" <<'GRUB'
+
+set default=0
+set timeout_style=menu
+set timeout=3
+GRUB
+HOOK
+chmod +x config/hooks/live/0990-boot.hook.binary
 lb build
+grep -qx 'set timeout=3' binary/boot/grub/grub.cfg
 cp live-image-amd64.hybrid.iso ../biz-linux.iso

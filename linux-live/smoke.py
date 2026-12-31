@@ -1,5 +1,6 @@
 """Offline UEFI boot. Only the disposable firmware variables are writable."""
 import json
+from pathlib import Path
 import shutil
 import subprocess
 import time
@@ -56,6 +57,24 @@ try:
             break
     else:
         raise RuntimeError("Missing desktop, top bar or dock")
+    # Look for the actual blue Finder artwork at its generated slot.
+    # The fallback panel uses Papirus and has only six launchers.
+    layout = json.loads(Path("layout.json").read_text())
+    step = min(80, max(layout["STEP"], w//29))
+    size, _, bottom, _, margin, _, _ = layout["METRICS"][step]
+    icon = Image.open("tahoe/Finder.png").convert("RGBA").resize((size, size))
+    mask = icon.getchannel("A").point(lambda a: 255 if a > 240 else 0)
+    assert mask.getbbox()
+    x = round(w/2 - 3*step - size/2)
+    y = h - margin - bottom - size
+    for _ in range(12):
+        time.sleep(1)
+        crop = capture("desktop").crop((x, y, x+size, y+size))
+        diff = ImageChops.difference(crop, icon.convert("RGB"))
+        if max(ImageStat.Stat(diff, mask).mean) < 30:
+            break
+    else:
+        raise RuntimeError("Golden Gate Dock icon missing or misplaced")
     command("human-monitor-command", **{"command-line": "sendkey ctrl-alt-t"})
     for _ in range(15):
         time.sleep(2)
