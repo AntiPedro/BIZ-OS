@@ -28,7 +28,7 @@ apps = [
     ("Clock", "Saat", ["python3", str(ROOT/"utilities.py"), "clock"]),
     ("Photos", "Fotoğraflar", ["python3", str(ROOT/"apps.py"), "photos"]),
     ("Music", "Medya", ["python3", str(ROOT/"apps.py"), "media"]),
-    ("Terminal", "Terminal", ["python3", str(ROOT/"utilities.py"), "terminal"]),
+    ("Terminal", "Terminal", ["/usr/local/bin/biz-terminal"]),
     ("Activity Monitor", "Görevler", ["xfce4-taskmanager"]),
     ("Settings", "Sistem Ayarları", ["python3", str(ROOT/"apps.py"), "settings"]),
     ("trashempty@2x", "Çöp Kutusu", ["pcmanfm", "trash:///"]),
@@ -91,7 +91,7 @@ class Dock(Gtk.Window):
 
     def running(self, i):
         _, label, args = apps[i]
-        if args[0] == "python3":
+        if args[0] in ("python3", "/usr/local/bin/biz-terminal"):
             return [w for w in shell.windows() if w.get_name() == "Bız OS · "+label]
         if args[0] == "pcmanfm":
             return []

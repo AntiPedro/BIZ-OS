@@ -11,7 +11,7 @@ Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca
 | shell/menubar | BAR yüksekliği. Dosya ve pencere menüleri, X11 kısayolları. Uygulamaların kendi tüm menülerini dışa aktarmıyor |
 | janelas | LIGHTS paletinden Openbox başlık düğmeleri ve maskeler. GTK istemci dekorasyonları ayrı stil kullanır. GTK4 ve özel başlık çubukları aynı olmayabilir |
 | fotos | PHOTO_GRID sütunları ve PHOTO_HEADER yüksekliği. Yerel dizin görünümü, küçük resimler ve Ristretto önizlemesi |
-| terminal, calculadora | TERM ve KEYS tabloları. VTE ve dört işlem. Bilimsel hesaplama yok |
+| terminal, calculadora | TERM ve KEYS tabloları. Xfce Terminal (VTE) ile Bash ve dört işlem. Bilimsel hesaplama yok |
 | finder, ajustes | GTK gezinme, arama, klasörler ve ayarlar. Dosya yönetiminin kalan işlemleri PCManFM ile yapılır |
 | notas, lembretes, textedit | UTF-8 metin, oturumluk notlar ve işaretlenebilir liste. Zamanlanmış bildirim yok |
 | relogio, calendario, musica, quicktime | Saat, GTK takvimi ve yerel medya seçimi. Alarm ve takvim için GNOME, oynatma için mpv |

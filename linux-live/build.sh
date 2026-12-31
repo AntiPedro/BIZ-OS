@@ -19,7 +19,7 @@ xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom
 pcmanfm mousepad firefox-esr xterm galculator htop scrot
-gir1.2-wnck-3.0 gir1.2-vte-2.91 python3-xlib xdotool x11-utils
+gir1.2-wnck-3.0 xfce4-terminal python3-xlib xdotool x11-utils
 mpv file-roller evince ristretto xfce4-taskmanager gnome-contacts
 gnome-clocks gnome-calendar cheese gnome-maps gnome-weather
 synaptic baobab deja-dup zenity fonts-inter arandr xvfb xauth
@@ -55,7 +55,7 @@ cat > "$home/.config/openbox/menu.xml" <<'EOF'
   <menu id="root-menu" label="Bız OS">
     <item label="Bız OS Hakkında"><action name="Execute"><command>python3 /usr/share/biz/dock.py --about</command></action></item>
     <item label="Dosyalar"><action name="Execute"><command>python3 /usr/share/biz/apps.py files</command></action></item>
-    <item label="Terminal"><action name="Execute"><command>python3 /usr/share/biz/utilities.py terminal</command></action></item>
+    <item label="Terminal"><action name="Execute"><command>/usr/local/bin/biz-terminal</command></action></item>
     <item label="Görünüm"><action name="Execute"><command>python3 /usr/share/biz/apps.py settings</command></action></item>
     <item label="Görevler"><action name="Execute"><command>xterm -e htop</command></action></item>
     <item label="Kapat"><action name="Execute"><command>systemctl poweroff</command></action></item>
@@ -72,6 +72,8 @@ sed '/<keyboard>/a\
   /etc/xdg/openbox/rc.xml > /etc/skel/.config/openbox/rc.xml
 grep -q 'C-A-t' /etc/skel/.config/openbox/rc.xml
 python3 /usr/share/biz/theme.py
+command -v xfce4-terminal
+test -x /usr/local/bin/biz-terminal
 python3 -m compileall -q -x '/check.py$' /usr/share/biz
 tmp_home=$(mktemp -d)
 HOME="$tmp_home" LANG=C.UTF-8 xvfb-run -a python3 /usr/share/biz/check.py

@@ -6,6 +6,19 @@ import xml.etree.ElementTree as ET
 root = Path("/usr/share/biz")
 layout = json.loads((root / "layout.json").read_text())
 base = Path("/etc/skel/.config")
+launcher = Path("/usr/local/bin/biz-terminal")
+launcher.parent.mkdir(exist_ok=True, parents=True)
+launcher.write_text("""#!/bin/sh
+exec /usr/bin/xfce4-terminal --disable-server --hide-menubar --hide-toolbar --geometry=86x25 --title='Bız OS · Terminal' --working-directory="$HOME" --execute /bin/bash -i
+""")
+launcher.chmod(0o755)
+channel = ET.Element("channel", name="xfce4-terminal", version="1.0")
+for prop, value in zip(("color-background", "color-foreground"), layout["TERM"][:2]):
+    ET.SubElement(channel, "property", name=prop, type="string", value=f"#{value:06x}")
+ET.SubElement(channel, "property", name="color-use-theme", type="bool", value="false")
+conf = base / "xfce4/xfconf/xfce-perchannel-xml"
+conf.mkdir(parents=True, exist_ok=True)
+ET.ElementTree(channel).write(conf/"xfce4-terminal.xml", encoding="utf-8", xml_declaration=True)
 theme = Path("/usr/share/themes/BizGate/openbox-3")
 theme.mkdir(parents=True, exist_ok=True)
 rules = [
@@ -49,7 +62,7 @@ keyboard = tree.find(ns+"keyboard")
 for key, command in {
     "W-space": "dock.py --apps", "W-e": "apps.py files", "W-p": "apps.py photos",
     "W-n": "apps.py notes", "W-a": "apps.py settings", "W-Tab": "shell.py --overview",
-    "W-t": "utilities.py terminal", "W-c": "utilities.py calc",
+    "W-t": "/usr/local/bin/biz-terminal", "W-c": "utilities.py calc",
     "W-d": "utilities.py editor", "W-k": "utilities.py clock",
 }.items():
     for old in keyboard.findall(ns+"keybind"):
@@ -57,7 +70,7 @@ for key, command in {
             keyboard.remove(old)
     binding = ET.SubElement(keyboard, ns+"keybind", key=key)
     action = ET.SubElement(binding, ns+"action", name="Execute")
-    ET.SubElement(action, ns+"command").text = "python3 /usr/share/biz/"+command
+    ET.SubElement(action, ns+"command").text = command if command.startswith("/") else "python3 /usr/share/biz/"+command
 tree.write(path, encoding="utf-8", xml_declaration=True)
 (base / "picom.conf").write_text("""
 shadow = true;

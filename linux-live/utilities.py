@@ -69,54 +69,6 @@ class Calculator(Gtk.Fixed):
         text = self.value.replace(".", ",")
         self.display.set_markup(f'<span size="{"xx-large" if len(text)<10 else "large"}">{text}</span>')
 
-
-def terminal(win):
-    gi.require_version("Vte", "2.91")
-    from gi.repository import Vte
-    view = Vte.Terminal()
-    bg, fg, x, y = layout["TERM"]
-    def color(n):
-        result = Gdk.RGBA()
-        result.parse(f"#{n:06x}")
-        return result
-    view.set_color_foreground(color(fg))
-    view.set_color_background(color(bg))
-    view.set_font(Pango.FontDescription("DejaVu Sans Mono 11"))
-    view.set_scrollback_lines(8000)
-    view.set_size(86, 25)
-    view.set_margin_start(x)
-    view.set_margin_top(y)
-    view.connect("child-exited", lambda *_: win.destroy())
-    def started(widget, pid, error, *_):
-        if error or pid < 0:
-            view.feed(("Bash başlatılamadı: " + str(error)).encode())
-        elif widget:
-            widget.grab_focus()
-
-    def start(widget):
-        # Launch once, with a mapped terminal and its final PTY dimensions.
-        widget.disconnect(handler)
-        widget.grab_focus()
-        widget.spawn_async(Vte.PtyFlags.DEFAULT, str(Path.home()), ["/bin/bash"],
-                           None, GLib.SpawnFlags.DEFAULT, None, None, -1,
-                           None, started, None)
-
-    handler = view.connect("map", start)
-    def shortcut(_, event):
-        mask = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
-        if event.state & mask == mask:
-            key = Gdk.keyval_name(event.keyval).lower()
-            if key == "c":
-                view.copy_clipboard_format(Vte.Format.TEXT)
-                return True
-            if key == "v":
-                view.paste_clipboard()
-                return True
-        return False
-    view.connect("key-press-event", shortcut)
-    return view
-
-
 class Editor(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
@@ -235,13 +187,13 @@ def clock():
 
 if __name__ == "__main__":
     mode = sys.argv[1]
-    name = {"editor":"Metin Düzenleyici","terminal":"Terminal","calc":"Hesap Makinesi","clock":"Saat"}[mode]
+    name = {"editor":"Metin Düzenleyici","calc":"Hesap Makinesi","clock":"Saat"}[mode]
     window = Gtk.Window(title="Bız OS · "+name)
     window.get_style_context().add_class("gate")
     window.set_position(Gtk.WindowPosition.CENTER)
     window.connect("destroy", Gtk.main_quit)
     window.set_resizable(mode not in ("calc", "clock"))
-    window.add({"editor": lambda: Editor(window), "terminal": lambda: terminal(window),
+    window.add({"editor": lambda: Editor(window),
                 "calc": Calculator, "clock": clock}[mode]())
     window.show_all()
     Gtk.main()
