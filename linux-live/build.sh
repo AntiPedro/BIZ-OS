@@ -29,7 +29,7 @@ home=$root/etc/skel
 mkdir -p "$root/usr/share/biz" "$home/.config/openbox" "$home/.config/gtk-3.0" "$root/etc/lightdm/lightdm.conf.d"
 cp ../baker-beach.jpg ../Baker-Beach.md ../strait.png "$root/usr/share/biz/"
 cp ../glass.so "$root/usr/share/biz/libglass.so"
-cp ../linux-live/{glass,windows}.py "$root/usr/share/biz/"
+cp ../linux-live/{glass,windows,backdrop,organizer}.py "$root/usr/share/biz/"
 cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp -r ../tahoe ../LICENSE ../GoldenGate ../layout.json ../linux-live/dock.py "$root/usr/share/biz/"
 cp ../linux-live/autostart "$home/.config/openbox/"

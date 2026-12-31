@@ -132,7 +132,8 @@ try:
                             ("meta_l-n", "notes"), ("meta_l-a", "settings"),
                             ("meta_l-spc", "launcher"), ("meta_l-t", "vte"),
                             ("meta_l-c", "calculator"), ("meta_l-d", "editor"),
-                            ("meta_l-k", "clock"), ("meta_l-tab", "overview")]:
+                            ("meta_l-k", "clock"), ("meta_l-f6", "calendar"),
+                            ("meta_l-f7", "monitor"), ("meta_l-tab", "overview")]:
         before = capture("before")
         key(shortcut)
         stable = 0

@@ -25,12 +25,12 @@ apps = [
     ("TextEdit", "Metin Düzenleyici", ["python3", str(ROOT/"apps.py"), "editor"]),
     ("Calculator", "Hesap Makinesi", ["python3", str(ROOT/"apps.py"), "calc"]),
     ("Notes", "Notlar", ["python3", str(ROOT/"apps.py"), "notes"]),
-    ("Calendar", "Takvim", ["gnome-calendar"]),
+    ("Calendar", "Takvim", ["python3", str(ROOT/"apps.py"), "calendar"]),
     ("Clock", "Saat", ["python3", str(ROOT/"apps.py"), "clock"]),
     ("Photos", "Fotoğraflar", ["python3", str(ROOT/"apps.py"), "photos"]),
     ("Music", "Medya", ["python3", str(ROOT/"apps.py"), "media"]),
     ("Terminal", "Terminal", ["/usr/local/bin/biz-terminal"]),
-    ("Activity Monitor", "Görevler", ["xfce4-taskmanager"]),
+    ("Activity Monitor", "Görevler", ["python3", str(ROOT/"apps.py"), "monitor"]),
     ("Settings", "Sistem Ayarları", ["python3", str(ROOT/"apps.py"), "settings"]),
     ("trashempty@2x", "Çöp Kutusu", ["pcmanfm", "trash:///"]),
 ]
@@ -85,6 +85,7 @@ class Dock(Gtk.Window):
         self.connect("draw", self.paint)
 
     def refresh_windows(self, *_):
+        self.texture.invalidate()
         current = shell.windows()
         self.indicators = {i for i in range(len(apps)) if self.running(i, current)}
         self.queue_draw()
@@ -227,11 +228,17 @@ class Dock(Gtk.Window):
 
 def launcher():
     window = Gtk.Window(title="Bız OS · Uygulamalar")
+    from windows import decorate
+    from glass import Panels
+    window.mode = "launcher"
+    window.get_style_context().add_class("gate")
+    decorate(window)
     window.set_position(Gtk.WindowPosition.CENTER)
     window.set_border_width(22)
     window.connect("destroy", Gtk.main_quit)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
     window.add(box)
+    window.surface = Panels(window,(box,1,22))
     search = Gtk.SearchEntry()
     search.set_placeholder_text("Uygulama ara")
     box.pack_start(search, False, False, 0)

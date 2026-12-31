@@ -1,0 +1,162 @@
+"""Golden Gate calendar and process views for a live Linux session."""
+import calendar
+import os
+from collections import deque
+from datetime import date
+from pathlib import Path
+from gi.repository import Gtk, GLib
+
+
+def agenda(app, data, button, label, clear, scroll):
+    folder = data/"agenda"
+    folder.mkdir(exist_ok=True)
+    app.date = date.today()
+    app.side.set_size_request(220,-1)
+    selected = label("")
+    app.side.add(selected)
+    entry = Gtk.Entry(placeholder_text="Etkinlik ekle")
+    app.side.add(entry)
+    events = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+    scroll(app.side,events)
+    grid = Gtk.Grid(column_homogeneous=True,row_homogeneous=True,column_spacing=2,row_spacing=2)
+    app.main.pack_start(grid,True,True,0)
+
+    def path(day):
+        return folder/(day.isoformat()+".txt")
+
+    def save(lines):
+        dest = path(app.date)
+        tmp = dest.with_suffix(".tmp")
+        try:
+            tmp.write_text("\n".join(lines))
+            tmp.replace(dest)
+        except OSError as e:
+            app.status.set_text(str(e))
+            return
+        entry.set_text("")
+        show(app.date)
+
+    def lines():
+        p = path(app.date)
+        return p.read_text().splitlines() if p.exists() else []
+
+    def show(day):
+        app.date = day
+        app.heading.set_text(day.strftime("%B %Y"))
+        selected.set_text(day.strftime("%d %B · %A"))
+        clear(grid)
+        clear(events)
+        items = lines()
+        for i,text in enumerate(items):
+            row = Gtk.Box()
+            row.pack_start(label(text),True,True,0)
+            button(row,"×",lambda j=i: save(items[:j]+items[j+1:]))
+            events.add(row)
+        app.status.set_text(f"{len(items)} etkinlik · Canlı oturum")
+        for i,title in enumerate(("Pzt","Sal","Çar","Per","Cum","Cmt","Paz")):
+            head = label(title)
+            head.set_size_request(-1,30)
+            grid.attach(head,i,0,1,1)
+        for y,week in enumerate(calendar.Calendar().monthdatescalendar(day.year,day.month),1):
+            for x,d in enumerate(week):
+                p = path(d)
+                cell = Gtk.Button(label=str(d.day)+("  •" if p.exists() and p.stat().st_size else ""))
+                cell.get_style_context().add_class("day")
+                if d == day:
+                    cell.get_style_context().add_class("chosen")
+                elif d.month != day.month:
+                    cell.set_opacity(.45)
+                cell.connect("clicked",lambda _,v=d: show(v))
+                grid.attach(cell,x,y,1,1)
+        events.show_all()
+        grid.show_all()
+
+    def move(delta):
+        y,m = divmod(app.date.year*12+app.date.month-1+delta,12)
+        if 1<y<9999:
+            show(date(y,m+1,1))
+
+    def add(*_):
+        if entry.get_text().strip():
+            save(lines()+[entry.get_text().strip()])
+
+    entry.connect("activate",add)
+    button(app.tools,"‹",lambda:move(-1))
+    button(app.tools,"Bugün",lambda:show(date.today()))
+    button(app.tools,"›",lambda:move(1))
+    app.entry = entry
+    show(app.date)
+
+
+def processes():
+    page = os.sysconf("SC_PAGE_SIZE")
+    for p in Path("/proc").iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            line = (p/"stat").read_text(errors="replace")
+            name,_,tail = line.rpartition(")")
+            fields = tail.split()
+            yield int(p.name),name.partition("(")[2],int(fields[21])*page/1048576,fields[0]
+        except (OSError,ValueError,IndexError):
+            continue
+
+
+def monitor(app, button, label, scroll):
+    store = Gtk.ListStore(int,str,float,str)
+    app.model = store
+    search = Gtk.SearchEntry(placeholder_text="Süreç ara")
+    app.tools.add(search)
+    view = Gtk.TreeView(model=store)
+    for i,title in enumerate(("PID","Süreç","Bellek (MiB)","Durum")):
+        renderer = Gtk.CellRendererText(height=24)
+        col = Gtk.TreeViewColumn(title,renderer,text=i)
+        if i==2:
+            col.set_cell_data_func(renderer,lambda c,r,m,it,*_: r.set_property("text",f"{m[it][2]:.1f}"))
+        col.set_sort_column_id(i)
+        col.set_expand(i==1)
+        view.append_column(col)
+    scroll(app.main,view)
+    app.tools.set_size_request(-1,52)
+    summary = label("")
+    app.side.add(summary)
+    graph = Gtk.DrawingArea()
+    graph.set_size_request(140,115)
+    app.side.add(graph)
+    history = deque(maxlen=90)
+    def paint(_,cr):
+        w,h = graph.get_allocated_width(),graph.get_allocated_height()
+        cr.set_source_rgba(.2,.8,.65,.95)
+        cr.set_line_width(2)
+        for i,v in enumerate(history):
+            cr.line_to(w*(90-len(history)+i)/89,h*(1-v))
+        cr.stroke()
+    graph.connect("draw",paint)
+    rows = []
+    def refresh(*_):
+        query = search.get_text().casefold()
+        pos = view.get_vadjustment().get_value()
+        store.clear()
+        for row in rows:
+            if query in row[1].casefold() or query in str(row[0]):
+                store.append(row)
+        view.get_vadjustment().set_value(pos)
+        app.status.set_text(f"{len(store)} / {len(rows)} süreç")
+    def sample():
+        if app.get_mapped():
+            rows[:] = list(processes())
+            mem = {k:int(v.split()[0]) for k,v in
+                   (s.split(":",1) for s in Path("/proc/meminfo").read_text().splitlines())}
+            total = mem["MemTotal"]
+            history.append(1-mem["MemAvailable"]/total)
+            summary.set_text(f"Bellek\n{history[-1]:.1%} · {total//1024} MiB")
+            graph.queue_draw()
+            refresh()
+        return True
+    search.connect("search-changed",refresh)
+    button(app.side,"Bellek",lambda:store.set_sort_column_id(2,Gtk.SortType.DESCENDING))
+    button(app.side,"Süreç adı",lambda:store.set_sort_column_id(1,Gtk.SortType.ASCENDING))
+    store.set_sort_column_id(2,Gtk.SortType.DESCENDING)
+    app.connect("map",lambda *_:sample())
+    timer = GLib.timeout_add(2000,sample)
+    app.connect("destroy",lambda *_:GLib.source_remove(timer))

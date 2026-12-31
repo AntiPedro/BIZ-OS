@@ -5,6 +5,15 @@ import sys
 import time
 from apps import App, NAMES, ROOT
 from utilities import Calculator, Editor, Gtk
+from organizer import processes
+from apps import DATA
+import os
+
+calendar = App("calendar")
+calendar.entry.set_text("Deneme")
+calendar.entry.emit("activate")
+assert (DATA/"agenda"/(calendar.date.isoformat()+".txt")).read_text()=="Deneme"
+assert any(pid==os.getpid() for pid,*_ in processes())
 
 calc = Calculator()
 for key in ["1", "2", "÷", "4", "="]:
@@ -44,7 +53,7 @@ for _ in range(100):
     Gtk.main_iteration_do(False)
 assert len(photos.grid.get_children()) >= 2
 # Exercise the installed entry point, not just the embedded widget.
-for mode in ("calc", "editor", "clock"):
+for mode in ("calc", "editor", "clock", "calendar", "monitor"):
     process = subprocess.Popen([sys.executable, str(ROOT/"apps.py"), mode])
     try:
         for _ in range(60):

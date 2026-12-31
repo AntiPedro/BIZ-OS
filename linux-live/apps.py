@@ -17,6 +17,7 @@ DATA = HOME / ".local/share/biz"
 DATA.mkdir(parents=True, exist_ok=True)
 LAYOUT = json.loads((ROOT/"layout.json").read_text())
 NAMES = dict(calc="Hesap Makinesi", editor="Metin Düzenleyici", clock="Saat",
+             calendar="Takvim", monitor="Görevler",
              files="Dosyalar", photos="Fotoğraflar", settings="Sistem Ayarları",
              notes="Notlar", reminders="Hatırlatıcılar", media="Medya", help="Kısayollar")
 
@@ -96,7 +97,13 @@ class App(Gtk.Window):
         self.tools.add(self.heading)
         self.status = label("")
         self.main.pack_end(self.status, False, False, 0)
-        if mode in ("files", "photos"):
+        if mode == "calendar":
+            from organizer import agenda
+            agenda(self,DATA,button,label,clear,scroll)
+        elif mode == "monitor":
+            from organizer import monitor
+            monitor(self,button,label,scroll)
+        elif mode in ("files", "photos"):
             self.browser()
         elif mode in ("notes", "reminders"):
             self.notes()
@@ -433,7 +440,7 @@ class App(Gtk.Window):
                 panel.add(label("Ölçüm yalnızca Dock çizim döngüsünü kapsar."))
             elif name == "Sistem":
                 panel.add(label("Bız OS Linux Live\nDebian 13 · Openbox\nOturum kapandığında değişiklikler kaybolur."))
-                button(panel, "Sistem izleyici", lambda: run("xfce4-taskmanager"))
+                button(panel, "Sistem izleyici", lambda: run("python3",ROOT/"apps.py","monitor"))
                 button(panel, "Klavye kısayolları", lambda: run("python3", ROOT/"apps.py", "help"))
             else:
                 for key, title in [("tr","Türkçe Q"), ("us","ABD")]:

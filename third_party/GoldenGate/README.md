@@ -30,3 +30,9 @@ hareketle izin atfedilmedi. Windows ikilileri ve ekran görüntüleri aktarılma
 
 *.inc kaynaklarını ci/golden.rs, ci/motion.rs ve ci/desktop.rs derler.
 Çizim ve olaylar Bız OS içinde işlenir. Önceki aktarım geçmişi GOLDEN.md içindedir.
+
+materials.inc contains the five additional Material profiles from the supplied
+rust-teste/comum/src/liquido.rs lines 1018–1115 in a separate impl. The CPU
+adapter uses the lensf, side and pinch formulas in liquido_gpu.rs with a
+three-channel approximation for dispersion. REGULAR, THICK and CLEAR are
+used in the shell. LENS and BLOB variants are exposed for interactive controls.

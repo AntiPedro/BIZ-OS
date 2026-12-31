@@ -50,3 +50,17 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .gate .side .section {font-size:9pt;font-weight:bold;color:#929298;}
 .gate .side list row {padding:8px;border-radius:8px;}
 .gate .side list row:selected {background-color:#535257;}
+.gate .side.liquid, #gate-title.liquid, .gate .side list, .gate .liquid viewport,
+.gate .liquid flowbox {background:transparent;}
+.gate .liquid button, .gate .liquid entry {
+  background:rgba(255,255,255,.10);
+  box-shadow:inset 0 1px rgba(255,255,255,.18),0 1px 3px rgba(0,0,0,.14);
+  transition:background-color 145ms ease-out;
+}
+.gate .liquid button:hover {background:rgba(255,255,255,.21);}
+.gate .side.liquid button {background:transparent;box-shadow:none;}
+.gate .side.liquid button:hover {background:rgba(255,255,255,.13);}
+.gate .side.liquid button.chosen, .gate button.day.chosen {background:#087df5;}
+.gate .side .section {color:#dadade;}
+.gate button.day {background:#28282b;border-radius:8px;}
+.gate button.day:hover {background:#49494d;}

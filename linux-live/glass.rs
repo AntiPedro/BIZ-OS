@@ -3,6 +3,14 @@
 use std::{cell::RefCell, collections::HashMap};
 fn velocidade() -> f32 { 1.0 }
 include!("../third_party/GoldenGate/liquid_native.inc");
+include!("../third_party/GoldenGate/materials.inc");
+
+fn profile(kind:u32)->Material {
+    match kind {
+        1=>Material::THICK, 2=>Material::CLEAR, 3=>Material::LENS,
+        4=>Material::BLOB, 5=>Material::BLOB_LABELS, _=>Material::REGULAR
+    }
+}
 
 #[derive(Default)]
 struct Dock {
@@ -43,21 +51,32 @@ pub extern "C" fn light(axis: i32) -> f32 {
 pub extern "C" fn transition(t:f32)->f32 { ease_out(t) }
 
 // Adapted from comum/src/liquido_gpu.rs, HLSL bevel, lensf and shade.
-// REGULAR has zero pinch, sideways and corner dispersion.
 fn bevel(t:f32)->f32 {
     let u = 1.0-t.clamp(0.0,1.0);
     1.0-(1.0-u*u).max(0.0).sqrt()
 }
 #[derive(Default,Clone,Copy)]
 struct Lens { dx:f32, dy:f32, dispersion:f32, alpha:f32, gain:f32, white:f32 }
-fn optics(depth:f32, nx:f32, ny:f32, half:f32)->Lens {
-    let m=Material::REGULAR;
+fn optics(m:&Material, depth:f32, nx:f32, ny:f32, half:f32)->Lens {
     let d=depth.max(0.0);
-    let shift=m.outer_refraction*bevel(d/m.outer_depth)-m.refraction*bevel(d/m.depth);
+    let side=nx.powi(4);
+    let corner=m.dispersion*2.0*nx*ny*m.corner_dispersion;
+    let lensf=|w:f32| {
+        let wide=(1.0+1.5*w).clamp(0.4,3.0);
+        let mut k=m.outer_refraction*bevel(d/m.outer_depth.max(0.5))
+            -m.refraction*lerp(1.0,side,m.sideways)*bevel(d/(m.depth*wide).max(0.5));
+        if m.pinch>0.0 && d<m.pinch_width {
+            let h=(std::f32::consts::PI*d/m.pinch_width.max(1.0)).sin();
+            k+=m.pinch*(1.0+0.3*w)*lerp(1.0,1.0-side,m.sideways)*h*h;
+        }
+        k
+    };
+    let shift=lensf(0.0);
     let facing= -0.6*nx-0.8*ny;
     let near=facing.max(0.0);
     let far=(-facing).max(0.0);
-    let dispersion=m.dispersion*lerp(1.0,-0.55,smoothstep(0.0,0.5,far));
+    let dispersion=m.dispersion*lerp(1.0,-0.55,smoothstep(0.0,0.5,far))*(1.0-m.corner_dispersion)
+        +if corner!=0.0 && shift.abs()>0.01 {(lensf(corner)-lensf(-corner))/(2.0*shift)} else {0.0};
     let e=1.0-smoothstep(0.0,(half*0.95).clamp(1.0,34.0),d);
     let rw=m.rim_width.max(0.9);
     let line=(-((d-rw*0.55)/(rw*0.68)).powi(2)).exp();
@@ -72,27 +91,31 @@ fn optics(depth:f32, nx:f32, ny:f32, half:f32)->Lens {
 }
 
 #[no_mangle]
-pub extern "C" fn blur_radius()->f32 { Material::REGULAR.blur }
+pub extern "C" fn blur_radius(kind:u32)->f32 { profile(kind).blur }
 
 /// # Safety
 /// Caller holds non-overlapping RGB and RGBA byte arrays of the specified
 /// lengths alive until return. The GTK adapter allocates both, no retained refs.
 #[no_mangle]
 pub unsafe extern "C" fn render(src:*const u8, n:usize, dst:*mut u8, count:usize,
-                               width:usize, height:usize, radius:f32)->i32 {
-    if !(8..=8192).contains(&width) || !(4..=256).contains(&height)
+                               width:usize, height:usize, radius:f32, kind:u32)->i32 {
+    if !(8..=8192).contains(&width) || !(4..=4320).contains(&height)
+        || width*height>4_194_304 || kind>5
         || src.is_null() || dst.is_null() || !radius.is_finite()
         || n!=width*height*3 || count!=width*height*4 {return 0}
     // SAFETY: fixed lengths checked above and allocations owned by caller.
     let input=unsafe{std::slice::from_raw_parts(src,n)};
     let output=unsafe{std::slice::from_raw_parts_mut(dst,count)};
-    let half=height as f32/2.0;
+    let half=height.min(width) as f32/2.0;
     let shape=perfil_sq(sq_raio(radius,width as f32/2.0,half));
-    let m=Material::REGULAR;
+    let m=profile(kind);
+    let sides:Vec<_>=(0..width.min(height).div_ceil(2)).map(|i| {
+        [-1.0,1.0].map(|sx|optics(&m,i as f32+0.5,sx,0.0,half))
+    }).collect();
     for y in 0..height {
         let ey=(height-1-y).min(y) as f32+0.5;
         let sy=if y<height/2 {-1.0} else {1.0};
-        let middle=optics(ey,0.0,sy,half);
+        let middle=optics(&m,ey,0.0,sy,half);
         for x in 0..width {
             let ex=(width-1-x).min(x) as f32+0.5;
             let sx=if x<width/2 {-1.0} else {1.0};
@@ -101,8 +124,8 @@ pub unsafe extern "C" fn render(src:*const u8, n:usize, dst:*mut u8, count:usize
                 let nx=(shape.p-ex).max(0.0);
                 let ny=(shape.p-ey).max(0.0);
                 let scale=nx.hypot(ny).max(0.001);
-                optics(sign*shape.dist(ex,ey),sx*nx/scale,sy*ny/scale,half)
-            } else if ex<ey {optics(ex,sx,0.0,half)} else {middle};
+                optics(&m,sign*shape.dist(ex,ey),sx*nx/scale,sy*ny/scale,half)
+            } else if ex<ey {sides[ex as usize][(sx>0.0) as usize]} else {middle};
             let sample=|c:usize| {
                 let k=1.0+(1.0-c as f32)*lens.dispersion;
                 let a=(x as f32+k*lens.dx).round().clamp(0.0,(width-1) as f32) as usize;
@@ -114,7 +137,8 @@ pub unsafe extern "C" fn render(src:*const u8, n:usize, dst:*mut u8, count:usize
             let pos=(y*width+x)*4;
             for c in 0..3 {
                 let value=lerp(lum,rgb[c],m.saturation);
-                output[pos+c]=(255.0*(lens.white+lens.gain*(0.07+value*0.82))) as u8;
+                let tone=lerp(m.dark_range.0,m.dark_range.1,value);
+                output[pos+c]=(255.0*(lens.white+lens.gain*tone)) as u8;
             }
             output[pos+3]=(255.0*lens.alpha) as u8;
         }
@@ -132,8 +156,12 @@ fn verify() {
     let mut output=vec![0;320*60*4];
     // SAFETY: these independent allocations remain live throughout both calls.
     unsafe {
-        assert_eq!(render(input.as_ptr(),input.len(),output.as_mut_ptr(),output.len(),320,60,20.0),1);
-        assert_eq!(render(input.as_ptr(),1,output.as_mut_ptr(),output.len(),320,60,20.0),0);
+        for kind in (0..=5).rev() {
+            assert_eq!(render(input.as_ptr(),input.len(),output.as_mut_ptr(),output.len(),320,60,20.0,kind),1);
+            assert_eq!(render(input.as_ptr(),input.len(),output.as_mut_ptr(),output.len(),60,320,20.0,kind),1);
+        }
+        assert_eq!(render(input.as_ptr(),input.len(),output.as_mut_ptr(),output.len(),320,60,20.0,0),1);
+        assert_eq!(render(input.as_ptr(),1,output.as_mut_ptr(),output.len(),320,60,20.0,0),0);
     }
     assert_eq!(output[3],0);
     assert_eq!(output[4*(320*30+160)+3],255);

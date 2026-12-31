@@ -160,10 +160,10 @@ class Bar(Gtk.Window):
                                     [("Kes", "ctrl+x"), ("Kopyala", "ctrl+c"), ("Yapıştır", "ctrl+v"), ("Tümünü seç", "ctrl+a")]])
         self.item("Pencere", self.window_menu)
         self.item("Yardım", lambda: [("Kısayollar", lambda: self.open_app("help"))])
-        self.clock = self.item("", lambda: [("Takvim", lambda: run("gnome-calendar")),
+        self.clock = self.item("", lambda: [("Takvim", lambda: self.open_app("calendar")),
                                              ("Saat", lambda: run("gnome-clocks"))], True)
         self.item("Ayarlar", lambda: [("Görünüm", lambda: self.open_app("settings")),
-                                       ("Etkinlik", lambda: run("xfce4-taskmanager"))], True)
+                                       ("Etkinlik", lambda: self.open_app("monitor"))], True)
         self.item("⌕", lambda: [("Uygulama ara", self.launcher)], True)
         screen.connect("active-window-changed", self.changed)
         self.changed()
@@ -181,6 +181,7 @@ class Bar(Gtk.Window):
         run("python3", str(ROOT/"apps.py"), app)
 
     def changed(self, *_):
+        self.strip.invalidate()
         win = screen.get_active_window()
         if win and win.is_skip_tasklist():
             return

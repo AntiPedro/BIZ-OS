@@ -128,6 +128,11 @@ def decorate(app, tools=None, sidebar=100):
         header.set_title(app.get_title().split(" · ")[-1])
     name = app.get_title()
     app.set_titlebar(header)
+    from glass import Panels
+    layers = [(header, 2 if app.mode=="photos" else 1, 12)]
+    if hasattr(app,"side"):
+        layers.append((app.side,1,14))
+    app.panels = Panels(app,*layers)
     app.set_title(name)
     header.show_all()
     def shortcut(_, event):
