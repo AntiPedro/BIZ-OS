@@ -103,12 +103,19 @@ try:
                             ("meta_l-k", "clock")]:
         before = capture("before")
         key(shortcut)
+        stable = 0
         for _ in range(20):
             time.sleep(1)
             after = capture(title)
-            if difference(before, after, (w//2-100, h//2-100, w//2+100, h//2+100)) > 22:
-                time.sleep(1)
-                capture(title)
+            visible = difference(before, after, (w//2-100, h//2-100, w//2+100, h//2+100)) > 22
+            if title == "settings":
+                # Both the sidebar and the content pane must be painted.
+                for dx in (-390, 280):
+                    x = w//2 + dx
+                    visible &= difference(before, after, (x-45, h//2-90, x+45, h//2+90)) > 22
+            stable = stable + 1 if visible else 0
+            if stable >= 2:
+                print("Visible:", title, flush=True)
                 break
         else:
             raise RuntimeError("No window for "+title)

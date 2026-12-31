@@ -68,9 +68,10 @@ shadow-offset-y = -9;
 shadow-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
 corner-radius = 13;
 rounded-corners-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
-fading = true;
-fade-in-step = 0.11;
-fade-out-step = 0.13;
+# QEMU XRender can leave only hover damage visible after a map/unmap.
+# Recompose the full frame on updates, without opacity transitions.
+use-damage = false;
+fading = false;
 """)
 (base / "gtk-3.0/gtk.css").write_text((root / "style.css").read_text())
 with (base / "gtk-3.0/settings.ini").open("a") as settings:
