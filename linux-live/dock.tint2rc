@@ -1,0 +1,16 @@
+rounded = 20
+border_width = 1
+border_color = #FFFFFF 38
+background_color = #142337 75
+panel_items = L
+panel_position = bottom center horizontal
+panel_size = 0 68
+panel_margin = 0 14
+panel_padding = 12 7 0
+panel_background_id = 1
+launcher_padding = 0 0 10
+launcher_icon_size = 52
+launcher_icon_theme = Papirus
+launcher_tooltip = 1
+mouse_effects = 1
+mouse_hover_icon_asb = 100 0 12

@@ -1,0 +1,72 @@
+"""Offline UEFI boot. Only the disposable firmware variables are writable."""
+import json
+import shutil
+import subprocess
+import time
+from PIL import Image, ImageOps, ImageChops, ImageStat
+
+shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd", "vars.fd")
+vm = subprocess.Popen([
+    "qemu-system-x86_64", "-machine", "q35,usb=off", "-accel", "tcg",
+    "-cpu", "max", "-smp", "2", "-m", "2048", "-nodefaults",
+    "-nic", "none", "-display", "none", "-device", "VGA",
+    "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
+    "-drive", "if=pflash,unit=1,format=raw,file=vars.fd",
+    "-drive", "media=cdrom,format=raw,readonly=on,file=biz-linux.iso",
+    "-boot", "order=d", "-serial", "file:serial.log", "-qmp", "stdio",
+], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def command(name, **args):
+    print(json.dumps(dict(execute=name, arguments=args)), file=vm.stdin, flush=True)
+    for line in vm.stdout:
+        response = json.loads(line)
+        if "error" in response:
+            raise RuntimeError(response)
+        if "return" in response:
+            return
+    raise RuntimeError("QEMU exited")
+
+
+def capture(name):
+    command("screendump", filename="screen.ppm")
+    frame = Image.open("screen.ppm").convert("RGB")
+    frame.save(name + ".png")
+    return frame
+
+
+def difference(a, b, box):
+    return sum(ImageStat.Stat(ImageChops.difference(a, b).crop(box)).mean) / 3
+
+
+try:
+    assert "QMP" in json.loads(vm.stdout.readline())
+    command("qmp_capabilities")
+    wallpaper = Image.open("baker-beach.jpg").convert("RGB")
+    for _ in range(90):
+        time.sleep(5)
+        screen = capture("desktop")
+        w, h = screen.size
+        if w < 640 or h < 480:
+            continue
+        ref = ImageOps.fit(wallpaper, screen.size)
+        if (difference(screen, ref, (0, 50, w, h - 100)) < 16
+                and difference(screen, ref, (0, 0, w, 30)) > 12
+                and difference(screen, ref, (w//2-110, h-75, w//2+110, h-18)) > 12):
+            break
+    else:
+        raise RuntimeError("Missing desktop, top bar or dock")
+    command("human-monitor-command", **{"command-line": "sendkey ctrl-alt-t"})
+    for _ in range(15):
+        time.sleep(2)
+        terminal = capture("terminal")
+        dark = sum(n for n, rgb in terminal.getcolors(w*h)
+                   if all(abs(x-y) <= 3 for x, y in zip(rgb, (17, 24, 39))))
+        if dark > 50000:
+            break
+    else:
+        raise RuntimeError("Terminal shortcut failed")
+finally:
+    if vm.poll() is None:
+        vm.terminate()
+        vm.wait(timeout=10)

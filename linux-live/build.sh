@@ -1,0 +1,65 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y live-build debootstrap ca-certificates
+mkdir image
+cd image
+lb config --mode debian --distribution trixie --architectures amd64 \
+  --binary-images iso-hybrid --debian-installer none \
+  --iso-volume BIZ_LIVE --iso-application "Biz OS Linux Live" \
+  --bootappend-live "boot=live components username=biz hostname=biz-os locales=tr_TR.UTF-8 keyboard-layouts=tr quiet" \
+  --mirror-bootstrap https://deb.debian.org/debian \
+  --mirror-chroot https://deb.debian.org/debian
+cat > config/package-lists/biz.list.chroot <<'EOF'
+live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
+xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
+fonts-noto-core papirus-icon-theme arc-theme lxappearance
+pcmanfm mousepad firefox-esr xterm galculator htop scrot
+EOF
+root=config/includes.chroot
+home=$root/etc/skel
+mkdir -p "$root/usr/share/biz" "$home/.config/openbox" "$home/.config/gtk-3.0" "$root/etc/lightdm/lightdm.conf.d"
+cp ../baker-beach.jpg ../Baker-Beach.md "$root/usr/share/biz/"
+cp ../linux-live/autostart "$home/.config/openbox/"
+chmod +x "$home/.config/openbox/autostart"
+cp ../linux-live/*.tint2rc "$home/.config/"
+mkdir -p "$root/usr/local/share/applications"
+while read -r cmd icon label; do
+  entry="/usr/local/share/applications/biz-$cmd.desktop"
+  printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\n' "$label" "$cmd" "$icon" > "$root$entry"
+  echo "launcher_item_app = $entry" >> "$home/.config/dock.tint2rc"
+done <<'APPS'
+pcmanfm system-file-manager Dosyalar
+firefox-esr web-browser Firefox
+mousepad accessories-text-editor Metin Düzenleyici
+galculator accessories-calculator Hesap Makinesi
+xterm utilities-terminal Terminal
+lxappearance preferences-desktop-theme Görünüm
+APPS
+printf '[Seat:*]\nuser-session=openbox\n' > "$root/etc/lightdm/lightdm.conf.d/20-biz.conf"
+printf '[Settings]\ngtk-theme-name=Arc-Dark\ngtk-icon-theme-name=Papirus-Dark\ngtk-font-name=Noto Sans 10\n' > "$home/.config/gtk-3.0/settings.ini"
+printf 'gtk-theme-name="Arc-Dark"\ngtk-icon-theme-name="Papirus-Dark"\n' > "$home/.gtkrc-2.0"
+cat > "$home/.config/openbox/menu.xml" <<'EOF'
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="Bız OS">
+    <item label="Dosyalar"><action name="Execute"><command>pcmanfm</command></action></item>
+    <item label="Terminal"><action name="Execute"><command>xterm</command></action></item>
+    <item label="Görünüm"><action name="Execute"><command>lxappearance</command></action></item>
+    <item label="Görevler"><action name="Execute"><command>xterm -e htop</command></action></item>
+    <item label="Kapat"><action name="Execute"><command>systemctl poweroff</command></action></item>
+  </menu>
+</openbox_menu>
+EOF
+mkdir -p config/hooks/live
+cat > config/hooks/live/0900-biz.hook.chroot <<'HOOK'
+#!/bin/sh
+set -eu
+sed '/<keyboard>/a\
+  <keybind key="C-A-t"><action name="Execute"><command>xterm -bg "#111827" -fg white -title "Bız OS"</command></action></keybind>' \
+  /etc/xdg/openbox/rc.xml > /etc/skel/.config/openbox/rc.xml
+grep -q 'C-A-t' /etc/skel/.config/openbox/rc.xml
+HOOK
+chmod +x config/hooks/live/0900-biz.hook.chroot
+lb build
+cp live-image-amd64.hybrid.iso ../biz-linux.iso
