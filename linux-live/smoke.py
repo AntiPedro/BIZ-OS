@@ -99,12 +99,20 @@ try:
     pointer(w//2,h//2)
     time.sleep(2)
     command("human-monitor-command", **{"command-line":"sendkey meta_l-f8"})
-    time.sleep(4)
-    stats = capture("dock-timing")
-    if difference(still, stats, (w//2-120,h//2-65,w//2+120,h//2+65)) < 10:
+    for _ in range(25):
+        time.sleep(1)
+        stats = capture("dock-timing")
+        if difference(still, stats, (w//2-120,h//2-65,w//2+120,h//2+65)) >= 10:
+            break
+    else:
         raise RuntimeError("Missing Dock timing dialog")
     command("human-monitor-command", **{"command-line":"sendkey alt-f4"})
-    time.sleep(2)
+    for _ in range(15):
+        time.sleep(1)
+        if difference(still, capture("timing-closed"), (w//2-120,h//2-65,w//2+120,h//2+65)) < 10:
+            break
+    else:
+        raise RuntimeError("Dock timing dialog did not close")
     command("human-monitor-command", **{"command-line": "sendkey ctrl-alt-t"})
     for _ in range(15):
         time.sleep(2)
