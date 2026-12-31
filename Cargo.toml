@@ -1,6 +1,6 @@
 [package]
 name = "biz-os"
-version = "0.18.0"
+version = "0.25.0"
 edition = "2021"
 publish = false
 

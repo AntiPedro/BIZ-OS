@@ -17,6 +17,7 @@ const MUTED: u32 = 0xbcbfc9;
 pub(super) struct Tasks {
     rows: process::Snapshot,
     windows: bool,
+    devices: bool,
     message: &'static str,
 }
 impl Default for Tasks {
@@ -24,12 +25,16 @@ impl Default for Tasks {
         Self {
             rows: process::snapshot(),
             windows: false,
+            devices: false,
             message: "",
         }
     }
 }
 fn tab(r: Rect, windows: bool) -> Rect {
     Rect::new(r.x + 16 + 112 * i32::from(windows), r.y + 43, 110, 28)
+}
+fn hardware(r: Rect) -> Rect {
+    Rect::new(r.x + 240, r.y + 43, 110, 28)
 }
 fn row(r: Rect, i: usize, windows: bool) -> Rect {
     let h = if windows {
@@ -54,7 +59,7 @@ impl Desktop<'_> {
             .windows
             .iter()
             .find(|w| w.app == App::Tasks && !w.hidden)?;
-        if self.tasks.windows || !self.session.owner() {
+        if self.tasks.devices || self.tasks.windows || !self.session.owner() {
             return None;
         }
         let next = process::snapshot();
@@ -68,10 +73,20 @@ impl Desktop<'_> {
     pub(super) fn task_click(&mut self, r: Rect, x: i32, y: i32) {
         for windows in [false, true] {
             if tab(r, windows).contains(x, y) {
+                self.tasks.devices = false;
                 self.tasks.windows = windows;
                 self.tasks.message = "";
                 return;
             }
+        }
+        if hardware(r).contains(x, y) {
+            self.tasks.devices = true;
+            self.tasks.windows = false;
+            serial::send("DEVICE PANEL OPEN\n");
+            return;
+        }
+        if self.tasks.devices {
+            return;
         }
         if self.tasks.windows {
             let target = self
@@ -127,7 +142,7 @@ impl Desktop<'_> {
                 a,
                 8,
                 t.accent,
-                if self.tasks.windows == windows {
+                if !self.tasks.devices && self.tasks.windows == windows {
                     75
                 } else {
                     12
@@ -135,9 +150,12 @@ impl Desktop<'_> {
             );
             center(c, a.x + a.w / 2, a.y + 6, name, t.ink, Face::Body);
         }
+        let h = hardware(r);
+        c.round(h, 8, t.accent, if self.tasks.devices { 75 } else { 12 });
+        center(c, h.x + h.w / 2, h.y + 6, "Aygıtlar", t.ink, Face::Body);
         label(
             c,
-            r.x + 274,
+            r.x + 370,
             r.y + 49,
             &format!(
                 "{} MiB RAM  /  {} MiB boş",
@@ -148,6 +166,41 @@ impl Desktop<'_> {
         );
         let x = r.x + 24;
         let y = r.y + 79;
+        if self.tasks.devices {
+            for (i, device) in crate::devices::ALL.into_iter().enumerate() {
+                let top = y + 18 + i as i32 * 39;
+                c.round(Rect::new(x - 8, top - 6, r.w - 32, 32), 7, t.ink, 12);
+                label(c, x, top, device.name(), t.ink);
+                let status = match device.state() {
+                    "online" => "Bağlı",
+                    "offline" => "Bağlı değil",
+                    "fault" => "Hata",
+                    _ => "Sorgulanmadı",
+                };
+                label(c, x + 275, top, status, t.ink);
+            }
+            let (n, bytes) = crate::devices::gpu_stats();
+            label(
+                c,
+                x,
+                y + 264,
+                &format!("VirtIO GPU   {n} aktarım   {} KiB", bytes / 1024),
+                t.ink,
+            );
+            label(
+                c,
+                x,
+                y + 294,
+                &format!(
+                    "Masaüstü   {} x {}   /   {} işlemci",
+                    self.bounds.w,
+                    self.bounds.h,
+                    crate::smp::online_at_boot()
+                ),
+                t.ink,
+            );
+            return;
+        }
         if !self.tasks.windows && !self.session.owner() {
             label(
                 c,
@@ -230,13 +283,18 @@ impl Desktop<'_> {
             c.clipped(Rect::new(x + 78, top, 206, 21), |c| {
                 label(c, x + 78, top, s.name(), t.ink)
             });
-            label(
-                c,
-                x + 78,
-                top + 21,
-                if s.user() { "Ring 3" } else { "Ring 0" },
-                MUTED,
-            );
+            if s.user() {
+                let access = if s.restricted { "özel" } else { "açık" };
+                label(
+                    c,
+                    x + 78,
+                    top + 21,
+                    &format!("Ring 3 / IPC {}/{} {access}", s.pending, s.limit),
+                    MUTED,
+                );
+            } else {
+                label(c, x + 78, top + 21, "Ring 0", MUTED);
+            }
             label(c, x + 290, top, s.status(), t.ink);
             if s.stoppable() {
                 label(c, x + 290, top + 21, &format!("Sayaç: {}", s.result), MUTED);

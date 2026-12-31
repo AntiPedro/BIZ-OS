@@ -245,10 +245,20 @@ impl<'a> Canvas<'a> {
             && self.target.is_none()
     }
     /// Destination is a disjoint, CPU-owned DMA page at the same pixel offset.
-    pub(super) unsafe fn stage_run(&self, start: usize, dst: *mut u32, n: usize) {
+    pub(super) unsafe fn stage_run(&self, start: usize, dst: *mut u32, n: usize) -> bool {
         debug_assert!(start % PIXELS + n <= PIXELS && start + n <= self.count);
         // The caller splits the run at the page and scanline boundaries.
-        unsafe { core::ptr::copy_nonoverlapping(self.address(start), dst, n) }
+        // SAFETY: the zero-initialized backing page is CPU-owned until submit.
+        // Compare only the current page run. Never read the display MMIO.
+        unsafe {
+            let from = core::slice::from_raw_parts(self.address(start), n);
+            let to = core::slice::from_raw_parts_mut(dst, n);
+            if from == to {
+                return false;
+            }
+            to.copy_from_slice(from);
+        }
+        true
     }
     pub(crate) fn sample_view(&self, x: (usize, usize), y: (usize, usize)) -> u32 {
         let (w, h) = self.screen.dimensions();
@@ -768,16 +778,22 @@ impl Canvas<'_> {
                 let dy = radius - (y - r.y).min(r.bottom() - 1 - y);
                 let mut opacity = alpha;
                 if dx > 0 && dy > 0 {
-                    // Sample just the curved boundary at subpixel centers.
-                    let mut n = 0;
-                    for a in [1, 3, 5, 7] {
-                        for b in [1, 3, 5, 7] {
-                            n += u32::from(
-                                (8 * dx - a).pow(2) + (8 * dy - b).pow(2) <= (8 * radius).pow(2),
-                            );
-                        }
+                    // Only boundary pixels need the 8x8 coverage grid.
+                    let rr = radius * radius;
+                    if (dx - 1).pow(2) + (dy - 1).pow(2) >= rr {
+                        continue;
                     }
-                    opacity = ((u32::from(alpha) * n + 8) / 16) as u8;
+                    if dx * dx + dy * dy > rr {
+                        let mut n = 0;
+                        for a in (1..16).step_by(2) {
+                            for b in (1..16).step_by(2) {
+                                n += u32::from(
+                                    (16 * dx - a).pow(2) + (16 * dy - b).pow(2) <= 256 * rr,
+                                );
+                            }
+                        }
+                        opacity = ((u32::from(alpha) * n + 32) / 64) as u8;
+                    }
                 }
                 self.blend(x, y, color, opacity)
             }

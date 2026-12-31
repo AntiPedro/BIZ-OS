@@ -168,6 +168,12 @@ impl Desktop<'_> {
         c.present(dirty);
     }
     fn pointer(&mut self, p: Pointer, last: Pointer, sys: &mut System) -> Option<Rect> {
+        if p.buttons & 1 == 0 || self.wm.active() != Some(App::Tool(8)) {
+            self.space.tools.paint.release();
+        } else if last.buttons & 1 != 0 && self.space.tools.paint.drawing() {
+            let r = self.wm.front()?.rect;
+            return self.space.tools.paint.drag(r, p.x, p.y);
+        }
         if let Some(dirty) = self.interact(p, last) {
             return dirty;
         }
@@ -280,7 +286,8 @@ pub fn run(
     );
     let mut pointer = input.mouse.state;
     let mut saved = crate::storage::Layout::default();
-    let mut volume = crate::storage::Volume::open(frames, &mut d.files.fs, &mut saved);
+    let mut volume = crate::devices::Device::Volume
+        .attach(|| crate::storage::Volume::open(frames, &mut d.files.fs, &mut saved));
     d.import(saved.prefs);
     d.files.positions = saved.positions;
     d.prefs.wall = saved.wall;
@@ -307,7 +314,8 @@ pub fn run(
     d.wallpaper(c);
     d.paint(c, bounds);
     cursor::draw(c, pointer);
-    let mut gpu = graphics::virtio_gpu::Gpu::attach(frames, c);
+    let mut gpu =
+        crate::devices::Device::Gpu.attach(|| graphics::virtio_gpu::Gpu::attach(frames, c));
     if let Some(device) = &mut gpu {
         if device.present(c, Some(bounds), pointer) {
             serial::send("VIRTIO GPU SCANOUT OK\n");
@@ -317,6 +325,7 @@ pub fn run(
     }
     d.free = frames.usable - frames.used;
     d.session.push("Bız OS   /   Masaüstü hazır");
+    crate::devices::report(&mut serial::Log);
     serial::send("DESKTOP READY\n");
     let mut last_tick = timer::ticks();
     let mut last_app = 0;
@@ -513,7 +522,7 @@ pub fn run(
                 if let Some(App::Tool(n)) = d.wm.active() {
                     d.tool_key(n, key);
                     dirty = if matches!(key, crate::keyboard::Key::Save)
-                        || (n == 6 && matches!(key, crate::keyboard::Key::Enter))
+                        || (matches!(n, 6 | 8) && matches!(key, crate::keyboard::Key::Enter))
                     {
                         Some(bounds)
                     } else {
@@ -556,6 +565,7 @@ pub fn run(
                             command.split_whitespace().next(),
                             Some(
                                 "kill"
+                                    | "priority"
                                     | "shutdown"
                                     | "reboot"
                                     | "panic"

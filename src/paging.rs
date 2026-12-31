@@ -5,21 +5,22 @@ const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 const NX: u64 = 1 << 63;
 const PRESENT_RW: u64 = 3;
 const SLOT: usize = 384;
+// Last leaf is outside every guarded stack. Only virtual xAPIC CPUs use it.
+pub const LAPIC: usize = START as usize + (PAGES / 512 * 512 + 511) * 4096;
 const START: u64 = 0xffff_c000_0000_0000;
 pub const HEAP: usize = (START + PAGE) as usize;
-pub const PAGES: usize = 256;
+pub const PAGES: usize = 4096;
 pub const STACK_COUNT: usize = 4;
 pub const PROCESS_STACKS: usize = 3;
 const TOTAL_STACKS: usize = STACK_COUNT + PROCESS_STACKS;
 const STACK_PAGES: usize = 8;
 pub const STACK_BYTES: usize = STACK_PAGES * PAGE as usize;
-// Page 257 guards the heap and the first stack. Consecutive stacks
-// share an unmapped boundary page. Everything fits in the same PT.
-const STACK_BASE: usize = PAGES + 2;
-const _: () = assert!(STACK_BASE + TOTAL_STACKS * (STACK_PAGES + 1) <= 512);
+// The last leaf table starts with a heap page and an unmapped guard.
+const STACK_BASE: usize = PAGES % 512 + 2;
+const _: () = assert!(STACK_BASE + TOTAL_STACKS * (STACK_PAGES + 1) <= 511);
 pub fn stack_top(slot: usize) -> usize {
     assert!(slot < TOTAL_STACKS);
-    START as usize + (STACK_BASE + slot * (STACK_PAGES + 1) + STACK_PAGES) * PAGE as usize
+    START as usize + (PAGES + 2 + slot * (STACK_PAGES + 1) + STACK_PAGES) * PAGE as usize
 }
 
 // Only construct a new branch. Existing Limine mappings are never replaced.
@@ -43,16 +44,20 @@ pub fn map_heap(frames: &mut Frames) {
     let mut fresh = || frames.take().expect("Not enough heap frames").address();
     let pdpt = fresh();
     let pd = fresh();
-    let pt = fresh();
+    let mut pt = fresh();
     // All child tables are zeroed and still private. Leave a guard on each side.
     unsafe {
         table(pdpt).write(pd | PRESENT_RW);
         table(pd).write(pt | PRESENT_RW);
-        for i in 1..=PAGES {
-            table(pt).add(i).write(fresh() | PRESENT_RW | NX);
-        }
         assert_eq!(table(pt).read_volatile(), 0);
-        assert_eq!(table(pt).add(PAGES + 1).read_volatile(), 0);
+        for i in 1..=PAGES {
+            if i % 512 == 0 {
+                pt = fresh();
+                table(pd).add(i / 512).write(pt | PRESENT_RW);
+            }
+            table(pt).add(i % 512).write(fresh() | PRESENT_RW | NX);
+        }
+        assert_eq!(table(pt).add(STACK_BASE - 1).read_volatile(), 0);
         for slot in 0..TOTAL_STACKS {
             let first = STACK_BASE + slot * (STACK_PAGES + 1);
             assert_eq!(table(pt).add(first - 1).read_volatile(), 0);
@@ -61,6 +66,11 @@ pub fn map_heap(frames: &mut Frames) {
             }
             assert_eq!(table(pt).add(first + STACK_PAGES).read_volatile(), 0);
         }
+        // PCD + PWT: uncached xAPIC MMIO on the emulated PC, supervisor only.
+        // This mapping is never dereferenced unless the AP confirms its APIC base.
+        table(pt)
+            .add(511)
+            .write(0xfee0_0000 | PRESENT_RW | NX | 0x18);
         // Enforce supervisor write protection, then publish supervisor-only NX pages.
         cr0 |= 1 << 16;
         asm!("mov cr0, {}", in(reg) cr0);

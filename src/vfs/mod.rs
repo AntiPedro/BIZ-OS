@@ -5,7 +5,10 @@ use core::fmt::Write;
 pub use ram::RamFs;
 pub const BIN: Id = Id(u32::MAX);
 pub const ROOT: Id = Id(0);
+// Keep legacy packet and executable limits independent of storage.
 pub const LIMIT: usize = 4096;
+pub const FILE_BYTES: usize = 192 * 1024;
+pub const QUOTA: usize = 2 * 1024 * 1024;
 pub const MAX: usize = 48;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Id(u32);
@@ -23,10 +26,12 @@ pub enum Error {
 pub type Result<T> = core::result::Result<T, Error>;
 #[derive(Clone, Copy)]
 pub struct Handle {
+    epoch: u64,
     id: Id,
     writable: bool,
 }
 pub struct Entry {
+    epoch: u64,
     pub id: Id,
     pub parent: Id,
     pub name: String,
@@ -48,7 +53,11 @@ pub trait Vfs {
         if writable && !e.writable {
             return Err(Error::Denied);
         }
-        Ok(Handle { id, writable })
+        Ok(Handle {
+            id,
+            writable,
+            epoch: e.epoch,
+        })
     }
     fn read(&self, h: Handle) -> Result<&[u8]>;
     fn write(&mut self, h: Handle, data: &[u8]) -> Result<()>;
@@ -86,11 +95,21 @@ pub fn check() {
     assert_eq!(fs.remove(dir), Err(Error::NotEmpty));
     fs.rename(id, "b").unwrap();
     assert_eq!(fs.path(id).unwrap(), "/Türkçe/b");
-    assert_eq!(fs.write(h, &[0; LIMIT + 1]), Err(Error::Full));
+    {
+        let payload = alloc::vec![0xa5;FILE_BYTES+1];
+        fs.write(h, &payload[..FILE_BYTES]).unwrap();
+        assert_eq!(fs.write(h, &payload), Err(Error::Full));
+        assert_eq!(fs.read(ro).unwrap(), &payload[..FILE_BYTES]);
+        fs.write(h, data).unwrap();
+        crate::serial::send("VFS LARGE OK\n");
+    }
     fs.protect(id, true).unwrap();
     assert_eq!(fs.write(h, b"x"), Err(Error::Denied));
     assert_eq!(fs.read(ro).unwrap(), data);
     fs.protect(id, false).unwrap();
+    assert_eq!(fs.write(h, data), Err(Error::Denied));
+    fs.write(fs.open(id, true).unwrap(), data).unwrap();
+    crate::serial::send("VFS REVOKE OK\n");
     fs.remove(id).unwrap();
     let next = fs.create(dir, "b", false).unwrap();
     assert_eq!(fs.read(h), Err(Error::Missing));

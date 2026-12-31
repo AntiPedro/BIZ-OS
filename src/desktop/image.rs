@@ -1,5 +1,5 @@
 //! Small VFS images only. Decode on selection, never during compositing.
-use crate::vfs::{Id, RamFs, Vfs, LIMIT};
+use crate::vfs::{Id, RamFs, Vfs, FILE_BYTES as LIMIT};
 use alloc::vec::Vec;
 use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
@@ -16,8 +16,8 @@ pub(super) struct Raster {
     pub rgb: Vec<u8>,
 }
 fn decode(data: &[u8]) -> Option<Raster> {
-    const SIDE: usize = 96;
-    if data.len() > LIMIT || crate::heap::used() > 512 * 1024 {
+    const SIDE: usize = 320;
+    if data.len() > LIMIT || crate::heap::used() > crate::heap::CAPACITY / 2 {
         return None;
     }
     let options = DecoderOptions::new_safe()
@@ -30,7 +30,7 @@ fn decode(data: &[u8]) -> Option<Raster> {
         let mut d = zune_png::PngDecoder::new_with_options(
             reader,
             options
-                .inflate_set_limit(65536)
+                .inflate_set_limit(512 * 1024)
                 .png_set_confirm_crc(true)
                 .png_set_strip_to_8bit(true),
         );

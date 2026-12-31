@@ -152,7 +152,7 @@ pub fn draw(c: &mut Canvas<'_>, x: i32, y: i32, s: &str, color: u32, face: Face)
                     if prev | v | next == 0 {
                         continue;
                     }
-                    let weighted = |n: u8| ((u16::from(v) * 3 + u16::from(n)) / 4) as u8;
+                    let weighted = |n: u8| ((u16::from(v) * 7 + u16::from(n) + 4) / 8) as u8;
                     c.lcd_pixel(
                         left + i as i32 % 24 - 2,
                         y + i as i32 / 24 - 2,

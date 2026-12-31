@@ -7,6 +7,11 @@ from pathlib import Path
 
 PROMPT = "biz@os:~$ "
 READY = "DESKTOP READY\n"
+PAGE_BYTES = 4096
+HEAP_PAGES = 4096
+GUARD_BASE = 0xffff_c000_0000_0000
+# Lower guard, heap, upper guard. The probe reads the last word before stack 0.
+STACK_PROBE = GUARD_BASE + (HEAP_PAGES + 2) * PAGE_BYTES - 8
 
 
 def expect(vm, log, offset, marker, timeout=12):
@@ -70,10 +75,11 @@ def probe_faults(vm, log):
         report = expect(vm, log, offset, "CPU halted.")
         if message not in report or "RIP=" not in report or "ERR=" not in report:
             raise AssertionError(report)
-        if suffix == "pf" and "CR2=0xffffc00000000000" not in report:
-            raise AssertionError("Wrong guard address")
-        if suffix == "stack" and "CR2=0xffffc00000101ff8" not in report:
-            raise AssertionError("Wrong kernel stack guard address")
+        if suffix in ("pf", "stack"):
+            expected = STACK_PROBE if suffix == "stack" else GUARD_BASE
+            fault = re.search(r"FAULT 14 PAGE FAULT[^\n]*\bCR2=(0x[0-9a-fA-F]+)\b", report)
+            if not fault or int(fault[1], 16) != expected:
+                raise AssertionError(f"{suffix}: expected CR2={expected:#x}, got {report!r}")
         offset = log.stat().st_size
         vm.stdin.write(b"system_reset\n")
         vm.stdin.flush()
@@ -354,6 +360,9 @@ def desktop(vm, log, width, height):
     pixels(vm, log, width, height, "tasks")
     if f"TASK STOP PID={pid}" not in click(mx + mw - 65, my + 187):
         raise AssertionError("Wrong task stopped")
+    if "DEVICE PANEL OPEN" not in click(mx + 288, my + 55):
+        raise AssertionError("Device panel did not open")
+    pixels(vm, log, width, height, "devices")
     click(mx + 170, my + 55)
     pixels(vm, log, width, height, "task-windows")
     if "FOCUS Terminal" not in click(mx + 75, my + 116):
@@ -451,7 +460,7 @@ def desktop(vm, log, width, height):
         raise AssertionError("Maximize failed")
     if "RESIZED" not in click(6 + 55, 38 + 17):
         raise AssertionError("Restore failed")
-    check(vm, log, "version", "Bız OS Kernel v0.18.0")
+    check(vm, log, "version", "Bız OS Kernel v0.25.0")
     pixels(vm, log, width, height, "terminal-window")
     # Open an overlapping window from the system menu, then focus the
     # exposed terminal edge. The current app's menu should target Terminal.
@@ -503,7 +512,7 @@ def pixels(vm, log, width, height, name):
                 if not (name == "mode-1366x768" and expected == (1366, 768)
                         and height == 768 and width in (1360, 1368)):
                     raise AssertionError(f"Expected {expected}, got {detail}")
-            if name.startswith("mode-") or name in ("reminders","capture","calendar","notes","wall-mode","launch-grid","overview","widgets","calculator","clock", "video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
+            if name.startswith("mode-") or name in ("devices","paint","reminders","capture","calendar","notes","wall-mode","launch-grid","overview","widgets","calculator","clock", "video", "web", "light", "rgb", "dawn", "notices", "locked", "fullscreen","selection", "context", "tasks", "task-windows", "files", "text", "controls", "search", "folders", "launcher", "photos", "desktop", "terminal-window", "dock-hover", "window", "settings"):
                 save_png(Path(f"build/{name}-{width}x{height}.png"), width, height, parts[-1])
             def rgb(x, y):
                 start = 3 * (y * width + x)
@@ -516,13 +525,12 @@ def pixels(vm, log, width, height, name):
 
 
 def expected_pool_kib(width, height):
-    # One MiB heap, three tables, seven guarded stacks, three private user spaces and three compositor planes plus up to 8 MiB of client surfaces.
+    # 16 MiB heap, eleven tables, seven guarded stacks, three private user spaces and three compositor planes plus up to 8 MiB of client surfaces.
     stack_pages = (4 + 3) * 8
-    heap_pages = 256
-    table_pages = 3 + 3 * 6
+    table_pages = 11 + 1 + 3 * 7
     surface = min(8 * 1024 * 1024, width * height * 4)
     canvas_pages = (width * height * 4 * 3 + surface + 4095) // 4096
-    return (heap_pages + table_pages + stack_pages + canvas_pages) * 4
+    return (HEAP_PAGES + table_pages + stack_pages + canvas_pages) * 4
 
 
 def graphics(vm, log, width, height):
@@ -582,7 +590,7 @@ def graphics(vm, log, width, height):
     restored = pixels(vm, log, width, height, "terminal")
     if restored(0, 166) != background or restored(48, 166) != "d9dce0":
         raise AssertionError("Desktop cursor left a trail or failed to move after exit")
-    check(vm, log, "version", "Bız OS Kernel v0.18.0")
+    check(vm, log, "version", "Bız OS Kernel v0.25.0")
     check(vm, log, "memory", f"Frame pool used: {expected_pool_kib(width, height)} KiB")
 
 
@@ -632,7 +640,7 @@ def native_release(vm, log, boot):
                            f"animation_fps={frames*100/ticks:.2f} mean_render_ms={cost*10/frames:.2f}")
             if command == "f1" and i == 0:
                 pixels(vm, log, 1920, 1080, "terminal-window")
-                check(vm, log, "version", "Bız OS Kernel v0.18.0")
+                check(vm, log, "version", "Bız OS Kernel v0.25.0")
             time.sleep(0.3)
     Path("build/render-1080p-timings.txt").write_text("\n".join(samples)+"\n")
     print(*samples, sep="\n")
@@ -664,7 +672,7 @@ def workspace_checks(vm, log):
         key(digit)
     key("ret", "CALC ERROR")
     key("alt-f4","CLOSED")
-    for query, name in [("hat", "reminders"), ("ekran", "capture"), ("takvim", "calendar"), ("notlar", "notes"), ("dinamik", "wall-mode")]:
+    for query, name in [("izim","paint"), ("hat", "reminders"), ("ekran", "capture"), ("takvim", "calendar"), ("notlar", "notes"), ("dinamik", "wall-mode")]:
         key("f5", "GRID OPEN")
         for letter in query:
             key(letter)
@@ -673,6 +681,10 @@ def workspace_checks(vm, log):
             key("a")
             key("ret", "REMINDER ADDED")
             key("ret", "REMINDER TOGGLED")
+        if name == "paint":
+            key("backspace")
+            key("z")
+            key("ret","VFS WRITE")
         if name == "capture":
             key("ret","CAPTURE SAVED")
         if name == "notes":
@@ -712,7 +724,7 @@ def workspace_checks(vm, log):
     pixels(vm, log, 1920, 1080, "widgets")
     key("f8", "WIDGET TOGGLE")
     key("f7", "SPACE SWITCH")
-    check(vm, log, "version", "Bız OS Kernel v0.18.0")
+    check(vm, log, "version", "Bız OS Kernel v0.25.0")
     key("alt-f4","CLOSED")
 
 
@@ -741,12 +753,12 @@ def main():
                     for byte in b"versiox\x08n\r":
                         uart.sendall(bytes([byte]))
                         time.sleep(0.12)
-                    receive_uart(uart, log, "Bız OS Kernel v0.18.0", 12)
+                    receive_uart(uart, log, "Bız OS Kernel v0.25.0", 12)
                     monitor(vm, "quit")
                     vm.wait(timeout=10)
                 return
             boot = expect(vm, log, 0, READY, 90)
-            for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP OK", "SCHEDULER READY"):
+            for marker in ("IDT READY", "FRAMES OK", "PAGING OK", "HEAP MULTIBANK OK", "HEAP OK", "SCHEDULER READY"):
                 if marker not in boot:
                     raise AssertionError(marker)
             if sys.argv[-1].endswith("file=build/biz-os.iso"):
@@ -815,8 +827,18 @@ def main():
                 monitor(vm, "quit")
                 vm.wait(timeout=10)
                 return
+            if sys.argv[-1].endswith("file=build/parallel4.iso"):
+                if "AP runtime workers=3" not in boot or "AP DISPATCH OK" not in boot:
+                    raise AssertionError(boot)
+                for lane in range(4):
+                    if not re.search(rf"CPU {lane} boot jobs=[1-9]\d* stolen=\d+ queued=0", boot):
+                        raise AssertionError(f"Missing CPU {lane} queue")
+                return
             if sys.argv[-1].endswith("file=build/parallel.iso"):
-                for marker in ("SMP FONT workers=1 completed=1", "GPU XRGB DMA READY", "VIRTIO GPU SCANOUT OK"):
+                for lane in (0,1):
+                    if not re.search(rf"CPU {lane} boot jobs=[1-9]\d* stolen=\d+ queued=0", boot):
+                        raise AssertionError(f"No completed dispatch for CPU {lane}")
+                for marker in ("AP DISPATCH OK","SMP FONT workers=1 completed=1", "VirtIO GPU online","GPU XRGB DMA READY", "VIRTIO GPU SCANOUT OK"):
                     if marker not in boot:
                         raise AssertionError(marker)
                 for key, marker, shot in [
@@ -842,9 +864,10 @@ def main():
                 monitor(vm, "mouse_move 33 -22")
                 expect(vm, log, offset, "DESK 433 278 0")
                 hotkey(vm, log)
-                check(vm, log, "version", "Bız OS Kernel v0.18.0")
+                check(vm, log, "version", "Bız OS Kernel v0.25.0")
                 check(vm, log, "whoami", "Profile owner")
                 check(vm, log, [*"write","spc",*"mine","spc",*"private"], "File written")
+                check(vm, log, [*"wc","spc",*"mine"], "bytes=7 newlines=0 nul=0 AP blocks=1")
                 check(vm, log, [*"profile","spc",*"guest"], "Profile guest")
                 check(vm, log, [*"cat","spc",*"mine"], "Cannot open local text")
                 check(vm, log, [*"write","spc",*"mine","spc",*"guest"], "File written")
@@ -899,10 +922,10 @@ def main():
                     print(result,file=out)
                 return
             if sys.argv[-1].endswith("file=build/scheduler.iso"):
-                for marker in ("ARCHIVE CHECK OK","IMAGE CHECK OK","CALC CHECK OK", "SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
+                for marker in ("ARCHIVE CHECK OK","IMAGE CHECK OK","AA COVERAGE OK","PAINT ROUNDTRIP OK","CALC CHECK OK", "SCHED ROUNDROBIN 4x64 OK", "SCHED REGISTERS STACK OK",
                                "SCHED IRQ WAKE OK", "SCHED EXIT REUSE OK",
-                               "PREEMPT IRQ OK", "PID LIFECYCLE OK",
-                               "RING3 SYSCALL ISOLATION OK", "USER FAULT RECOVERY OK",
+                               "WEIGHTED SLICE OK", "PORT RIGHTS OK","IPC LIMIT WRAP OK", "MAILBOX FIFO OK", "PREEMPT IRQ OK", "PID LIFECYCLE OK",
+                               "PORT PEER EXCHANGE OK","ZERO PAGE ISOLATION OK", "RING3 SYSCALL ISOLATION OK", "USER FAULT RECOVERY OK",
                                "BIZ VALIDATION OK", "BIZ RING3 EXIT 55 OK"):
                     if marker not in boot:
                         raise AssertionError(marker)
@@ -938,7 +961,7 @@ def main():
                     raise AssertionError(report)
                 return
             if sys.argv[-1].endswith("file=build/storage.iso"):
-                for marker in ("TRANSFER TRASH OK","VFS OK","LAYOUT RECOVERY OK","FAT32 VOLUME READY"):
+                for marker in ("PACKED SNAPSHOT OK","VFS REVOKE OK","VFS LARGE OK","TRANSFER TRASH OK","VFS OK","LAYOUT RECOVERY OK","FAT32 VOLUME READY"):
                     if marker not in boot:
                         raise AssertionError(marker)
                 hotkey(vm, log)
@@ -988,11 +1011,16 @@ def main():
             graphics(vm, log, width, height)
             check(vm, log, "tasks", "  rtc  ")
             check(vm, log, "help", "Available commands\n")
-            check(vm, log, "version", "Bız OS Kernel v0.18.0\n")
+            check(vm, log, [*"wc","spc",*"sum","dot",*"biz"], "AP blocks=")
+            check(vm, log, "devices", "Limine framebuffer online")
+            check(vm, log, "cpus", "CPU 0 boot jobs=")
+            check(vm, log, "heap", f"mapped={HEAP_PAGES * PAGE_BYTES}")
+            check(vm, log, "df", "quota=2097152 file_max=196608")
+            check(vm, log, "version", "Bız OS Kernel v0.25.0\n")
             check(vm, log, [*"echo", "spc", "shift-b", "1", "x", "backspace",
                             "shift-1"], "B1!\n")
-            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.18.0")
-            check(vm, log, ["up"], "Bız OS Kernel v0.18.0")
+            check(vm, log, [*"ver", "tab"], "Bız OS Kernel v0.25.0")
+            check(vm, log, ["up"], "Bız OS Kernel v0.25.0")
             check(vm, log, [*"help", "up", "down"], "Available commands")
             check(vm, log, [*"echo", "spc", "a", "c", "left", "b"], "abc\n")
             check(vm, log, [*"echo", "spc", *("a" * 90), "left", "delete", "b"],
@@ -1004,7 +1032,7 @@ def main():
             ram, usable, used, free, heap = values
             if not (ram >= usable == used + free
                     and used == expected_pool_kib(width, height)
-                    and free > 0 and 0 < heap <= 1024):
+                    and free > 0 and 0 < heap <= 16 * 1024):
                 raise AssertionError(report)
             check(vm, log, "time", "RTC:")
             seconds, ticks = measure(vm, log)

@@ -23,8 +23,8 @@ $rows = foreach ($pair in @(
 $dest = Join-Path $root 'build'
 [void][IO.Directory]::CreateDirectory($dest)
 @"
-<!doctype html><meta charset="utf-8"><title>Bız OS 0.18.0</title>
+<!doctype html><meta charset="utf-8"><title>Bız OS 0.25.0</title>
 <style>body{background:#17191c;color:white;font:16px system-ui;margin:2vw}div{display:grid;grid-template-columns:1fr 1fr;gap:1vw}img{width:100%}</style>
-<div><h1>Yerel tasarım</h1><h1>Bız OS v0.18.0 / QEMU</h1></div>
+<div><h1>Yerel tasarım</h1><h1>Bız OS v0.25.0 / QEMU</h1></div>
 $($rows -join [Environment]::NewLine)
 "@ | Set-Content -LiteralPath (Join-Path $dest 'comparison.html') -Encoding utf8

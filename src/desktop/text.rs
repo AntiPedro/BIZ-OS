@@ -4,7 +4,7 @@ use crate::{
         font::{self, Face},
     },
     keyboard::Key,
-    vfs::{Id, LIMIT},
+    vfs::{Id, FILE_BYTES as LIMIT},
 };
 use alloc::{string::String, vec::Vec};
 

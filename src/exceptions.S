@@ -1,5 +1,40 @@
 # Each stub supplies [vector, error, RIP]. Fatal handlers never return.
 .section .text
+.macro save_gprs
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rbp
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    push r14
+    push r15
+    cld
+.endm
+.macro restore_gprs
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rbp
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+.endm
 fault_0:
     push 0
     push 0
@@ -52,6 +87,22 @@ fault_13:
     push 13
     jmp fault_entry
 fault_14:
+    # Only CPL3 writes to a present user page can be a shared-zero fault.
+    cmp qword ptr [rsp], 7
+    jne .Lordinary_pf
+    test byte ptr [rsp+16], 3
+    jz .Lordinary_pf
+    save_gprs
+    sub rsp, 8
+    mov rdi, cr2
+    call biz_zero_write
+    add rsp, 8
+    test rax, rax
+    restore_gprs
+    jz .Lordinary_pf
+    add rsp, 8
+    iretq
+.Lordinary_pf:
     push 14
     jmp fault_entry
 fault_15:
@@ -200,24 +251,6 @@ fault_table:
 # Long mode aligns RSP before saving SS:RSP, flags and CS:RIP.
 # 15 GPRs + 5 hardware words preserve SysV alignment for the call.
 # x86_64-unknown-none uses neither a red zone nor SIMD registers.
-.macro save_gprs
-    push rax
-    push rbx
-    push rcx
-    push rdx
-    push rbp
-    push rsi
-    push rdi
-    push r8
-    push r9
-    push r10
-    push r11
-    push r12
-    push r13
-    push r14
-    push r15
-    cld
-.endm
 .global timer_irq
 timer_irq:
     save_gprs
@@ -246,21 +279,7 @@ job_trap:
     call biz_schedule
     mov rsp, rax
 .Lrestore:
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rdi
-    pop rsi
-    pop rbp
-    pop rdx
-    pop rcx
-    pop rbx
-    pop rax
+    restore_gprs
     iretq
 
 .global job_start

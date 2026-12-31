@@ -99,7 +99,7 @@ with Path("build/icons.rgba").open("wb") as atlas, Path("build/icon-cache.rgba")
                        .point([round(a*0.32) for a in range(256)]))
         layer.alpha_composite(base, (pad,pad))
         base = layer
-        for size in (128, 18, 21, 26, 32, 33, 34, 40, 42, 48, 52, 54, 64, 44, 46, 50, 56, 60, 72, 80, 96, 58, 90, 116):
+        for size in (128, *range(18,65), 66, 68, 70, 72, 76, 80, 90, 96, 116):
             resized = base.resize((size, size), Image.Resampling.LANCZOS)
             if size == 128:
                 atlas.write(resized.convert("RGBa").tobytes())

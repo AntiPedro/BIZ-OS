@@ -9,12 +9,18 @@ if [[ "$1" == build/network.iso ]]; then
   [[ "${GITHUB_ACTIONS:-}" == true ]]
   net=(-netdev user,id=lab,ipv6=off -device rtl8139,netdev=lab,bus=pcie.0,addr=0x7,mac=52:54:00:12:34:56,romfile=)
 fi
+cpu=max
 memory=1024M
 if [[ "$1" == build/pcm.iso ]]; then
   extra=(-audiodev wav,id=pcm,path=build/pcm.wav -device AC97,audiodev=pcm,bus=pcie.0,addr=0x8)
 fi
+if [[ "$1" == build/parallel4.iso ]]; then
+  cpu=max,x2apic=off,hypervisor=on
+  extra=(-smp 4)
+fi
 if [[ "$1" == build/parallel.iso ]]; then
   memory=512M
+  cpu=max,x2apic=off,hypervisor=on
   extra=(-audiodev wav,id=audio,path=build/speaker.wav -machine pcspk-audiodev=audio -smp 2 -device virtio-gpu-pci,bus=pcie.0,addr=0x6)
 fi
 if [[ "$1" == build/storage.iso ]]; then
@@ -31,7 +37,7 @@ if [[ "$1" == build/serial.iso ]]; then
   uart=(-chardev "socket,id=uart,path=$tmp/com.sock,server=on,wait=on" -serial chardev:uart)
 fi
 python3 ci/terminal_test.py "$tmp/kernel.log" qemu-system-x86_64 \
-  -machine "$machine" -cpu max -m "$memory" \
+  -machine "$machine" -cpu "$cpu" -m "$memory" \
   -nodefaults "${net[@]}" -display none -device VGA,vgamem_mb=64 \
   "${uart[@]}" -monitor stdio -boot order=d \
   -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \

@@ -450,7 +450,7 @@ impl Files {
 
                 _ => {
                     if !self.doc.edit(key) {
-                        self.status = "4 KiB sınırı."
+                        self.status = "192 KiB sınırı."
                     }
                 }
             }
@@ -701,7 +701,7 @@ impl Files {
             if app == App::Text {
                 let _ = write!(
                     msg,
-                    "F10 {layout}   Ctrl+N Yeni   Ctrl+O Aç   Ctrl+S Kaydet   {} / 4096 B",
+                    "F10 {layout}   Ctrl+N Yeni   Ctrl+O Aç   Ctrl+S Kaydet   {} / 196608 B",
                     self.doc.body.len()
                 );
             } else {

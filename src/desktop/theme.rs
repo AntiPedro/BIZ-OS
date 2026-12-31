@@ -94,9 +94,9 @@ static RGB: &[u8; 3840 * 2160 * 3] = include_bytes!("../../build/bridge.rgb");
 // Acquire/release publication avoids sharing mutable Canvas state across CPUs.
 static PHOTO: [AtomicU32; 1920 * 1080] = [const { AtomicU32::new(0) }; 1920 * 1080];
 static NEXT_ROW: AtomicU32 = AtomicU32::new(0);
-pub(crate) fn photo_jobs(width: usize, height: usize) {
+pub(crate) fn photo_band(width: usize, height: usize) -> bool {
     if width == 0 || height == 0 || width > 1920 || height > 1080 {
-        return;
+        return false;
     }
     let scale = (3840 * 65536 / width).min(2160 * 65536 / height);
     let axis = |p: usize, n: usize, len: usize| {
@@ -110,21 +110,20 @@ pub(crate) fn photo_jobs(width: usize, height: usize) {
         u32::from_be_bytes([0, RGB[i], RGB[i + 1], RGB[i + 2]])
     };
     let blend = crate::graphics::color::mix;
-    loop {
-        let first = NEXT_ROW.fetch_add(8, Ordering::Relaxed) as usize;
-        if first >= height {
-            return;
-        }
-        for y in first..(first + 8).min(height) {
-            let (a, b, fy) = axis(y, 2160, height);
-            for x in 0..width {
-                let (u, v, fx) = axis(x, 3840, width);
-                let row = |j| blend(at(u, j), at(v, j), fx);
-                PHOTO[y * width + x]
-                    .store(0xff000000 | blend(row(a), row(b), fy), Ordering::Release);
-            }
+
+    let first = NEXT_ROW.fetch_add(8, Ordering::Relaxed) as usize;
+    if first >= height {
+        return false;
+    }
+    for y in first..(first + 8).min(height) {
+        let (a, b, fy) = axis(y, 2160, height);
+        for x in 0..width {
+            let (u, v, fx) = axis(x, 3840, width);
+            let row = |j| blend(at(u, j), at(v, j), fx);
+            PHOTO[y * width + x].store(0xff000000 | blend(row(a), row(b), fy), Ordering::Release);
         }
     }
+    true
 }
 pub fn picture(c: &mut Canvas<'_>, dest: Rect) {
     if dest.w <= 320 && dest.h <= 180 {

@@ -42,7 +42,14 @@ for w,h in [(800,600),(1280,720),(1920,1080)]:
             contrast = ImageStat.Stat(area).stddev[0]
             if contrast < 5:
                 raise AssertionError((name,w,h,contrast))
-            report.append(f"{w}x{h} {name} luma_std={contrast:.2f}")
+            # Measure neighboring pixel contrast against a blurred
+            # reference. Raw measurements are not a host display capture.
+            from PIL import ImageFilter
+            softness = area.filter(ImageFilter.GaussianBlur(0.75))
+            edge = ImageStat.Stat(ImageChops.difference(area, softness)).rms[0]
+            if edge <= 0:
+                raise AssertionError((name,w,h,"no edge detail"))
+            report.append(f"{w}x{h} {name} luma_std={contrast:.2f} edge_rms={edge:.3f}")
 for name in ("files","photos","settings","terminal-window"):
     with Image.open(root/f"{name}-1280x720.png") as frame, Image.open(root/"desktop-1280x720.png") as desk:
         diff = ImageChops.difference(frame.convert("RGB"),desk.convert("RGB"))
