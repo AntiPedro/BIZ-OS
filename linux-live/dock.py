@@ -191,6 +191,16 @@ def launcher():
     return window
 
 
+if "--about" in sys.argv:
+    about = Gtk.AboutDialog()
+    about.set_program_name("Bız OS")
+    about.set_version("Linux Live")
+    about.set_comments("Debian 13 tabanlı canlı masaüstü\nOpenbox · GTK · Golden Gate")
+    about.set_website("https://github.com/AntiPedro/BIZ-OS")
+    about.run()
+    about.destroy()
+    sys.exit(0)
+
 surface = launcher() if "--apps" in sys.argv else Dock()
 surface.show_all()
 Gtk.main()

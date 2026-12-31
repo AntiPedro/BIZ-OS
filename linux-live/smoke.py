@@ -44,10 +44,15 @@ try:
     assert "QMP" in json.loads(vm.stdout.readline())
     command("qmp_capabilities")
     wallpaper = Image.open("baker-beach.jpg").convert("RGB")
-    for _ in range(90):
-        time.sleep(5)
+    # Keep the boot branding available for review even after the desktop loads.
+    for attempt in range(110):
+        time.sleep(0.5 if attempt < 20 else 5)
         screen = capture("desktop")
         w, h = screen.size
+        if attempt < 20 and (w, h) == (800, 600):
+            r, g, b = screen.getpixel((96, 152))
+            if b > 170 and g > 110 and b > r + 35:
+                screen.save("boot-menu.png")
         if w < 640 or h < 480:
             continue
         ref = ImageOps.fit(wallpaper, screen.size)

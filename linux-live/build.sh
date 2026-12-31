@@ -11,6 +11,8 @@ lb config --mode debian --distribution trixie --architectures amd64 \
   --bootappend-live "boot=live components username=biz hostname=biz-os locales=tr_TR.UTF-8 keyboard-layouts=tr quiet" \
   --mirror-bootstrap https://deb.debian.org/debian \
   --mirror-chroot https://deb.debian.org/debian
+mkdir -p config/bootloaders
+cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
@@ -46,6 +48,7 @@ printf 'gtk-theme-name="Arc-Dark"\ngtk-icon-theme-name="Papirus-Dark"\n' > "$hom
 cat > "$home/.config/openbox/menu.xml" <<'EOF'
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
   <menu id="root-menu" label="Bız OS">
+    <item label="Bız OS Hakkında"><action name="Execute"><command>python3 /usr/share/biz/dock.py --about</command></action></item>
     <item label="Dosyalar"><action name="Execute"><command>pcmanfm</command></action></item>
     <item label="Terminal"><action name="Execute"><command>xterm</command></action></item>
     <item label="Görünüm"><action name="Execute"><command>lxappearance</command></action></item>
@@ -62,14 +65,27 @@ sed '/<keyboard>/a\
   <keybind key="C-A-t"><action name="Execute"><command>xterm -bg "#111827" -fg white -title "Bız OS"</command></action></keybind>' \
   /etc/xdg/openbox/rc.xml > /etc/skel/.config/openbox/rc.xml
 grep -q 'C-A-t' /etc/skel/.config/openbox/rc.xml
+cp -L /etc/os-release /etc/biz-release
+sed -i 's/^NAME=.*/NAME="Bız OS"/;s/^PRETTY_NAME=.*/PRETTY_NAME="Bız OS Linux Live"/;s/^ID=.*/ID=biz-os\nID_LIKE=debian/' /etc/biz-release
+mv -f /etc/biz-release /etc/os-release
+printf 'Bız OS Linux Live \\n \\l\n' > /etc/issue
+printf 'Bız OS Linux Live\n' > /etc/issue.net
 HOOK
 chmod +x config/hooks/live/0900-biz.hook.chroot
 cat > config/hooks/live/0990-boot.hook.binary <<'HOOK'
 #!/bin/sh
 set -eu
 # Apply after live-build generates GRUB menus and before ISO creation.
-cfg=binary/boot/grub/grub.cfg
+# live-build runs binary hooks inside binary/.
+cfg=boot/grub/grub.cfg
 test -s "$cfg"
+test -s boot/grub/splash.png
+sed -i 's/Live system/Bız OS Linux Live/g;s/Utilities\.\.\./Araçlar.../g;s/fail-safe mode/güvenli mod/g' "$cfg"
+grep -q 'Bız OS Linux Live' "$cfg"
+for menu in isolinux/*.cfg; do
+    [ -f "$menu" ] || continue
+    sed -i 's/Live system/Biz OS Linux Live/g;s/Debian GNU\/Linux/Biz OS Linux/g' "$menu"
+done
 cat >> "$cfg" <<'GRUB'
 
 set default=0

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <defs>
+    <linearGradient id="night" x2=".9" y2=".4">
+      <stop stop-color="#1c324d"/><stop offset="1" stop-color="#091525"/>
+    </linearGradient>
+    <linearGradient id="bay" x2=".8" y2="1">
+      <stop stop-color="#97efff"/><stop offset="1" stop-color="#5087ff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#night)" d="M0 0H800V600H0Z"/>
+  <g fill="none" stroke="#569ad0" opacity=".25">
+    <path d="M410 0Q470 220 800 230M450 0Q495 186 800 204M490 0Q530 156 800 178M530 0Q550 120 800 152M570 0Q590 92 800 126"/>
+  </g>
+  <g transform="translate(80 106)">
+    <rect width="92" height="92" rx="24" fill="url(#bay)"/>
+    <path d="M28 19H48Q73 19 61 43Q82 70 50 73H28ZM28 45H56" stroke="white" stroke-width="7" fill="none" stroke-linejoin="round"/>
+    <g font-family="DejaVu Sans, sans-serif">
+      <text x="118" y="56" font-size="58" font-weight="bold" fill="white">Bız OS</text>
+      <text x="121" y="87" font-size="16" letter-spacing="4" fill="#a7cdfc">LINUX LIVE</text>
+    </g>
+  </g>
+  <path d="M80 258H720" stroke="#466080"/>
+</svg>
