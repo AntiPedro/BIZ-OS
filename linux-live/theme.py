@@ -82,8 +82,9 @@ shadow-offset-y = -9;
 shadow-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
 corner-radius = 13;
 rounded-corners-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
-# No opacity transitions during mapping. Only composite invalidated areas.
-use-damage = true;
+# XRender in the virtual VGA guest loses newly mapped window interiors
+# with incremental compositing. Keep damage tracking in the GTK widgets.
+use-damage = false;
 fading = false;
 """)
 (base / "gtk-3.0/gtk.css").write_text((root / "style.css").read_text())

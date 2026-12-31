@@ -98,6 +98,13 @@ try:
         raise RuntimeError("Dock did not magnify on pointer entry")
     pointer(w//2,h//2)
     time.sleep(2)
+    command("human-monitor-command", **{"command-line":"sendkey meta_l-f8"})
+    time.sleep(4)
+    stats = capture("dock-timing")
+    if difference(still, stats, (w//2-120,h//2-65,w//2+120,h//2+65)) < 10:
+        raise RuntimeError("Missing Dock timing dialog")
+    command("human-monitor-command", **{"command-line":"sendkey alt-f4"})
+    time.sleep(2)
     command("human-monitor-command", **{"command-line": "sendkey ctrl-alt-t"})
     for _ in range(15):
         time.sleep(2)

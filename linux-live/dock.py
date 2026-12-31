@@ -57,7 +57,7 @@ class Dock(Gtk.Window):
             raise RuntimeError("No alpha compositor")
         self.set_visual(screen.get_rgba_visual())
         self.width = screen.get_width()
-        self.height = 160
+        self.height = 146
         self.gain = .52
         self.texture = Strip(self, self.height, bottom=True)
         self.last_frame = None

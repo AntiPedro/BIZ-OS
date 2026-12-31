@@ -97,6 +97,7 @@ def shrink(app):
 def decorate(app, tools=None, sidebar=100):
     header = Gtk.HeaderBar()
     header.set_show_close_button(False)
+    header.set_custom_title(Gtk.Box())
     header.set_has_subtitle(False)
     header.set_name("gate-title")
     lights = Gtk.Box(spacing=7)
