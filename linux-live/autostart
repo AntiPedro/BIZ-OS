@@ -1,7 +1,10 @@
 #!/bin/sh
 feh --no-fehbg --bg-fill /usr/share/biz/baker-beach.jpg
-picom --backend xrender &
-tint2 -c "$HOME/.config/top.tint2rc" &
+picom --backend xrender --config "$HOME/.config/picom.conf" &
+(
+  sleep 1
+  python3 /usr/share/biz/shell.py || exec tint2 -c "$HOME/.config/top.tint2rc"
+) &
 (
   sleep 1
   python3 /usr/share/biz/dock.py || exec tint2 -c "$HOME/.config/dock.tint2rc"

@@ -1,0 +1,35 @@
+# Bız OS Linux Live • Golden Gate
+
+Bu dal bağımsız çekirdekle aynı depoda kalır. Linux oturumunu Openbox, Picom ve GTK 3 yürütür.
+Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca ev dizini sıfırlanır.
+
+## Aktarım sınırları
+
+| Kaynak | Linux karşılığı |
+| --- | --- |
+| shell/dock ve anim | ci/golden.rs ile üretilen METRICS, STEP, HOP ve ZOOM tabloları. GTK ve Cairo çizimi, Wnck pencere seçimi |
+| shell/menubar | BAR yüksekliği. Dosya ve pencere menüleri, X11 kısayolları. Uygulamaların kendi tüm menülerini dışa aktarmıyor |
+| janelas | LIGHTS paletinden Openbox başlık düğmeleri ve maskeler. GTK istemci dekorasyonları ayrı stil kullanır. GTK4 ve özel başlık çubukları aynı olmayabilir |
+| fotos | PHOTO_GRID sütunları ve PHOTO_HEADER yüksekliği. Yerel dizin görünümü, küçük resimler ve Ristretto önizlemesi |
+| terminal, calculadora | TERM ve KEYS tabloları. VTE ve dört işlem. Bilimsel hesaplama yok |
+| finder, ajustes | GTK gezinme, arama, klasörler ve ayarlar. Dosya yönetiminin kalan işlemleri PCManFM ile yapılır |
+| notas, lembretes, textedit | UTF-8 metin, oturumluk notlar ve işaretlenebilir liste. Zamanlanmış bildirim yok |
+| relogio, calendario, musica, quicktime | Saat, GTK takvimi ve yerel medya seçimi. Alarm ve takvim için GNOME, oynatma için mpv |
+| safari, preview, monitor, arquivador | Firefox ESR, Ristretto, Evince, Xfce görev yöneticisi ve File Roller |
+| contatos, mapas, clima, photobooth | GNOME ve Cheese uygulamaları. Çevrimiçi içerik ve kamera çevrimdışı, USB kapalı VM'de kullanılamaz |
+| appstore, timemachine | Synaptic ve Déjà Dup bağımsız araçlar. Paket kurulumu ve kalıcı yedekleme bu canlı ISO'nun test kapsamına girmez |
+
+Kaynak işlevler ve lisans notları third_party/GoldenGate ve assets/tahoe altında korunur.
+Kaynak masaüstünün fotoğrafı, Windows servisleri, DWM önizlemeleri, WebView2,
+Genie animasyonu, gerçek cam kırılması, yükleyici ve Windows kancaları taşınmadı.
+Baker Beach ve strait mevcut Bız OS görselleridir. Klasördeki her varlığın yeniden dağıtım izni varsayılmadı.
+
+## Kontrol
+
+Actions, geçici Xvfb ortamında dosya gezinmesini, galeriyi, metin kaydını,
+not ve listeyi, bölme ve sıfıra bölmeyi denetler. QEMU ekran kontrolü uygulamaların
+açılış ve kapanışındaki görüntü farkını ölçer. Bu kontrol piksel eşitliği veya her
+menünün doğrulandığı anlamına gelmez. Ekranlar linux-desktop-check çıktısında bulunur.
+Super + Boşluk uygulamaları, Super + Tab pencere listesini açar.
+Super ile E, P, N, A, T, C, D, K sırasıyla dosyalar, fotoğraflar, notlar,
+ayarlar, terminal, hesap makinesi, metin düzenleyici ve saati açar.

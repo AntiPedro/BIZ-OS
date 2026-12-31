@@ -1,0 +1,17 @@
+headerbar, .gate toolbar {background-image:none;background-color:#242427;border:0;padding:4px 9px;}
+headerbar button.titlebutton {border:0;border-radius:100%;padding:0;min-width:13px;min-height:13px;margin:0 3px;background-image:none;box-shadow:none;}
+headerbar button.close {background-color:#ff5f57;}
+headerbar button.minimize {background-color:#febc2e;}
+headerbar button.maximize {background-color:#28c840;}
+.gate, .gate viewport, .gate flowbox, .gate textview text, .gate treeview {background-color:#1e1e20;color:#f5f5f7;font-family:Inter;}
+.gate .side, .gate .side list {background-color:#2a292c;padding:7px;}
+.gate button, .gate entry {background-image:none;border:0;background-color:#39393c;border-radius:16px;padding:5px 11px;color:white;}
+.gate .side button {background-color:transparent;border-radius:7px;}
+.gate button:hover, .gate .side button:hover {background-color:#515155;}
+.gate row:selected, .gate flowboxchild:selected, .gate treeview:selected {background-color:#286ace;}
+#bar {background-color:rgba(12,18,29,0.46);}
+#bar button {padding:0 8px;min-height:0;min-width:0;background:none;border:0;color:white;font:600 10pt Inter;box-shadow:none;}
+#bar button:hover {background-color:rgba(255,255,255,0.2);}
+.gate button#digit, .gate button#op {min-width:0;min-height:0;border-radius:24px;padding:0;font-size:15pt;}
+.gate button#op {background-color:#eb8b20;}
+.gate button#op:hover {background-color:#f7ac50;}

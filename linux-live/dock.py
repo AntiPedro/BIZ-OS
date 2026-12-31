@@ -13,17 +13,25 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk
+import shell
 
 ROOT = Path("/usr/share/biz")
 layout = json.loads((ROOT / "layout.json").read_text())
 apps = [
-    ("Finder", "Dosyalar", ["pcmanfm"]),
+    ("Finder", "Dosyalar", ["python3", str(ROOT/"apps.py"), "files"]),
+    ("Launchpad", "Uygulamalar", ["python3", str(ROOT/"dock.py"), "--apps"]),
     ("Safari", "Firefox", ["firefox-esr"]),
-    ("TextEdit", "Metin Düzenleyici", ["mousepad"]),
-    ("Calculator", "Hesap Makinesi", ["galculator"]),
-    ("Terminal", "Terminal", ["xterm"]),
-    ("Activity Monitor", "Görevler", ["xterm", "-e", "htop"]),
-    ("Settings", "Görünüm", ["lxappearance"]),
+    ("TextEdit", "Metin Düzenleyici", ["python3", str(ROOT/"utilities.py"), "editor"]),
+    ("Calculator", "Hesap Makinesi", ["python3", str(ROOT/"utilities.py"), "calc"]),
+    ("Notes", "Notlar", ["python3", str(ROOT/"apps.py"), "notes"]),
+    ("Calendar", "Takvim", ["gnome-calendar"]),
+    ("Clock", "Saat", ["python3", str(ROOT/"utilities.py"), "clock"]),
+    ("Photos", "Fotoğraflar", ["python3", str(ROOT/"apps.py"), "photos"]),
+    ("Music", "Medya", ["python3", str(ROOT/"apps.py"), "media"]),
+    ("Terminal", "Terminal", ["python3", str(ROOT/"utilities.py"), "terminal"]),
+    ("Activity Monitor", "Görevler", ["xfce4-taskmanager"]),
+    ("Settings", "Sistem Ayarları", ["python3", str(ROOT/"apps.py"), "settings"]),
+    ("trashempty@2x", "Çöp Kutusu", ["pcmanfm", "trash:///"]),
 ]
 images = [GdkPixbuf.Pixbuf.new_from_file(str(ROOT / "tahoe" / (a[0]+".png"))) for a in apps]
 
@@ -47,16 +55,19 @@ class Dock(Gtk.Window):
         if not screen.is_composited() or not screen.get_rgba_visual():
             raise RuntimeError("No alpha compositor")
         self.set_visual(screen.get_rgba_visual())
-        self.width = min(screen.get_width(), 820)
+        self.width = screen.get_width()
         self.height = 165
         self.set_default_size(self.width, self.height)
         self.move((screen.get_width()-self.width)//2, screen.get_height()-self.height)
-        self.step = min(80, max(layout["STEP"], screen.get_width()//29))
+        self.step = min(self.width//(len(apps)+3), 64, max(layout["STEP"], self.width//40))
         self.tile, self.top, self.bottom, self.pad, self.margin, _, self.radius = layout["METRICS"][self.step]
         self.hover = None
         self.boxes = []
         self.sizes = [float(self.tile)] * len(apps)
         self.bounce = {}
+        self.connect("realize", lambda win: shell.reserve(win, bottom=self.tile+self.top+self.bottom+self.margin))
+        for signal in ("window-opened", "window-closed", "active-window-changed"):
+            shell.screen.connect(signal, lambda *_: self.queue_draw())
         self.ticking = False
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK |
                         Gdk.EventMask.BUTTON_PRESS_MASK)
@@ -78,12 +89,37 @@ class Dock(Gtk.Window):
         self.hover = None
         self.animate()
 
+    def running(self, i):
+        _, label, args = apps[i]
+        if args[0] == "python3":
+            return [w for w in shell.windows() if w.get_name() == "Bız OS · "+label]
+        if args[0] == "pcmanfm":
+            return []
+        return [w for w in shell.windows() if args[0].split("-esr")[0] in (w.get_class_group_name() or "").lower()]
+
     def click(self, _, event):
-        if event.button != 1:
+        if event.button not in (1, 3):
             return
         for i, (x, y, size) in enumerate(self.boxes):
             if x <= event.x < x+size and y <= event.y < y+size:
-                subprocess.Popen(apps[i][2])
+                matches = self.running(i)
+                if event.button == 3:
+                    self.menu = Gtk.Menu()
+                    actions = [(apps[i][1]+" aç", lambda: subprocess.Popen(apps[i][2]))]
+                    for w in matches:
+                        actions += [(w.get_name(), lambda target=w: shell.show(target)),
+                                    ("Kapat", lambda target=w: target.close(Gtk.get_current_event_time()))]
+                    for text, fn in actions:
+                        entry = Gtk.MenuItem(label=text)
+                        entry.connect("activate", lambda _, f=fn: f())
+                        self.menu.append(entry)
+                    self.menu.show_all()
+                    self.menu.popup_at_pointer(event)
+                    break
+                if matches:
+                    shell.show(matches[-1])
+                else:
+                    subprocess.Popen(apps[i][2])
                 self.bounce[i] = time.monotonic()
                 self.animate()
                 break
@@ -140,6 +176,10 @@ class Dock(Gtk.Window):
             region.union(cairo.RectangleInt(round(x), y, size, size))
             Gdk.cairo_set_source_pixbuf(cr, icon(i, size), round(x), y)
             cr.paint()
+            if self.running(i):
+                cr.set_source_rgba(1, 1, 1, .95)
+                cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)
+                cr.fill()
             x += value+gap
         self.get_window().input_shape_combine_region(region, 0, 0)
         return True
@@ -159,7 +199,11 @@ def launcher():
     grid.set_min_children_per_line(4)
     grid.set_max_children_per_line(4)
     grid.set_selection_mode(Gtk.SelectionMode.NONE)
-    box.pack_start(grid, True, True, 0)
+    pane = Gtk.ScrolledWindow()
+    pane.set_size_request(min(760, window.get_screen().get_width()-60),
+                          min(580, window.get_screen().get_height()-220))
+    pane.add(grid)
+    box.pack_start(pane, True, True, 0)
 
     def launch(_, args):
         subprocess.Popen(args)
@@ -172,6 +216,22 @@ def launcher():
         button.set_always_show_image(True)
         button.set_relief(Gtk.ReliefStyle.NONE)
         button.connect("clicked", launch, args)
+        grid.add(button)
+
+    for label, cmd in [
+        ("Arşiv", ["file-roller"]), ("Kişiler", ["gnome-contacts"]),
+        ("Hatırlatıcılar", ["python3", str(ROOT/"apps.py"), "reminders"]),
+        ("Önizleme", ["ristretto"]), ("PDF", ["evince"]),
+        ("Kamera", ["cheese"]), ("Haritalar", ["gnome-maps"]),
+        ("Hava Durumu", ["gnome-weather"]), ("Depolama", ["baobab"]),
+        ("Yedekleme", ["deja-dup"]), ("Pencereler", ["python3", str(ROOT/"shell.py"), "--overview"]),
+        ("Ekran görüntüsü", ["scrot", "-d", "2", str(Path.home()/"Bız-%Y%m%d-%H%M%S.png")]),
+        ("Dosya işlemleri", ["pcmanfm"]), ("Paketler", ["/usr/sbin/synaptic"]),
+    ]:
+        if not __import__("shutil").which(cmd[0]):
+            continue
+        button = Gtk.Button(label=label)
+        button.connect("clicked", launch, cmd)
         grid.add(button)
 
     def matches(child):

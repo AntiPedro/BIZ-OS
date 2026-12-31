@@ -19,11 +19,16 @@ xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom
 pcmanfm mousepad firefox-esr xterm galculator htop scrot
+gir1.2-wnck-3.0 gir1.2-vte-2.91 python3-xlib xdotool x11-utils
+mpv file-roller evince ristretto xfce4-taskmanager gnome-contacts
+gnome-clocks gnome-calendar cheese gnome-maps gnome-weather
+synaptic baobab deja-dup zenity fonts-inter arandr xvfb xauth
 EOF
 root=config/includes.chroot
 home=$root/etc/skel
 mkdir -p "$root/usr/share/biz" "$home/.config/openbox" "$home/.config/gtk-3.0" "$root/etc/lightdm/lightdm.conf.d"
-cp ../baker-beach.jpg ../Baker-Beach.md "$root/usr/share/biz/"
+cp ../baker-beach.jpg ../Baker-Beach.md ../strait.png "$root/usr/share/biz/"
+cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp -r ../tahoe ../LICENSE ../GoldenGate ../layout.json ../linux-live/dock.py "$root/usr/share/biz/"
 cp ../linux-live/autostart "$home/.config/openbox/"
 chmod +x "$home/.config/openbox/autostart"
@@ -49,15 +54,16 @@ cat > "$home/.config/openbox/menu.xml" <<'EOF'
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
   <menu id="root-menu" label="Bız OS">
     <item label="Bız OS Hakkında"><action name="Execute"><command>python3 /usr/share/biz/dock.py --about</command></action></item>
-    <item label="Dosyalar"><action name="Execute"><command>pcmanfm</command></action></item>
-    <item label="Terminal"><action name="Execute"><command>xterm</command></action></item>
-    <item label="Görünüm"><action name="Execute"><command>lxappearance</command></action></item>
+    <item label="Dosyalar"><action name="Execute"><command>python3 /usr/share/biz/apps.py files</command></action></item>
+    <item label="Terminal"><action name="Execute"><command>python3 /usr/share/biz/utilities.py terminal</command></action></item>
+    <item label="Görünüm"><action name="Execute"><command>python3 /usr/share/biz/apps.py settings</command></action></item>
     <item label="Görevler"><action name="Execute"><command>xterm -e htop</command></action></item>
     <item label="Kapat"><action name="Execute"><command>systemctl poweroff</command></action></item>
   </menu>
 </openbox_menu>
 EOF
 mkdir -p config/hooks/live
+cp ../linux-live/check.py "$root/usr/share/biz/"
 cat > config/hooks/live/0900-biz.hook.chroot <<'HOOK'
 #!/bin/sh
 set -eu
@@ -65,6 +71,11 @@ sed '/<keyboard>/a\
   <keybind key="C-A-t"><action name="Execute"><command>xterm -bg "#111827" -fg white -title "Bız OS"</command></action></keybind>' \
   /etc/xdg/openbox/rc.xml > /etc/skel/.config/openbox/rc.xml
 grep -q 'C-A-t' /etc/skel/.config/openbox/rc.xml
+python3 /usr/share/biz/theme.py
+python3 -m compileall -q -x '/check.py$' /usr/share/biz
+tmp_home=$(mktemp -d)
+HOME="$tmp_home" LANG=C.UTF-8 xvfb-run -a python3 /usr/share/biz/check.py
+rm -f /usr/share/biz/check.py
 cp -L /etc/os-release /etc/biz-release
 sed -i 's/^NAME=.*/NAME="Bız OS"/;s/^PRETTY_NAME=.*/PRETTY_NAME="Bız OS Linux Live"/;s/^ID=.*/ID=biz-os\nID_LIKE=debian/' /etc/biz-release
 mv -f /etc/biz-release /etc/os-release

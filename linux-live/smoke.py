@@ -10,7 +10,7 @@ shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd", "vars.fd")
 vm = subprocess.Popen([
     "qemu-system-x86_64", "-machine", "q35,usb=off", "-accel", "tcg",
     "-cpu", "max", "-smp", "2", "-m", "2048", "-nodefaults",
-    "-nic", "none", "-display", "none", "-device", "VGA",
+    "-nic", "none", "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
     "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
     "-drive", "if=pflash,unit=1,format=raw,file=vars.fd",
     "-drive", "media=cdrom,format=raw,readonly=on,file=biz-linux.iso",
@@ -63,14 +63,15 @@ try:
     else:
         raise RuntimeError("Missing desktop, top bar or dock")
     # Look for the actual blue Finder artwork at its generated slot.
+    print(f"Desktop {w}x{h}", flush=True)
     # The fallback panel uses Papirus and has only six launchers.
     layout = json.loads(Path("layout.json").read_text())
-    step = min(80, max(layout["STEP"], w//29))
+    step = min(w//17, 64, max(layout["STEP"], w//40))
     size, _, bottom, _, margin, _, _ = layout["METRICS"][step]
     icon = Image.open("tahoe/Finder.png").convert("RGBA").resize((size, size))
     mask = icon.getchannel("A").point(lambda a: 255 if a > 240 else 0)
     assert mask.getbbox()
-    x = round(w/2 - 3*step - size/2)
+    x = round(w/2 - 6.5*step - size/2)
     y = h - margin - bottom - size
     for _ in range(12):
         time.sleep(1)
@@ -90,6 +91,34 @@ try:
             break
     else:
         raise RuntimeError("Terminal shortcut failed")
+    def key(combo):
+        command("human-monitor-command", **{"command-line": "sendkey "+combo})
+        time.sleep(1)
+
+    key("alt-f4")
+    for shortcut, title in [("meta_l-e", "files"), ("meta_l-p", "photos"),
+                            ("meta_l-n", "notes"), ("meta_l-a", "settings"),
+                            ("meta_l-spc", "launcher"), ("meta_l-t", "vte"),
+                            ("meta_l-c", "calculator"), ("meta_l-d", "editor"),
+                            ("meta_l-k", "clock")]:
+        before = capture("before")
+        key(shortcut)
+        for _ in range(20):
+            time.sleep(1)
+            after = capture(title)
+            if difference(before, after, (w//2-100, h//2-100, w//2+100, h//2+100)) > 22:
+                time.sleep(1)
+                capture(title)
+                break
+        else:
+            raise RuntimeError("No window for "+title)
+        key("alt-f4")
+        for _ in range(12):
+            if difference(before, capture("returned"), (w//4, h//4, 3*w//4, 3*h//4)) < 10:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Window failed to close: "+title)
 finally:
     if vm.poll() is None:
         vm.terminate()

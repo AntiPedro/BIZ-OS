@@ -16,7 +16,7 @@ jobs:
       - name: Build disposable Debian Live image
         run: |
           mkdir -p build/live
-          cp -r linux-live assets/baker-beach.jpg assets/Baker-Beach.md build/live/
+          cp -r linux-live assets/baker-beach.jpg assets/Baker-Beach.md assets/strait.png build/live/
           cp -r assets/tahoe LICENSE third_party/GoldenGate build/live/
           rustc --edition 2021 ci/golden.rs -o build/golden
           build/golden > build/live/layout.rs
