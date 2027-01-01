@@ -172,6 +172,7 @@ class Bar(Gtk.Window):
         self.item("Denetim Merkezi",lambda:[
             ("Görünüm",lambda:docs.launch("settings","Görünüm"),"","preferences-desktop-theme-symbolic"),
             ("Masaüstü ve Dock",lambda:docs.launch("settings","Masaüstü ve Dock")),
+            ("Ağ Durumu…",lambda:docs.launch("settings","Ağ"),"","network-wired-symbolic"),
             ("Klavye",lambda:docs.launch("settings","Klavye")),
             ("Sistem Bilgileri",lambda:docs.launch("settings","Sistem"))],True,"preferences-system-symbolic")
         self.clock = self.item("", lambda: [("Takvim", lambda: self.open_app("calendar")),

@@ -46,6 +46,17 @@ Yazı tipi ve hizalama yalnızca ekrandaki görünümü değiştirir.
 
 ## Kontrol
 
+Dock’ta simgeyi yatay taşıyarak sırala, yukarı sürükleyip Kaldır göründüğünde
+bırak. Bu işlem uygulamayı silmez. Dosyalar ve Çöp Kutusu sabittir.
+Super + Boşluk ile Uygulamalar’ı açıp bir simgeyi Dock’a sürükle veya sağ
+tıkla. Simge sırası canlı oturumun ev dizinine kaydedilir. Ayarlar içindeki
+Masaüstü ve Dock bölümünden düzeni sıfırlayabilirsin.
+
+Normal QEMU oturumunda ağ kartı yoktur. Ağ paneli konukta görünen adresleri
+gösterir. Ayrı Actions testi geçici bir VirtIO ağ kartıyla ikinci kez önyükleme
+yapar. `biznet` ve Ağ içindeki İnterneti Denetle komutu example.com için
+TLS doğrulaması ve içerik denetimi yapar. Firefox kendi profilini kullanır.
+
 Actions, geçici Xvfb ortamında dosya gezinmesini, galeriyi, metin kaydını,
 not ve listeyi, bölme ve sıfıra bölmeyi denetler. QEMU ekran kontrolü uygulamaların
 açılış ve kapanışındaki görüntü farkını ölçer. Bu kontrol piksel eşitliği veya her

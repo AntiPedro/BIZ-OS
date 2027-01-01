@@ -7,6 +7,36 @@ include!("../third_party/GoldenGate/materials.inc");
 include!("../third_party/GoldenGate/shell_geometry.inc");
 include!("../third_party/GoldenGate/dock_material.inc");
 
+mod indicator {
+    use super::{Material,Spring,Tuning,lerp,RefCell};
+    const POINTS:f32=0.01;
+    fn reduzir_movimento()->bool {false}
+    fn tuning(t:Tuning)->Tuning {t}
+    include!("../third_party/GoldenGate/thumb.inc");
+    thread_local! {static TRACK:RefCell<Thumb> = RefCell::new(Thumb::default());}
+    #[repr(C)]
+    pub struct Slide {center:f32,length:f32,width:f32,lift:f32,moving:i32}
+    #[no_mangle]
+    pub extern "C" fn slide(y:f32,h:f32,w:f32,dt:f32,raised:i32)->Slide {
+        TRACK.with(|t| {
+            let mut thumb=t.borrow_mut();
+            if dt<=0. { *thumb=Thumb::default(); }
+            let f=thumb.step_flex(dt.clamp(0.001,0.08),y,Tuning::SMOOTH,raised!=0,
+                v2(h,w),v2(h+6.,w+4.),ThumbFlex::BLOB.liquid(Material::BLOB.liquidity));
+            Slide{center:thumb.pos.value,length:f.size.x,width:f.size.y,lift:f.lift,moving:f.movendo as i32}
+        })
+    }
+    #[test]
+    fn changed_selection() {
+        assert_eq!(slide(20.,30.,200.,0.,0).center,20.);
+        let f=slide(110.,30.,200.,0.016,1);
+        assert!(f.center>20. && f.center<110. && f.lift>0.);
+        for _ in 0..120 {slide(50.,30.,200.,0.016,0);}
+        let f=slide(50.,30.,200.,0.016,0);
+        assert_eq!((f.center,f.moving),(50.,0));
+    }
+}
+
 mod mesa {
     fn golden()->bool { true }
     fn tahoe()->bool { true }
@@ -54,12 +84,13 @@ fn profile(kind:u32)->Material {
 struct Dock {
     pointer: Spring,
     amount: Spring,
+    light: LuzSegue,
     old_x: f32,
 }
 thread_local! { static STATE: RefCell<Dock> = RefCell::new(Dock::default()); }
 
 #[no_mangle]
-pub extern "C" fn advance(x: f32, _y: f32, dt: f32) -> i32 {
+pub extern "C" fn advance(x: f32, y: f32, dt: f32) -> i32 {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let dt = dt.clamp(0.001, 0.1);
@@ -67,9 +98,39 @@ pub extern "C" fn advance(x: f32, _y: f32, dt: f32) -> i32 {
         let target = s.old_x;
         let mut moving = s.pointer.step(target, Tuning::new(0.10, 1.0), dt);
         moving |= s.amount.step(if x < 0.0 {0.0} else {1.0}, Tuning::SMOOTH, dt);
+        moving |= s.light.passo(x,y,dt);
         if !moving && x < 0.0 { s.pointer = Spring::default(); }
         moving as i32
     })
+}
+#[no_mangle]
+pub extern "C" fn light(axis:i32)->f32 {
+    STATE.with(|s| if axis==0 {s.borrow().light.x} else {s.borrow().light.y})
+}
+
+// Keep velocity when a pointer reverses or crosses another slot mid-animation.
+#[repr(C)]
+pub struct Motion { value:f32, velocity:f32 }
+#[no_mangle]
+pub extern "C" fn glide(value:f32,velocity:f32,target:f32,dt:f32,mode:i32)->Motion {
+    let mut sp=Spring::new(value);
+    sp.velocity=velocity;
+    let tuning=match mode {1=>Tuning::SNAP,2=>Tuning::PRESS,_=>Tuning::SMOOTH};
+    sp.step_within(target,tuning,dt.clamp(0.001,0.1),0.05);
+    Motion{value:sp.value,velocity:sp.velocity}
+}
+
+#[test]
+fn tracking(){
+    advance(20.,10.,0.016);
+    advance(180.,50.,0.016);
+    assert!(light(0)>20. && light(0)<180.);
+    advance(-1.,10.,0.016);
+    assert_eq!(light(0),-1.);
+    let mut p=glide(0.,0.,100.,0.016,0);
+    assert!(p.value>0. && p.value<100.);
+    for _ in 0..90 {p=glide(p.value,p.velocity,12.,0.016,0);}
+    assert_eq!((p.value,p.velocity),(12.,0.));
 }
 #[no_mangle]
 pub extern "C" fn zoom(center: f32, tile: f32) -> f32 {

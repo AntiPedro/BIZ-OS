@@ -40,6 +40,9 @@ def button(box, text, action):
             for other in box.get_children():
                 other.get_style_context().remove_class("chosen")
             b.get_style_context().add_class("chosen")
+            window = b.get_toplevel()
+            if getattr(window,"mode",None) in ("settings","files","photos"):
+                window.panels.choose(b)
         b.connect("clicked", choose)
     b.connect("clicked", lambda _: action())
     box.pack_start(b, False, False, 0)
@@ -663,6 +666,13 @@ class App(Gtk.Window):
                 button(panel, "Tema ve yazı tipi", lambda: run("lxappearance"))
                 button(panel, "Ekran çözünürlüğü", lambda: run("arandr"))
             elif name == "Masaüstü ve Dock":
+                from pins import PATH
+                def reset():
+                    PATH.unlink(missing_ok=True)
+                    self.status.set_text("Varsayılan Dock düzeni geri yüklendi")
+                panel.add(label("Simgeleri sürükleyerek sırala. Yukarı çekip bırakarak kaldır."))
+                button(panel,"Uygulamalardan Ekle…",lambda:run("python3",ROOT/"dock.py","--apps"))
+                button(panel,"Varsayılan Dock Düzenini Geri Yükle",reset)
                 panel.add(label("Dock büyütmesi"))
                 scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 65, 1)
                 pref = HOME/".config/biz-zoom"
@@ -674,6 +684,9 @@ class App(Gtk.Window):
                     self.status.set_text(stats.read_text() if stats.is_file() else "Önce imleci Dock üzerinde hareket ettirin.")
                 button(panel, "Son Dock animasyonunu ölç", measure)
                 panel.add(label("Ölçüm yalnızca Dock çizim döngüsünü kapsar."))
+            elif name == "Ağ":
+                import network
+                network.page(panel,button,label)
             elif name == "Sistem":
                 panel.add(label("Bız OS Linux Live\nDebian 13 · Openbox\nOturum kapandığında değişiklikler kaybolur."))
                 button(panel, "Sistem izleyici", lambda: run("python3",ROOT/"apps.py","monitor"))
@@ -684,7 +697,7 @@ class App(Gtk.Window):
             panel.show_all()
         for name, icon in [("Görünüm","preferences-desktop-theme"),("Masaüstü ve Dock","preferences-desktop"),
                            ("Duvar kâğıdı","preferences-desktop-wallpaper"),("Klavye","input-keyboard"),
-                           ("Sistem","computer")]:
+                           ("Ağ","network-wired"),("Sistem","computer")]:
             b = button(self.side, name, lambda n=name: page(n))
             self.pages[name] = b
             b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON))

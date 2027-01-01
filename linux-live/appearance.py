@@ -42,7 +42,9 @@ class Theme:
     def update(self,*_):
         color,amount = read()
         self.opacity = amount/100
-        css = """.gate .side.liquid button.chosen, .gate treeview:selected,
+        self.accent = tuple(int(color[i:i+2],16)/255 for i in (0,2,4))
+        css = """.gate .side.liquid button.chosen {background:transparent;color:white;}
+            .gate treeview:selected,
             .gate button.day.chosen, .gate flowboxchild:selected,
             .gate scale highlight, .gate button.segment.selected {
             background-color:#%s; color:white; }

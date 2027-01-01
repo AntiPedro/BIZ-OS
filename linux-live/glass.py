@@ -10,7 +10,26 @@ ROOT = Path("/usr/share/biz")
 PREF = Path.home()/".config/biz-wallpaper"
 lib = c.CDLL(str(ROOT/"libglass.so"))
 F, I, U, P = c.c_float, c.c_int, c.c_size_t, c.c_void_p
+
+
+class Motion(c.Structure):
+    _fields_ = [("value",F),("velocity",F)]
+
+    def step(self,target,dt,mode=0):
+        if self.value==target and not self.velocity:
+            return False
+        p = lib.glide(self.value,self.velocity,target,dt,mode)
+        self.value,self.velocity = p.value,p.velocity
+        return bool(self.velocity or abs(self.value-target)>.05)
+
+
+class Slide(c.Structure):
+    _fields_ = [("center",F),("length",F),("width",F),("lift",F),("moving",I)]
+
+
 for name, result, args in [
+    ("slide",Slide,[F,F,F,F,I]),
+    ("light",F,[I]), ("glide",Motion,[F,F,F,F,I]),
     ("metric", F, [U,F]),
     ("render", I, [P,U,P,U,U,U,F,I]), ("blur_radius", F, [I]),
     ("advance", I, [F,F,F]),
@@ -43,6 +62,7 @@ class Panels:
     def __init__(self, window, *layers):
         self.window, self.layers = window, layers
         self.images = {}
+        self.slide = self.row = self.tick = None
         self.pending = None
         for widget, kind, radius in layers:
             widget.get_style_context().add_class("liquid")
@@ -85,6 +105,59 @@ class Panels:
             widget.queue_draw()
         return False
 
+    def choose(self,row):
+        self.row = row
+        self.start = None
+        if self.tick is None:
+            self.tick = self.window.add_tick_callback(self.animate)
+
+    def animate(self,_,clock):
+        now = clock.get_frame_time()
+        if self.start is None:
+            self.start = now
+            self.previous = now-16000
+        raised = now-self.start<100000
+        self.place((now-self.previous)/1000000,raised)
+        self.previous = now
+        self.window.side.queue_draw()
+        if not self.slide or not (self.slide.moving or raised):
+            self.tick = None
+            return False
+        return True
+
+    def place(self,dt,raised):
+        xy = self.row.translate_coordinates(self.window.side,0,0)
+        if xy:
+            h = self.row.get_allocated_height()
+            self.slide = lib.slide(xy[1]+h/2,h,self.row.get_allocated_width(),dt,int(raised))
+
+    def selection(self,widget,cr):
+        from desktop import rounded
+        if not self.row:
+            self.row = next((b for b in widget.get_children() if b.get_style_context().has_class("chosen")),None)
+        if not self.row or not self.row.get_mapped():
+            return
+        if self.tick is None:
+            self.place(0,False)
+        s = self.slide
+        if not s:
+            return
+        w = min(s.width,widget.get_allocated_width()-2)
+        h = min(s.length,self.row.get_allocated_height()*1.6)
+        x,y = (widget.get_allocated_width()-w)/2,s.center-h/2
+        rounded(cr,x,y,w,h,min(8+6*s.lift,h/2))
+        cr.set_source_rgba(*self.window.theme.accent,.97-.38*s.lift)
+        cr.fill_preserve()
+        grad = cairo.LinearGradient(x,y,x,y+h)
+        grad.add_color_stop_rgba(0,1,1,1,.37*s.lift)
+        grad.add_color_stop_rgba(.58,1,1,1,.02)
+        grad.add_color_stop_rgba(1,1,1,1,.15*s.lift)
+        cr.set_source(grad)
+        cr.fill_preserve()
+        cr.set_source_rgba(1,1,1,.14+.56*s.lift)
+        cr.set_line_width(1)
+        cr.stroke()
+
     def paint(self, widget, cr):
         img = self.images.get(widget)
         cr.save()
@@ -103,6 +176,8 @@ class Panels:
             cr.set_source_surface(img,0,0)
             amount = self.window.theme.opacity
             cr.paint_with_alpha(amount*(.42 if widget is self.window.get_titlebar() else .69))
+        if widget is side and side and self.window.mode in ("settings","files","photos"):
+            self.selection(widget,cr)
         cr.restore()
         return False
 
@@ -133,7 +208,7 @@ class Strip:
         frame = background(self.widget)
         y = frame.height-self.height if self.bottom else 0
         self.band = behind(self.widget,frame,(0,y,self.width,y+self.height),True).filter(
-            ImageFilter.GaussianBlur(lib.blur_radius(0)))
+            ImageFilter.GaussianBlur(lib.blur_radius(6 if self.bottom else 0)))
         self.cache.clear()
         self.widget.queue_draw()
         return False
@@ -169,4 +244,16 @@ class Strip:
                 cr.get_source().set_filter(cairo.FILTER_BILINEAR)
                 cr.paint_with_alpha(.89)
                 cr.restore()
+        if self.bottom and lib.light(0)>=0:
+            # Clip the moving specular light to the surface alpha.
+            x,y = lib.light(0)-left,lib.light(1)-top
+            cr.save()
+            cr.scale(w/base,1)
+            glow = cairo.RadialGradient(x*base/w,y,0,x*base/w,y,124)
+            glow.add_color_stop_rgba(0,1,1,1,.33)
+            glow.add_color_stop_rgba(.62,.74,.91,1,.105)
+            glow.add_color_stop_rgba(1,1,1,1,0)
+            cr.set_source(glow)
+            cr.mask_surface(surface,0,0)
+            cr.restore()
         cr.restore()

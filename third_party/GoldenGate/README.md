@@ -1,5 +1,12 @@
 # Golden Gate kaynak dökümü
 
+`thumb.inc`, yerel rust-teste/comum/src/liquido.rs dosyasından V2 (18–33,
+impl kapanışı eklendi), Thumb, ThumbFlex ve ThumbFrame (770–836) tanımlarını
+taşır. Dosyalar, Fotoğraflar ve Ayarlar yan çubuklarında BLOB yayını kullanır.
+Shell/src/vidro.rs içindeki LuzSegue, Dock parlamasının konumunu kontrol eder.
+Dock sürükleme eşikleri, boşluk hesabı ve kaldırma etiketi shell/src/dock.rs
+layout, arrasta_paint ve fare mesajlarından GTK olaylarına uyarlanmıştır.
+
 Linux Live için liquid_native.inc doğrudan yerel rust-teste paketinden alınır.
 comum/src/liquido.rs satır 69–76, 305–322, 332–387, 886–895 ve 953–1017
 ile shell/src/vidro.rs satır 13–54 ve 109–202 kullanılır. Material impl bloğu

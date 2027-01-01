@@ -1,4 +1,6 @@
-"""Offline UEFI boot. Only the disposable firmware variables are writable."""
+"""Offline desktop checks, or a separate CI-only user-network guest."""
+import os
+import sys
 import json
 from pathlib import Path
 import shutil
@@ -6,16 +8,20 @@ import subprocess
 import time
 from PIL import Image, ImageOps, ImageChops, ImageStat
 
+net = sys.argv[1:]==["--network"]
+if net and os.environ.get("GITHUB_ACTIONS")!="true":
+    raise SystemExit("Network test is CI-only")
 shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd", "vars.fd")
 vm = subprocess.Popen([
     "qemu-system-x86_64", "-machine", "q35,usb=off", "-accel", "tcg",
     "-cpu", "max", "-smp", "2", "-m", "2048", "-nodefaults",
     "-device", "virtio-tablet-pci",
-    "-nic", "none", "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
+    "-nic", "user,model=virtio-net-pci" if net else "none",
+    "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
     "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
     "-drive", "if=pflash,unit=1,format=raw,file=vars.fd",
     "-drive", "media=cdrom,format=raw,readonly=on,file=biz-linux.iso",
-    "-boot", "order=d", "-serial", "file:serial.log", "-qmp", "stdio",
+    "-boot", "order=d", "-serial", "file:net.log" if net else "file:serial.log", "-qmp", "stdio",
 ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 
@@ -33,7 +39,7 @@ def command(name, **args):
 def capture(name):
     command("screendump", filename="screen.ppm")
     frame = Image.open("screen.ppm").convert("RGB")
-    frame.save(name + ".png")
+    frame.save(("net-" if net else "")+name+".png")
     return frame
 
 
@@ -65,6 +71,32 @@ try:
         raise RuntimeError("Missing desktop, top bar or dock")
     # Look for the actual blue Finder artwork at its generated slot.
     print(f"Desktop {w}x{h}", flush=True)
+    if net:
+        # Run the installed probe inside the guest. Its green xterm banner
+        # appears only after a verified TLS connection and expected response.
+        command("human-monitor-command", **{"command-line":"sendkey ctrl-alt-t"})
+        for _ in range(20):
+            time.sleep(1)
+            before = capture("terminal")
+            if sum(n for n,c in before.getcolors(w*h) if c==(17,24,39))>50000:
+                break
+        else:
+            raise RuntimeError("Network terminal did not open")
+        # Avoid the Turkish keyboard's dotless i physical key.
+        for ch in ("b","n","e","t","ret"):
+            command("human-monitor-command", **{"command-line":"sendkey "+ch+" 50"})
+            time.sleep(.25)
+        def green(frame):
+            return sum(n for n,(r,g,b) in frame.getcolors(w*h) if g>100 and g>2*r and g>2*b)
+        base = green(before)
+        for _ in range(30):
+            time.sleep(1)
+            if green(capture("https"))>base+3000:
+                print("Guest user network, DNS and verified HTTPS passed",flush=True)
+                break
+        else:
+            raise RuntimeError("Guest HTTPS not verified")
+        raise SystemExit(0)
     # The fallback panel uses Papirus and has only six launchers.
     layout = json.loads(Path("layout.json").read_text())
     step = min(w//17, 64, max(layout["STEP"], w//40))
@@ -274,6 +306,38 @@ try:
             time.sleep(1)
         else:
             raise RuntimeError("Window failed to close: "+title)
+
+    # Move the centre-left tile across two neighbours. Release must never
+    # launch it. Drag it up again to remove it, then check the new left edge.
+    def drag(start,end,tag):
+        pointer(*start)
+        time.sleep(1)
+        mouse(True)
+        for i in range(1,9):
+            pointer(*(round(a+(b-a)*i/8) for a,b in zip(start,end)))
+            time.sleep(.12)
+        time.sleep(.6)
+        capture(tag+"-held")
+        mouse(False)
+        pointer(w//2,h//2)
+        time.sleep(2)
+        frame = capture(tag)
+        if difference(still,frame,center)>10:
+            raise RuntimeError("Drag opened application: "+tag)
+        return frame
+
+    pos = w//2-step//2,y+size//2
+    dest = pos[0]+2*step,pos[1]
+    moved = drag(pos,(w//2+step,dest[1]),"dock-move")
+    def slot(frame,cx):
+        return frame.crop((cx-size//2,y,cx-size//2+size,y+size))
+    region = (0,0,size,size)
+    if difference(slot(still,pos[0]),slot(moved,dest[0]),region)>18:
+        raise RuntimeError("Dock reorder did not place the selected tile")
+    removed = drag(dest,(dest[0],h-220),"dock-remove")
+    if difference(slot(still,round(w/2-6.5*step)),slot(removed,w//2-6*step),region)>18:
+        raise RuntimeError("Dock did not close the gap after removal")
+    print("Dock drag reorder and drag-out passed",flush=True)
 finally:
     if vm.poll() is None:
         vm.terminate()

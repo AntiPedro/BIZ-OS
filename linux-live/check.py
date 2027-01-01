@@ -11,6 +11,24 @@ import os
 from desktop import Desktop, intersects
 import documents
 import menus
+from pins import Pins, preview
+from glass import Motion,lib
+
+pins = Pins([("Finder",),("A",),("B",),("C",),("Trash",)],[0,1,2,4],Path.home()/"pins.json")
+assert pins.change(1,False)==[0,2,4]
+assert pins.change(3,True,1)==[0,3,2,4]
+assert pins.change(0,False)==pins.change(4,False)==[0,3,2,4]
+assert pins.change(2,True,1)==[0,2,3,4]
+assert preview(pins.read(),3,1,800,60,False)==[0,3,2,4]
+assert preview(pins.read(),2,799,800,60,True)==[0,3,4]
+assert preview(pins.read(),-1,799,800,60,False)==[0,2,3,-1,4]
+pins.path.write_text('["bad","Finder","B","B","Trash"]')
+assert pins.read()==[0,2,4]
+motion = Motion(200)
+assert motion.step(300,.016) and 200<motion.value<300
+assert lib.slide(90,28,200,0,0).center==90
+assert lib.slide(140,28,200,.016,1).lift>0
+print("Dock pins, reorder, drag-out, spring and liquid selection passed",flush=True)
 
 desk = Desktop(None)
 assert desk.cell(0)[2]==desk.w-10
@@ -84,7 +102,11 @@ assert not photos.jobs
 for child in photos.grid.get_children():
     picture = child.get_child().get_children()[0]
     assert picture.get_storage_type()==Gtk.ImageType.PIXBUF
-assert len(App("settings").side.get_children())>=5
+settings = App("settings")
+assert len(settings.side.get_children())>=6
+for page in ("Masaüstü ve Dock","Ağ","Görünüm"):
+    settings.request(page)
+    assert settings.heading.get_text()==page
 # Exercise the installed entry point, not just the embedded widget.
 for mode in ("calc", "editor", "clock", "calendar", "monitor", "media", "terminal"):
     process = subprocess.Popen([sys.executable, str(ROOT/"apps.py"), mode])

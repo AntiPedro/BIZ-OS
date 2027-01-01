@@ -32,6 +32,10 @@ jobs:
           cd build/live
           /usr/bin/python3 linux-live/smoke.py
           sha256sum biz-linux.iso > SHA256SUMS
+      - name: Verify DNS and HTTPS in a separate QEMU user-network guest
+        run: |
+          cd build/live
+          /usr/bin/python3 linux-live/smoke.py --network
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
@@ -39,6 +43,7 @@ jobs:
           path: |
             build/live/*.png
             build/live/serial.log
+            build/live/net.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: biz-linux-live-amd64

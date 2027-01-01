@@ -12,9 +12,10 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GdkPixbuf, Gtk
+from gi.repository import Gdk, GdkPixbuf, Gtk, Gio, GLib
 import shell
-from glass import Strip, lib
+from glass import Strip, lib, Motion
+from pins import Pins, preview, TARGET
 import activation
 
 endpoint = activation.claim(next((k for k in ("--apps","--stats","--about") if k in sys.argv),"dock"))
@@ -37,7 +38,30 @@ apps = [
     ("Settings", "Sistem Ayarları", ["python3", str(ROOT/"apps.py"), "settings"]),
     ("trashempty@2x", "Çöp Kutusu", ["pcmanfm", "trash:///"]),
 ]
-images = [GdkPixbuf.Pixbuf.new_from_file(str(ROOT / "tahoe" / (a[0]+".png"))) for a in apps]
+defaults = list(range(len(apps)))
+apps += [
+    ("accessories-todo","Hatırlatıcılar",["python3",str(ROOT/"apps.py"),"reminders"]),
+    ("package-x-generic","Arşiv",["file-roller"]),
+    ("x-office-address-book","Kişiler",["gnome-contacts"]),
+    ("image-x-generic","Önizleme",["ristretto"]), ("application-pdf","PDF",["evince"]),
+    ("camera-web","Kamera",["cheese"]), ("map","Haritalar",["gnome-maps"]),
+    ("weather-clear","Hava Durumu",["gnome-weather"]), ("drive-harddisk","Depolama",["baobab"]),
+    ("document-save","Yedekleme",["deja-dup"]),
+]
+pins = Pins(apps,defaults)
+target = Gtk.TargetEntry.new(TARGET,0,1)
+
+
+def artwork(key):
+    file = ROOT/"tahoe"/(key+".png")
+    if file.is_file():
+        return GdkPixbuf.Pixbuf.new_from_file(str(file))
+    theme = Gtk.IconTheme.get_default()
+    return theme.load_icon(key if theme.has_icon(key) else "application-x-executable",128,
+                           Gtk.IconLookupFlags.FORCE_SIZE)
+
+
+images = [artwork(a[0]) for a in apps]
 
 
 @lru_cache(maxsize=192)
@@ -74,14 +98,21 @@ class Dock(Gtk.Window):
         self.frame_times = []
         self.set_default_size(self.width, self.height)
         self.move((screen.get_width()-self.width)//2, screen.get_height()-self.height)
-        self.step = min(self.width//(len(apps)+3), 64, max(layout["STEP"], self.width//40))
+        self.order = pins.read()
+        self.drag = self.external = self.ghost = None
+        self.out = False
+        self.step = min(self.width//(len(self.order)+3), 64, max(layout["STEP"], self.width//40))
         self.tile, self.top, self.bottom, self.pad, self.margin, _, self.radius = layout["METRICS"][self.step]
         self.hover = None
-        self.boxes = []
-        self.sizes = [float(self.tile)] * len(apps)
-        self.centers = [self.width/2+(i-(len(apps)-1)/2)*self.step for i in range(len(apps))]
-        self.positions = self.centers.copy()
-        self.span = len(apps)*self.step+2*self.pad
+        self.boxes = {}
+        self.slots = {}
+        self.sizes = {}
+        self.positions = {}
+        self.span = len(self.order)*self.step+2*self.pad
+        self.span_motion = Motion(self.span)
+        self.relayout(self.order)
+        self.watcher = Gio.File.new_for_path(str(pins.path)).monitor_file(Gio.FileMonitorFlags.NONE,None)
+        self.watcher.connect("changed",self.changed)
         self.shape = None
         self.bounce = {}
         self.pending = {}
@@ -100,6 +131,49 @@ class Dock(Gtk.Window):
         self.connect("button-release-event", self.release)
         self.connect("grab-broken-event", self.cancel_press)
         self.connect("draw", self.paint)
+        self.drag_dest_set(Gtk.DestDefaults.ALL,[target],Gdk.DragAction.COPY)
+        self.connect("drag-motion",self.incoming)
+        self.connect("drag-leave",self.abandon)
+        self.connect("drag-data-received",self.accept)
+
+    def relayout(self,ids):
+        self.step = min(self.width//(len(ids)+3),64,max(layout["STEP"],self.width//40))
+        self.tile,self.top,self.bottom,self.pad,self.margin,_,self.radius = layout["METRICS"][self.step]
+        self.display = ids
+        self.centers = {i:self.width/2+(k-(len(ids)-1)/2)*self.step for k,i in enumerate(ids)}
+        for i,x in self.centers.items():
+            if i not in self.slots:
+                self.slots[i] = Motion(x)
+                self.sizes[i] = self.tile
+                self.positions[i] = x
+        self.shape = None
+
+    def changed(self,*_):
+        if self.drag is None and self.external is None:
+            self.order = pins.read()
+            self.relayout(self.order)
+            self.animate()
+
+    def incoming(self,widget,context,x,y,stamp):
+        if not any(a.name()==TARGET for a in context.list_targets()):
+            return False
+        self.hover = None
+        self.external = preview(self.order,-1,x,self.width,self.step,False)
+        self.relayout(self.external)
+        self.animate()
+        return False
+
+    def abandon(self,*_):
+        self.external = None
+        self.changed()
+
+    def accept(self,widget,context,x,y,data,info,stamp):
+        key = bytes(data.get_data() or b"").decode("utf-8","replace")
+        if key in pins.keys:
+            i = pins.keys.index(key)
+            order = preview(self.order,i,x,self.width,self.step,False)
+            pins.change(i,True,order.index(i))
+        self.abandon()
 
     def refresh_windows(self, *_):
         self.texture.invalidate()
@@ -120,9 +194,60 @@ class Dock(Gtk.Window):
             self.add_tick_callback(self.frame)
 
     def motion(self, _, event):
+        if self.pressed is not None and self.pressed not in pins.fixed:
+            x,y = self.origin
+            if self.drag is not None or abs(event.x_root-x)+abs(event.y_root-y)>6:
+                self.drag = self.pressed
+                self.hover = None
+                self.drag_to(event)
+                return True
         self.hover = event.x
         self.pointer_y = event.y
         self.animate()
+
+    def drag_to(self,event):
+        # dock.rs arrasta_paint: the transparent proxy follows the grab even
+        # above the Dock's native X input region. It cannot receive clicks.
+        if not self.ghost:
+            ghost = self.ghost = Gtk.Window(type=Gtk.WindowType.POPUP)
+            ghost.set_visual(self.get_visual())
+            ghost.set_accept_focus(False)
+            ghost.set_app_paintable(True)
+            ghost.set_default_size(116,self.tile+34)
+            ghost.connect("draw",self.paint_drag)
+            ghost.realize()
+            ghost.get_window().input_shape_combine_region(cairo.Region(),0,0)
+        top = self.height-self.margin-self.top-self.bottom-self.tile
+        self.out = event.y<top-self.tile*1.2
+        self.ghost.move(round(event.x_root)-58,round(event.y_root)-34-self.tile//2)
+        self.ghost.show()
+        self.ghost.queue_draw()
+        ids = preview(self.order,self.drag,event.x,self.width,self.step,self.out)
+        if ids!=self.display:
+            self.relayout(ids)
+        self.animate()
+
+    def paint_drag(self,widget,cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0,0,0,0)
+        cr.paint()
+        if self.drag is None:
+            return True
+        cr.set_operator(cairo.OPERATOR_OVER)
+        cr.set_source_surface(sprite(self.drag,self.tile),58-self.tile//2,34)
+        cr.paint_with_alpha(.5 if self.out else 1)
+        if self.out:
+            from desktop import rounded
+            from gi.repository import PangoCairo
+            rounded(cr,19,2,78,24,6)
+            cr.set_source_rgba(.17,.17,.18,.92)
+            cr.fill()
+            text = widget.create_pango_layout("Kaldır")
+            w,h = text.get_pixel_size()
+            cr.move_to(58-w/2,14-h/2)
+            cr.set_source_rgb(1,1,1)
+            PangoCairo.show_layout(cr,text)
+        return True
 
     def leave(self, *_):
         self.hover = None
@@ -140,7 +265,7 @@ class Dock(Gtk.Window):
 
     def activate_icon(self, i):
         now = time.monotonic()
-        if now-self.last_click.get(i,-10)<(1.0 if i in (0,len(apps)-1) else .45):
+        if now-self.last_click.get(i,-10)<(1.0 if i in pins.fixed else .45):
             return
         self.last_click[i] = now
         matches = self.running(i)
@@ -159,7 +284,7 @@ class Dock(Gtk.Window):
         if event.type != Gdk.EventType.BUTTON_PRESS or event.button not in (1, 3):
             return
         self.cancel_press()
-        for i, (x, y, size) in enumerate(self.boxes):
+        for i, (x, y, size) in self.boxes.items():
             if x <= event.x < x+size and y <= event.y < y+size:
                 if event.button == 3:
                     matches = self.running(i)
@@ -168,14 +293,31 @@ class Dock(Gtk.Window):
                     for w in matches:
                         actions += [(w.get_name(), lambda target=w: shell.show(target)),
                                     ("Kapat", lambda target=w: target.close(Gtk.get_current_event_time()))]
-                    actions += [None,("Dock Ayarları…",lambda:subprocess.Popen(
+                    if i not in pins.fixed:
+                        actions += [None,("Dock’tan Kaldır",lambda index=i:pins.change(index,False))]
+                    actions += [None,("Dock’a Ekle",self.available()),
+                                ("Dock Ayarları…",lambda:subprocess.Popen(
                         ["python3",str(ROOT/"apps.py"),"settings","Masaüstü ve Dock"]))]
                     return menus.popup(self,event,actions)
                 self.pressed = i
+                self.origin = event.x_root,event.y_root
                 self.queue_draw_area(x,y,size,size)
                 return True
+        if event.button==3:
+            import menus
+            return menus.popup(self,event,[("Dock’a Ekle",self.available()),
+                ("Varsayılan Düzeni Geri Yükle",lambda:pins.save(lambda _:defaults))])
+
+    def available(self):
+        return [(a[1],lambda index=i:pins.change(index,True)) for i,a in enumerate(apps)
+                if i not in self.order] or [("Tüm uygulamalar sabitlenmiş",None)]
 
     def cancel_press(self, *_):
+        if self.ghost:
+            self.ghost.destroy()
+            self.ghost = self.drag = None
+            self.out = False
+            self.changed()
         if self.pressed is not None:
             self.pressed = None
             self.queue_draw()
@@ -187,7 +329,14 @@ class Dock(Gtk.Window):
         if event.button != 1 or self.pressed is None:
             return False
         i = self.pressed
+        if self.drag is not None:
+            self.drag_to(event)
+            pins.change(i,not self.out,None if self.out else self.display.index(i))
+            self.cancel_press()
+            return True
         self.cancel_press()
+        if i not in self.boxes:
+            return True
         x,y,size = self.boxes[i]
         if x <= event.x < x+size and y <= event.y < y+size:
             self.activate_icon(i)
@@ -200,15 +349,17 @@ class Dock(Gtk.Window):
             self.frame_times.append(elapsed)
         self.last_frame = now
         moving = lib.advance(-1 if self.hover is None else self.hover, self.pointer_y, elapsed)
-        gain = min(self.gain, (self.width-len(apps)*self.step-2*self.pad-4)/(4*self.tile))
+        gain = min(self.gain, (self.width-len(self.display)*self.step-2*self.pad-4)/(4*self.tile))
         gain = max(0,gain)
-        rest = len(apps)*self.step
+        rest = len(self.display)*self.step
         sl,sr = [gain*lib.shift((self.width+sign*rest)/2,self.tile) for sign in (-1,1)]
-        self.span = rest+2*self.pad+sr-sl
-        for i, center in enumerate(self.centers):
-            self.positions[i] = center+gain*lib.shift(center,self.tile)-(sl+sr)/2
+        moving |= self.span_motion.step(rest+2*self.pad,elapsed)
+        self.span = self.span_motion.value+sr-sl
+        for i, center in self.centers.items():
+            moving |= self.slots[i].step(center,elapsed)
+            self.positions[i] = self.slots[i].value+gain*lib.shift(center,self.tile)-(sl+sr)/2
             self.sizes[i] = self.tile*(1 + max(0, gain)*lib.zoom(center, self.tile))
-        span = min(self.width, (len(apps)+3)*self.step+2*self.pad+12)
+        span = min(self.width, round(max(rest,self.span)+4*self.step+2*self.pad+12))
         self.queue_draw_area((self.width-span)//2, 0, span, self.height)
         self.ticking = bool(moving or self.bounce)
         if (not self.ticking or len(self.frame_times)>=240) and len(self.frame_times)>=5:
@@ -244,9 +395,13 @@ class Dock(Gtk.Window):
         cr.set_line_width(1.2)
         cr.set_source_rgba(1, 1, 1, .24)
         cr.stroke()
-        self.boxes = []
+        self.boxes = {}
         stamp = time.monotonic()
-        for i, value in enumerate(self.sizes):
+        self.bounce = {i:t for i,t in self.bounce.items() if stamp-t<.62}
+        for i in self.display:
+            if i==self.drag or i<0:
+                continue
+            value = self.sizes[i]
             size = round(value)
             x = round(self.positions[i]-size/2)
             t = int((stamp-self.bounce.get(i, -1))*100)
@@ -254,7 +409,7 @@ class Dock(Gtk.Window):
                 self.bounce.pop(i, None)
                 t = 0
             y = base-self.bottom-size-round(self.tile*.38*layout["HOP"][t]/256)
-            self.boxes.append((round(x), y, size))
+            self.boxes[i] = (round(x), y, size)
             cr.set_source_surface(sprite(i,size),x,y)
             if self.pressed == i:
                 cr.paint_with_alpha(.62)
@@ -266,10 +421,10 @@ class Dock(Gtk.Window):
                 cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)
                 cr.fill()
         # Keep the hit area still while the icons animate beneath the pointer.
-        expanded = self.hover is not None
+        expanded = self.hover is not None or self.external is not None
         if expanded != self.shape:
             self.shape = expanded
-            extent = min(self.width,len(apps)*self.step+2*self.pad+(2*self.tile if expanded else 0))
+            extent = min(self.width,len(self.display)*self.step+2*self.pad+(3*self.tile if expanded else 0))
             start = max(0,top-(self.tile*2//3 if expanded else 0))
             region = cairo.Region(cairo.RectangleInt((self.width-extent)//2,start,extent,base-start))
             self.get_window().input_shape_combine_region(region,0,0)
@@ -311,30 +466,37 @@ def launcher():
         subprocess.Popen(args)
         window.destroy()
 
-    def options(widget,event,title,args):
+    def options(widget,event,title,args,index=None):
         if event.button==3:
             import menus
-            return menus.popup(window,event,[(title+" aç",lambda:launch(widget,args)),
-                ("Uygulamalar",lambda:search.grab_focus())])
+            rows = [(title+" aç",lambda:launch(widget,args))]
+            if index is not None and index not in pins.fixed:
+                pinned = index in pins.read()
+                rows.append(("Dock’tan Kaldır" if pinned else "Dock’a Ekle",
+                             lambda:pins.change(index,not pinned)))
+            return menus.popup(window,event,rows)
         return False
 
-    for i, (_, label, args) in enumerate(apps):
+    def send_id(widget,context,data,info,stamp,key):
+        data.set(data.get_target(),8,key.encode())
+
+    for i, (key, label, args) in enumerate(apps):
         button = Gtk.Button(label=label)
         button.set_image(Gtk.Image.new_from_pixbuf(icon(i, 72)))
         button.set_image_position(Gtk.PositionType.TOP)
         button.set_always_show_image(True)
         button.set_relief(Gtk.ReliefStyle.NONE)
         button.connect("clicked", launch, args)
-        button.connect("button-press-event",options,label,args)
+        button.connect("button-press-event",options,label,args,i)
+        if i not in pins.fixed:
+            button.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,[target],Gdk.DragAction.COPY)
+            button.drag_source_set_icon_pixbuf(icon(i,56))
+            button.connect("drag-data-get",send_id,key)
+            button.set_tooltip_text("Dock’a sürükle veya sağ tıkla")
         grid.add(button)
 
     for label, cmd in [
-        ("Arşiv", ["file-roller"]), ("Kişiler", ["gnome-contacts"]),
-        ("Hatırlatıcılar", ["python3", str(ROOT/"apps.py"), "reminders"]),
-        ("Önizleme", ["ristretto"]), ("PDF", ["evince"]),
-        ("Kamera", ["cheese"]), ("Haritalar", ["gnome-maps"]),
-        ("Hava Durumu", ["gnome-weather"]), ("Depolama", ["baobab"]),
-        ("Yedekleme", ["deja-dup"]), ("Pencereler", ["python3", str(ROOT/"shell.py"), "--overview"]),
+        ("Pencereler", ["python3", str(ROOT/"shell.py"), "--overview"]),
         ("Ekran görüntüsü", ["scrot", "-d", "2", str(Path.home()/"Bız-%Y%m%d-%H%M%S.png")]),
         ("Dosya işlemleri", ["pcmanfm"]), ("Paketler", ["/usr/sbin/synaptic"]),
     ]:

@@ -15,6 +15,7 @@ mkdir -p config/bootloaders
 cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
+network-manager iproute2 ca-certificates
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom python3-pil
@@ -31,7 +32,19 @@ cp ../baker-beach.jpg ../Baker-Beach.md ../strait.png "$root/usr/share/biz/"
 cp ../glass.so "$root/usr/share/biz/libglass.so"
 cp ../linux-live/{glass,windows,backdrop,organizer,viewers,activation,appearance}.py "$root/usr/share/biz/"
 cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/usr/share/biz/"
-cp ../linux-live/{desktop,menus,documents}.py "$root/usr/share/biz/"
+cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"
+mkdir -p "$root/etc/NetworkManager/conf.d" "$root/usr/local/bin"
+printf '[connectivity]\nenabled=false\n' > "$root/etc/NetworkManager/conf.d/80-biz.conf"
+cat > "$root/usr/local/bin/biznet" <<'EOF'
+#!/bin/sh
+if python3 /usr/share/biz/network.py; then
+    printf '\033[42m%-46s\033[0m\n' " Bız OS · DNS + HTTPS OK " " example.com " " "
+else
+    exit 1
+fi
+EOF
+chmod +x "$root/usr/local/bin/biznet"
+ln -s biznet "$root/usr/local/bin/bnet"
 cp -r ../tahoe ../LICENSE ../GoldenGate ../layout.json ../linux-live/dock.py "$root/usr/share/biz/"
 cp ../linux-live/autostart "$home/.config/openbox/"
 mkdir -p "$home/.config/biz-browser/chrome"
@@ -78,6 +91,8 @@ sed '/<keyboard>/a\
   /etc/xdg/openbox/rc.xml > /etc/skel/.config/openbox/rc.xml
 grep -q 'C-A-t' /etc/skel/.config/openbox/rc.xml
 python3 /usr/share/biz/theme.py
+command -v nmcli
+systemctl enable NetworkManager.service
 command -v xfce4-terminal
 test -x /usr/local/bin/biz-terminal
 python3 -m compileall -q -x '/check.py$' /usr/share/biz
