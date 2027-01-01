@@ -1,5 +1,7 @@
 """X11 window actions shared by the menu bar and Dock."""
 import datetime
+import math
+import cairo
 import json
 import subprocess
 import sys
@@ -139,11 +141,52 @@ def overview():
     return panel
 
 
+def status_glyph(name):
+    """Path icons at menu text scale, independent of the installed icon theme."""
+    area = Gtk.DrawingArea()
+    area.set_size_request(19,18)
+    def paint(widget,cr):
+        cr.translate(0,(widget.get_allocated_height()-18)/2)
+        cr.set_source_rgb(.96,.96,.97)
+        cr.set_line_width(1.8)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        if name=="moon":
+            cr.push_group()
+            cr.arc(9.5,9,8.7,0,math.tau)
+            cr.fill()
+            cr.set_operator(cairo.OPERATOR_CLEAR)
+            cr.arc(14,4,7.6,0,math.tau)
+            cr.fill()
+            cr.pop_group_to_source()
+            cr.set_operator(cairo.OPERATOR_OVER)
+            cr.paint()
+        elif name=="search":
+            cr.arc(8,7.5,5.9,0,math.tau)
+            cr.move_to(12.3,12)
+            cr.line_to(17,16.7)
+            cr.stroke()
+        else:
+            from desktop import rounded
+            for y,x in ((1.5,14),(10.5,5)):
+                rounded(cr,1.5,y,16,6,3)
+                cr.set_line_width(1.4)
+                cr.stroke()
+                cr.arc(x,y+3,1.65,0,math.tau)
+                cr.fill()
+        return True
+    area.connect("draw",paint)
+    return area
+
+
 class Bar(Gtk.Window):
     def __init__(self):
         super().__init__()
         self.set_type_hint(Gdk.WindowTypeHint.DOCK)
         self.set_name("bar")
+        self.set_app_paintable(True)
+        self.offline = False
+        if self.get_screen().get_width()<1150:
+            self.get_style_context().add_class("compact")
         self.set_decorated(False)
         self.set_keep_above(True)
         self.set_accept_focus(False)
@@ -161,7 +204,7 @@ class Bar(Gtk.Window):
         self.left,self.right = Gtk.MenuBar(),Gtk.Box(spacing=1)
         self.left.highlight = menus.Highlight(self.left,True)
         self.panel = None
-        self.box.pack_start(self.left,False,False,6)
+        self.box.pack_start(self.left,False,False,12)
         self.box.pack_end(self.right,False,False,6)
         self.menu = None
         self.active = None
@@ -189,28 +232,43 @@ class Bar(Gtk.Window):
             b = Gtk.Button()
             b.set_can_focus(False)
             b.set_tooltip_text(title)
-            if icon:
+            if icon in ("moon","switches","search"):
+                b.add(status_glyph(icon))
+            elif icon:
                 b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.MENU))
                 b.set_always_show_image(True)
             b.connect("clicked",lambda *_:self.fly(mode))
             self.right.add(b)
             return b
-        self.focus = control("Odak","center")
-        self.focus.set_label("☾")
+        self.focus = control("Odak","center","moon")
         self.power = control("Pil","center")
         self.power.set_no_show_all(True)
         self.net = control("Ağ durumu","network","network-offline-symbolic")
         self.keyboard = control("Klavye düzeni","keyboard")
         self.keyboard.set_name("language")
-        control("Spotlight","search","system-search-symbolic")
-        control("Denetim Merkezi","center","preferences-system-symbolic")
+        control("Spotlight","search","search")
+        control("Denetim Merkezi","center","switches")
         self.clock = control("Bildirim Merkezi","notes")
         screen.connect("active-window-changed", self.changed)
         self.changed()
         self.tick()
         GLib.timeout_add_seconds(5, self.tick)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-        self.connect("button-press-event",lambda _,e:menus.popup(self,e,self.view_menu()) if e.button==3 else False)
+        self.connect("button-press-event",self.press)
+
+    def island(self):
+        # Keep a gap on both sides even with a long active application name.
+        left,right = self.left.get_allocation(),self.right.get_allocation()
+        x = (self.get_allocated_width()-160)//2
+        if left.x+left.width+20<=x and x+180<=right.x:
+            return x
+
+    def press(self,_,event):
+        x = self.island()
+        if event.button==1 and x is not None and x<=event.x<x+160:
+            self.fly("center")
+            return True
+        return menus.popup(self,event,self.view_menu()) if event.button==3 else False
 
     def fly(self,mode):
         if mode in ("keyboard","network"):
@@ -228,7 +286,19 @@ class Bar(Gtk.Window):
         self.panel.present()
 
     def glass(self, widget, cr):
-        self.strip.draw(cr, 0, 0, self.strip.width, HEIGHT, 0)
+        from desktop import rounded
+        self.strip.draw_bar(cr)
+        x = self.island()
+        if x is not None:
+            cr.save()
+            rounded(cr,x,1,160,HEIGHT-2,(HEIGHT-2)/2)
+            cr.set_source_rgb(0,0,0)
+            cr.fill()
+            if self.offline:
+                cr.arc(x+144,HEIGHT/2,4,0,math.tau)
+                cr.set_source_rgb(1,.65,0)
+                cr.fill()
+            cr.restore()
         return False
 
     def launcher(self):
@@ -342,6 +412,8 @@ class Bar(Gtk.Window):
         def status(job):
             if not job.exception():
                 icon,level = job.result()
+                self.offline = "offline" in icon
+                self.queue_draw()
                 self.net.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.MENU))
                 self.net.set_tooltip_text("Çevrimdışı" if "offline" in icon else "Ağ bağlantısı")
                 if level is not None:

@@ -9,9 +9,6 @@ headerbar button.maximize {background-color:#28c840;}
 .gate .side button {background-color:transparent;border-radius:7px;}
 .gate button:hover, .gate .side button:hover {background-color:#515155;}
 .gate row:selected, .gate flowboxchild:selected, .gate treeview:selected {background-color:#286ace;}
-#bar {background-color:rgba(12,18,29,0.46);}
-#bar button {padding:0 8px;min-height:0;min-width:0;background:none;border:0;color:white;font:600 10pt Inter;box-shadow:none;}
-#bar button:hover {background-color:rgba(255,255,255,0.2);}
 .gate button#digit, .gate button#op {min-width:0;min-height:0;border-radius:24px;padding:0;font-size:15pt;}
 .gate button#op {background-color:#eb8b20;}
 .gate button#op:hover {background-color:#f7ac50;}
@@ -23,8 +20,6 @@ headerbar button.maximize {background-color:#28c840;}
 .gate treeview header button {background:#242426;border-radius:0;color:#aaaab0;font-size:9pt;}
 .gate entry {border:1px solid rgba(255,255,255,.12);}
 .gate flowboxchild {border-radius:9px;}
-#bar {background-color:rgba(6,12,24,.19);}
-#bar button {text-shadow:0 1px 2px rgba(0,0,0,.55);padding:0 7px;}
 menu {background:#29292c;color:white;border:1px solid #56565a;padding:6px;border-radius:12px;}
 menuitem {padding:5px 12px;border-radius:6px;}
 menuitem:hover {background:#087df5;}
@@ -87,22 +82,6 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .gate .card button {border-radius:9px;}
 .gate .card scale trough {min-height:5px;background:#55555b;border-radius:4px;}
 .gate .card scale slider {min-width:19px;min-height:19px;background:#efeff1;border-radius:50%;}
-#bar {background:rgba(20,22,26,.06);}
-#bar button {font:500 10pt "Noto Sans";padding:0 8px;}
-#bar button:first-child {font-weight:bold;}
-#bar menubar {
-  min-height:0;border:none;background:transparent;box-shadow:none;padding:0;
-}
-#bar menubar > menuitem {
-  color:#fff;background:transparent;border:0;border-radius:6px;
-  padding:0 9px;margin:2px 0;min-height:0;box-shadow:none;
-  font:500 13px Inter;text-shadow:0 1px 2px rgba(0,0,0,.4);
-}
-#bar menubar > menuitem:hover, #bar menubar > menuitem:selected {
-  background:transparent;
-}
-#bar menubar > menuitem#frontapp {font-weight:700;}
-#bar menubar > menuitem#bizmark {font:900 18px Inter;padding:0 10px;}
 .gate .side button image {margin-right:5px;}
 .gate .side.liquid button {padding:3px 9px;}
 .gate treeview.view:selected {color:white;background-color:#087aff;}
@@ -129,11 +108,21 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-editor .editorbar button:hover {background:#55555b;}
 
 /* Golden Gate Desktop 3.0 */
+/* One continuous backdrop. Only the moving selection is painted by Highlight. */
+#bar, #bar menubar, #bar menubar > menuitem, #bar menubar > menuitem > label, #bar button {
+  background:transparent; box-shadow:none; border:0; padding:0; margin:0;
+  min-height:0; min-width:0; color:#f8f8f9; text-shadow:none;
+}
 #bar menubar > menuitem {font:500 16px Inter; padding:0 13px; margin:1px 0;}
+#bar menubar > menuitem:hover, #bar menubar > menuitem:selected {
+  background:transparent; box-shadow:none; color:white;
+}
 #bar menubar > menuitem#frontapp {font-weight:700;}
-#bar menubar > menuitem#bizmark {padding:0 13px; font:900 20px Inter;}
-#bar button {font:500 16px Inter; padding:0 10px; color:white; border-radius:6px;}
+#bar menubar > menuitem#bizmark {padding:0 15px; font:900 19px Inter;}
+#bar button {font:500 16px Inter; padding:0 11px; border-radius:7px;}
+#bar button:hover {background:rgba(255,255,255,.14);}
 #bar button#language {padding:0 5px; margin:5px 6px; font:700 12px Inter; background:#ededed;color:#29292b;border-radius:4px;}
+#bar.compact menubar > menuitem, #bar.compact button {padding:0 6px;font-size:14px;}
 #gate-title button#light-close, #gate-title button#light-minimize, #gate-title button#light-maximize {
  min-width:17px; min-height:17px; font:700 12px Inter;
 }

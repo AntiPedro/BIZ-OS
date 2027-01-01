@@ -256,11 +256,35 @@ class Strip:
         self.pending = None
         frame = background(self.widget)
         y = frame.height-self.height if self.bottom else 0
-        self.band = blur(behind(self.widget,frame,(0,y,self.width,y+self.height),True),
-                         lib.blur_radius(6 if self.bottom else 0))
+        # The menu bar has no exposed glass edges. Sample past its lower
+        # boundary so a maximized window contributes to the backdrop.
+        end = y+self.height if self.bottom else min(frame.height,self.height+32)
+        raw = behind(self.widget,frame,(0,y,self.width,end),True)
+        if self.bottom:
+            self.band = blur(raw,lib.blur_radius(6))
+        else:
+            from PIL import Image, ImageEnhance
+            band = blur(raw,max(16,lib.blur_radius(0))).crop((0,0,self.width,self.height))
+            band = ImageEnhance.Color(band.convert("RGB")).enhance(.21)
+            band = Image.blend(band,Image.new("RGB",band.size,(16,16,18)),.48)
+            rgb = GdkPixbuf.Pixbuf.new_from_bytes(
+                GLib.Bytes.new(band.tobytes()),GdkPixbuf.Colorspace.RGB,False,
+                8,self.width,self.height,self.width*3)
+            self.backplate = Gdk.cairo_surface_create_from_pixbuf(rgb,1,None)
         self.cache.clear()
         self.widget.queue_draw()
         return False
+
+    def draw_bar(self,cr):
+        cr.save()
+        cr.set_source_surface(self.backplate,0,0)
+        cr.paint()
+        shade = cairo.LinearGradient(0,0,self.width,0)
+        for pos,amount in ((0,0),(.22,.09),(.39,.44),(.5,.77),(.61,.44),(.78,.09),(1,0)):
+            shade.add_color_stop_rgba(pos,0,0,0,amount)
+        cr.set_source(shade)
+        cr.paint()
+        cr.restore()
 
     def draw(self, cr, left, top, width, height, radius):
         w, h = round(width), round(height)
@@ -272,7 +296,7 @@ class Strip:
         if key not in self.cache:
             x = round(left)
             y = round(top)
-            img = texture(self.band.crop((x,y,x+w,y+h)),radius,6 if self.bottom else 0)
+            img = texture(self.band.crop((x,y,x+w,y+h)),radius,6)
             if not img:
                 return
             self.cache[key] = Gdk.cairo_surface_create_from_pixbuf(img,1,None),w

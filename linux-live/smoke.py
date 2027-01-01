@@ -122,6 +122,18 @@ try:
         command("input-send-event", events=events)
 
     still = capture("rest")
+    # No lens outline across the top or bottom edge. The island is
+    # centered between the menu labels and the hardware indicators.
+    if w>=1600:
+        band = layout["BAR"]
+        for x0 in (w//2-210,w//2+110):
+            for edge in (0,band-1):
+                line = still.crop((x0,edge,x0+90,edge+1))
+                mid = still.crop((x0,band//2,x0+90,band//2+1))
+                if max(ImageStat.Stat(ImageChops.difference(line,mid)).mean)>12:
+                    raise RuntimeError("Visible frame around menu strip")
+        if max(ImageStat.Stat(still.crop((w//2-65,6,w//2+52,band-6))).mean)>12:
+            raise RuntimeError("Missing centered status island")
     pointer(w//2, y+size//2)
     for _ in range(12):
         time.sleep(1)
@@ -225,7 +237,10 @@ try:
         if name=="notifications":
             click(w-58,layout["BAR"]//2)
         else:
-            key(combo)
+            if name=="control-center" and w>=1600:
+                click(w//2,layout["BAR"]//2)
+            else:
+                key(combo)
         time.sleep(1)
         expect_change(name,area,14)
         if name=="spotlight":
