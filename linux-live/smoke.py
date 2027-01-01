@@ -16,6 +16,8 @@ vm = subprocess.Popen([
     "qemu-system-x86_64", "-machine", "q35,usb=off", "-accel", "tcg",
     "-cpu", "max", "-smp", "2", "-m", "2048", "-nodefaults",
     "-device", "virtio-tablet-pci",
+    "-device","virtio-serial-pci","-chardev","file,id=events,path=events.log",
+    "-device","virtserialport,chardev=events,name=org.biz.dock-test",
     "-nic", "user,model=virtio-net-pci" if net else "none",
     "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
     "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -378,10 +380,21 @@ try:
         raise RuntimeError("Launchpad Calendar not found")
     print(f"Calendar at {cx},{cy} (error {score:.1f}), dragging to {pos}",flush=True)
     pointer(cx,cy)
-    time.sleep(1)
+    time.sleep(2)
     capture("calendar-hover")
+    click(cx,cy,"right")
+    menu_area = (cx+8,cy+8,cx+145,cy+54)
+    for _ in range(10):
+        if difference(app_grid,capture("launcher-options"),menu_area)>10:
+            print("Launchpad tile context menu visible",flush=True)
+            key("esc")
+            break
+        time.sleep(.5)
+    else:
+        raise RuntimeError("No launcher context menu over Calendar")
+    time.sleep(.6)
     mouse(True)
-    time.sleep(.25)
+    time.sleep(.5)
     for k in range(1,17):
         pointer(round(cx+(pos[0]-cx)*k/16),round(cy+(pos[1]-cy)*k/16))
         time.sleep(.14)
@@ -406,3 +419,5 @@ finally:
     if vm.poll() is None:
         vm.terminate()
         vm.wait(timeout=10)
+    if Path("events.log").exists():
+        print(Path("events.log").read_text(errors="replace")[-1800:],flush=True)

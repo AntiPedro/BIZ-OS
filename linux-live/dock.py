@@ -21,6 +21,20 @@ import activation
 endpoint = activation.claim(next((k for k in ("--apps","--stats","--about") if k in sys.argv),"dock"))
 
 ROOT = Path("/usr/share/biz")
+def trace(stage,*values):
+    # Only the CI guest has this dedicated virtual port. No paths or keys.
+    import os
+    if not hasattr(trace,"fd"):
+        try:
+            trace.fd = os.open("/dev/biz-dock-test",os.O_WRONLY|os.O_NONBLOCK)
+        except OSError:
+            trace.fd = None
+    if trace.fd is not None:
+        try:
+            os.write(trace.fd,(" ".join(map(str,(stage,*values)))+"\n").encode())
+        except OSError:
+            pass
+
 layout = json.loads((ROOT / "layout.json").read_text())
 apps = [
     ("Finder", "Dosyalar", ["python3", str(ROOT/"apps.py"), "files"]),
@@ -213,6 +227,7 @@ class Dock(Gtk.Window):
         return False
 
     def launcher_drag(self,message):
+        trace("dock-receive",message[:36] if all(c in " 0123456789-" for c in message) else "cancel")
         # Use the actual Dock's geometry, even when its input region is
         # reduced to a few pixels. Only known app indices can be pinned.
         if self.reset_drag:
@@ -239,6 +254,7 @@ class Dock(Gtk.Window):
         if kind:
             pins.change(i,True,order.index(i))
             self.abandon()
+            trace("dock-pinned",i,len(self.order))
             return
         self.reset_drag = GLib.timeout_add(4000,self.abandon)
         self.external = [-1 if v==i else v for v in order]
@@ -643,6 +659,7 @@ def launcher():
     targets = {}
     def cancel(*_):
         nonlocal origin,ghost,selected
+        trace("launcher-cancel")
         if ghost is not None:
             ghost.destroy()
             activation.notify("dock","cancel")
@@ -651,6 +668,7 @@ def launcher():
 
     def press(widget,event):
         nonlocal origin,selected
+        trace("launcher-press",event.button,round(event.x_root),round(event.y_root))
         if event.type!=Gdk.EventType.BUTTON_PRESS:
             return True
         xy = widget.translate_coordinates(grid,int(event.x),int(event.y))
@@ -658,6 +676,7 @@ def launcher():
         if child is None:
             return False
         label,args,i = targets[child.get_child()]
+        trace("launcher-tile",i)
         if event.button==3:
             return options(widget,event,label,args,i)
         if event.button==1:
@@ -677,6 +696,7 @@ def launcher():
         if ghost is None:
             if abs(x-origin[0])+abs(y-origin[1])<=6:
                 return True
+            trace("launcher-drag",i)
             ghost = Gtk.Window(type=Gtk.WindowType.POPUP)
             ghost.set_visual(window.get_screen().get_rgba_visual())
             ghost.set_app_paintable(True)
@@ -697,6 +717,7 @@ def launcher():
 
     def release(widget,event):
         nonlocal origin,ghost,selected
+        trace("launcher-release",round(event.x_root),round(event.y_root))
         if event.button!=1 or origin is None:
             return False
         args,i = selected
@@ -752,6 +773,9 @@ def launcher():
                 break
 
     grid.set_filter_func(matches)
+    def ready(*_):
+        GLib.idle_add(trace,"launcher-ready")
+    window.connect("map",ready)
     search.connect("search-changed", lambda _: grid.invalidate_filter())
     search.connect("activate", first)
     search.connect("stop-search", lambda _: window.destroy())

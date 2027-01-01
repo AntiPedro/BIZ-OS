@@ -67,12 +67,15 @@ class Panels:
     def __init__(self, window, *layers):
         self.window, self.layers = window, layers
         self.images = {}
+        self.geometry = {}
+        self.busy = 0
+        self.disposed = False
         self.slide = self.row = self.tick = None
         self.pending = None
         for widget, kind, radius in layers:
             widget.get_style_context().add_class("liquid")
             widget.connect("draw", self.paint)
-            widget.connect("size-allocate", self.schedule)
+            widget.connect("size-allocate", self.resized)
         for name in ("map", "configure-event", "notify::is-active"):
             window.connect(name, self.schedule)
         self.monitor = Gio.File.new_for_path(str(PREF)).monitor_file(Gio.FileMonitorFlags.NONE, None)
@@ -80,19 +83,29 @@ class Panels:
         window.connect("destroy", self.dispose)
 
     def dispose(self, *_):
+        self.disposed = True
         self.monitor.cancel()
         if self.pending:
             GLib.source_remove(self.pending)
         self.images.clear()
 
+    def resized(self,widget,rect):
+        geometry = rect.x,rect.y,rect.width,rect.height
+        if self.geometry.get(widget)!=geometry:
+            self.geometry[widget] = geometry
+            self.schedule()
+
     def schedule(self, *_):
-        if not self.pending:
+        if not self.pending and not self.disposed:
             self.pending = GLib.timeout_add(75, self.update)
         return False
 
     def update(self):
         self.pending = None
         if not self.window.get_mapped():
+            return False
+        if self.busy:
+            self.schedule()
             return False
         _,ox,oy = self.window.get_window().get_origin()
         frame = background(self.window)
@@ -103,10 +116,25 @@ class Panels:
                 continue
             x,y = ox+xy[0],oy+xy[1]
             band = behind(self.window,frame,(x,y,x+w,y+h))
-            pixels = texture(blur(band,lib.blur_radius(kind)),radius,kind)
-            if pixels:
-                self.images[widget] = Gdk.cairo_surface_create_from_pixbuf(pixels,1,None)
-            widget.queue_draw()
+            # Restrict X11 and Cairo calls to the GTK thread. Only a private
+            # crop and the stateless CPU lens shader run on the worker.
+            from viewers import pool
+            self.busy += 1
+            def finish(job,target=widget,dimensions=(w,h)):
+                self.busy -= 1
+                if self.disposed or not target.get_mapped():
+                    return False
+                if dimensions!=(target.get_allocated_width(),target.get_allocated_height()):
+                    self.schedule()
+                    return False
+                pixels = job.result()
+                if pixels:
+                    self.images[target] = Gdk.cairo_surface_create_from_pixbuf(pixels,1,None)
+                    target.queue_draw()
+                return False
+            def render(image=band,r=radius,k=kind):
+                return texture(blur(image,lib.blur_radius(k)),r,k)
+            pool.submit(render).add_done_callback(lambda job,done=finish:GLib.idle_add(done,job))
         return False
 
     def choose(self,row):

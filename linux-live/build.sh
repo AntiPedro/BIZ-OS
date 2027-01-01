@@ -36,6 +36,8 @@ cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/
 cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"
 cp ../linux-live/{operations,browser,widgets,services}.py "$root/usr/share/biz/"
 mkdir -p "$root/etc/NetworkManager/conf.d" "$root/usr/local/bin"
+mkdir -p "$root/etc/udev/rules.d"
+echo 'SUBSYSTEM=="virtio-ports", ATTR{name}=="org.biz.dock-test", MODE="0222", SYMLINK+="biz-dock-test"' > "$root/etc/udev/rules.d/85-biz-dock-test.rules"
 printf '[connectivity]\nenabled=false\n' > "$root/etc/NetworkManager/conf.d/80-biz.conf"
 cat > "$root/usr/local/bin/biznet" <<'EOF'
 #!/bin/sh
