@@ -35,7 +35,7 @@ def page(name,panel,button,label):
         def export():
             target = unique(Path.home()/"Bız OS Tercihler.json")
             config = Path.home()/".config"
-            data = {key:load(key) for key in ("desktop","widgets","tags","dock-options")}
+            data = {key:load(key) for key in ("desktop","widgets","tags","dock-options","general")}
             for key in ("biz-wallpaper","biz-appearance","biz-zoom","biz-dock.json"):
                 if (config/key).is_file():
                     data[key]=(config/key).read_text()
@@ -73,6 +73,10 @@ def page(name,panel,button,label):
                     else:
                         auto.unlink(missing_ok=True)
                 from operations import save as persist
+                general = data.get("general")
+                if isinstance(general,dict):
+                    persist("general",{k:v for k,v in general.items()
+                        if k in ("individual","clock24","seconds") and isinstance(v,bool)})
                 prefs = data.get("dock-options")
                 if isinstance(prefs,dict):
                     safe = {k:v for k,v in prefs.items() if k in ("toggle","genie","bounce","magnify","lock","handle") and isinstance(v,bool)}

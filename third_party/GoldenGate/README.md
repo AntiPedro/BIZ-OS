@@ -84,3 +84,15 @@ dock.rs 2004 kenar denetimi, X11 değerlerini parametre olarak alır.
 motion_source.inc içindeki strip işlevi gerçek pencere koordinatlarıyla
 çağrılır. GTK ve Cairo panelleri Linux için yazıldı. Kaynak ekranları,
 kişisel bildirimler ve Windows uygulama verileri aktarılmadı.
+
+## Linux Live uygulama modelleri
+
+Kullanıcının sağladığı rust-teste paketindeki şu kaynaklar Linux Live için libglass.so içine derlenir.
+
+* apps/ajustes/src/busca.rs içindeki arama, puanlama, tek yazım hatası düzeltme ve testler busca.rs dosyasındadır. DirectWrite çizimi çıkarıldı. NormalizeString yerine Türkçe ve Latin harflerini eşleyen Rust kodu kullanılır.
+* apps/ajustes/src/paginas.rs içindeki geral grupları ve Türkçe metinler GTK ayarlarına uyarlandı. Konuk oturumunun desteklemediği platform servisleri taşınmadı.
+* apps/relogio/src/timer.rs ve apps/lembretes/src/repeat.rs doğrudan alınmıştır. Saat zamanlayıcısı ve Takvim ay geçişi bu modelleri kullanır. Ses dosyaları aktarılmadı.
+* comum/src/unidades.rs doğrudan kullanılır. idioma_tr.rs dosyası comum/idioma ve base altındaki Türkçe sözlüklerden seçilen birim adları ve yerel dil uyarlamasıdır. Hesap Makinesi ve Spotlight aynı dönüşüm kodunu çağırır.
+* math_notes.inc, apps/notas/src/dados.rs dosyasının matematiksel not ayrıştırıcısını içerir. Girdi GTK metninden alınır ve özgün belgeye sonuç eklenmez.
+
+Linux uyarlamaları linux-live/content.rs ve content.py içinde bulunur. Kaynak paketinin lisans metni bu dizindedir.

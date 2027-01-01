@@ -6,6 +6,12 @@ use std::{cell::RefCell, collections::HashMap};
 #[path="../third_party/Clisse/jelly.rs"] mod jelly;
 #[path="../third_party/Clisse/press.rs"] mod press;
 mod clisse;
+#[path="../third_party/GoldenGate/idioma_tr.rs"] mod idioma;
+#[path="../third_party/GoldenGate/unidades.rs"] mod unidades;
+#[path="../third_party/GoldenGate/timer.rs"] mod timer;
+#[path="../third_party/GoldenGate/repeat.rs"] mod repeat;
+#[path="../third_party/GoldenGate/busca.rs"] mod busca;
+mod content;
 fn velocidade() -> f32 { 1.0 }
 include!("../third_party/GoldenGate/liquid_native.inc");
 include!("../third_party/GoldenGate/materials.inc");

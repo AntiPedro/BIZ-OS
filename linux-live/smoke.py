@@ -18,7 +18,8 @@ vm = subprocess.Popen([
     "-device", "virtio-tablet-pci",
     "-device","virtio-serial-pci","-chardev","file,id=events,path=events.log",
     "-device","virtserialport,chardev=events,name=org.biz.dock-test",
-    "-nic", "user,model=virtio-net-pci" if net else "none",
+    *(["-netdev","user,id=nat0","-device","virtio-net-pci,netdev=nat0,romfile="]
+      if net else ["-nic","none"]),
     "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
     "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
     "-drive", "if=pflash,unit=1,format=raw,file=vars.fd",

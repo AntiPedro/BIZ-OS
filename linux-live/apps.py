@@ -13,6 +13,7 @@ from windows import decorate
 import viewers
 import documents as docs
 import menus
+import content
 import operations as ops
 from browser import Browser
 import os
@@ -146,8 +147,9 @@ class App(Gtk.Window):
                                 "Ctrl + Alt + T    Terminal\nAlt + F4    Kapat"))
 
     def request(self,value):
-        if self.mode=="settings" and value in self.pages:
-            self.pages[value].clicked()
+        if self.mode=="settings":
+            name,_,field = value.partition("›")
+            self.open_setting(name,field)
         elif self.mode in ("files","photos") and value in ("columns","tab","details","hidden","close-tab"):
             ui = self.browser_ui
             {"columns":lambda:ui.panel(True),"details":lambda:ui.panel(False),
@@ -555,6 +557,21 @@ class App(Gtk.Window):
         scroll(self.main, self.text)
         self.buffer = self.text.get_buffer()
         self.buffer.connect("changed", self.save)
+        if self.mode=="notes":
+            self.result = Gtk.Button(label="")
+            self.result.set_no_show_all(True)
+            self.result.set_tooltip_text("Son işlemin sonucunu kopyala")
+            self.result.connect("clicked",lambda b:content.copy(b.get_label()[2:]))
+            self.tools.add(self.result)
+            def calculate(buf):
+                result = ""
+                if buf.get_char_count()<=16384:
+                    value = buf.get_text(*buf.get_bounds(),True).rstrip()
+                    if value.endswith("="):
+                        result = content.query(2,value)
+                self.result.set_label("= "+result)
+                self.result.set_visible(bool(result))
+            self.buffer.connect("changed",calculate)
         self.list.connect("row-activated", lambda _, row: self.select(row))
         button(self.tools, "+", self.new_note).set_tooltip_text("Yeni")
         if self.mode == "reminders":
@@ -686,11 +703,71 @@ class App(Gtk.Window):
         user.add(Gtk.Image.new_from_icon_name("avatar-default-symbolic",Gtk.IconSize.DIALOG))
         user.add(label(HOME.name+"\nBız OS · Canlı oturum"))
         self.side.add(user)
+        self.search = search
+        hits = column()
+        hits.set_no_show_all(True)
+        self.side.add(hits)
         def search_items(entry):
-            for child in self.side.get_children():
-                if isinstance(child, Gtk.Button):
-                    child.set_visible(entry.get_text().casefold() in child.get_label().casefold())
-        search.connect("search-changed", search_items)
+            text = entry.get_text().strip()
+            clear(hits)
+            for b in self.pages.values():
+                b.set_visible(not text)
+            user.set_visible(not text)
+            hits.set_visible(bool(text))
+            if not text:
+                return
+            entries = content.find(text,ops.load("general").get("individual",True))
+            for _,name,field in entries[:18]:
+                title = name+(" › "+field if field else "")
+                b = button(hits,title,lambda n=name,f=field:open_setting(n,f))
+                b.get_child().set_xalign(0)
+                b.get_child().set_max_width_chars(23)
+                b.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+                b.set_tooltip_text(title)
+                b.show_all()
+            if not entries:
+                info = label("Sonuç bulunamadı")
+                hits.add(info)
+                info.show()
+        def open_setting(name,field=""):
+            if name not in self.pages:
+                return
+            search.set_text("")
+            search_items(search)
+            self.pages[name].clicked()
+            if field:
+                def locate(widget):
+                    if widget.get_tooltip_text()==field or isinstance(widget,Gtk.Label) and widget.get_text()==field:
+                        return widget
+                    if isinstance(widget,Gtk.Container):
+                        for child in widget.get_children():
+                            found = locate(child)
+                            if found:
+                                return found
+                def mark():
+                    if self.heading.get_text()!=name:
+                        return False
+                    found = locate(panel)
+                    if found:
+                        found.get_style_context().add_class("search-target")
+                        xy = found.translate_coordinates(panel,0,0)
+                        if xy:
+                            panel.get_parent().get_vadjustment().set_value(max(0,xy[1]-76))
+                        def reset():
+                            if found.get_parent():
+                                found.get_style_context().remove_class("search-target")
+                            return False
+                        GLib.timeout_add(1800,reset)
+                    return False
+                GLib.timeout_add(130,mark)
+        self.open_setting = open_setting
+        search.connect("search-changed",search_items)
+        def first(*_):
+            search_items(search)
+            rows = hits.get_children()
+            if rows and isinstance(rows[0],Gtk.Button):
+                rows[0].clicked()
+        search.connect("activate",first)
 
         def wallpaper(file):
             (HOME/".config/biz-wallpaper").write_text(file)
@@ -702,7 +779,7 @@ class App(Gtk.Window):
             nonlocal cursor
             if 0<=cursor+delta<len(history):
                 cursor += delta
-                self.pages[history[cursor]].clicked()
+                navigate(history[cursor])
         previous = button(self.tools,"",lambda:travel(-1))
         following = button(self.tools,"",lambda:travel(1))
         for index,b in enumerate((previous,following)):
@@ -719,14 +796,22 @@ class App(Gtk.Window):
             group.get_style_context().add_class("preferences")
             panel.add(group)
             return group
-        def line(group,text,control=None,action=None,icon=None):
+        def line(group,text,control=None,action=None,icon=None,detail=None):
             if group.get_children():
                 group.add(Gtk.Separator())
             row = Gtk.Box(spacing=10)
             row.set_border_width(10)
             if icon:
                 row.add(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR))
-            row.pack_start(label(text),True,True,0)
+            title = column()
+            title.set_spacing(2)
+            title.add(label(text))
+            if detail:
+                note = label(detail)
+                note.set_max_width_chars(60)
+                note.get_style_context().add_class("detail")
+                title.add(note)
+            row.pack_start(title,True,True,0)
             if action:
                 row.add(Gtk.Image.new_from_icon_name("go-next-symbolic",Gtk.IconSize.MENU))
                 b = button(group,"",action)
@@ -736,6 +821,12 @@ class App(Gtk.Window):
                 row.set_size_request(-1,29)
                 row.add(control)
                 group.add(row)
+        def navigate(name):
+            if name in self.pages:
+                self.pages[name].clicked()
+            else:
+                page(name)
+
         def page(name):
             nonlocal cursor
             if cursor<0 or history[cursor]!=name:
@@ -747,18 +838,28 @@ class App(Gtk.Window):
             clear(panel)
             self.status.set_text("")
             self.heading.set_text(name)
+            if panel.get_parent():
+                panel.get_parent().get_vadjustment().set_value(0)
             if name=="Genel":
                 group = section()
-                line(group,"Hakkında",action=self.pages["Sistem"].clicked,icon="computer")
-                line(group,"Uygulama Mağazası",action=lambda:run("gnome-software"),icon="system-software-install")
-                line(group,"Klavye Kısayolları",action=lambda:docs.launch("help"),icon="input-keyboard")
+                line(group,"Hakkında",action=lambda:navigate("Sistem"),icon="computer")
+                line(group,"Yazılım Güncelleme",action=lambda:run("gnome-software","--mode=updates"),icon="system-software-update",
+                     detail="Yazılım Merkezi’ni açar. Değişiklikler canlı oturumla sınırlıdır.")
+                line(group,"Bu Sürümdeki Yenilikler",action=lambda:page("Bu Sürümdeki Yenilikler"),icon="starred")
                 group = section()
                 line(group,"Depolama",action=lambda:run("baobab"),icon="drive-harddisk")
                 line(group,"Uygulamalar",action=lambda:run("python3",ROOT/"dock.py","--apps"),icon="view-grid-symbolic")
                 group = section()
-                line(group,"Oturum ve Tercihler",action=self.pages["Oturum"].clicked,icon="system-lock-screen")
-                line(group,"Bildirimler",action=self.pages["Bildirimler"].clicked,icon="preferences-system-notifications")
-                line(group,"Klavye Düzeni",action=self.pages["Klavye"].clicked,icon="input-keyboard")
+                line(group,"Giriş Öğeleri",action=lambda:page("Giriş Öğeleri"),icon="system-run")
+                line(group,"Oturum ve Tercihler",action=lambda:navigate("Oturum"),icon="system-lock-screen")
+                line(group,"Tek tek ayarlarda ara",content.switch("individual",True),
+                     detail="Her ayarın yolunu göster ve bir sonucu açınca denetimi vurgula.")
+                group = section("Bız OS Dili")
+                line(group,"Dil ve Bölge",action=lambda:page("Dil ve Bölge"),icon="preferences-desktop-locale")
+                line(group,"Tarih ve Saat",action=lambda:page("Tarih ve Saat"),icon="preferences-system-time")
+                line(group,"Klavye Kısayolları",action=lambda:docs.launch("help"),icon="input-keyboard")
+            elif name in ("Tarih ve Saat","Dil ve Bölge","Giriş Öğeleri","Bu Sürümdeki Yenilikler"):
+                content.session_page(name,panel,section,line,label)
             elif name=="Denetim Merkezi":
                 group = section("Menü çubuğu")
                 for title,mode in [("Denetim Merkezi","center"),("Bildirim Merkezi","notes"),("Spotlight","search")]:
@@ -799,12 +900,12 @@ class App(Gtk.Window):
                 def save(k,v):
                     options[k] = v
                     ops.save("dock-options",options)
-                def toggle(text,k,default=True):
+                def toggle(text,k,default=True,detail=None):
                     sw = Gtk.Switch()
                     sw.set_active(options.get(k,default))
                     sw.connect("notify::active",lambda w,*_:save(k,w.get_active()))
                     sw.set_valign(Gtk.Align.CENTER)
-                    line(group,text,sw)
+                    line(group,text,sw,detail=detail)
                 def slider(title,start,end,v,fn):
                     slide = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,start,end,1)
                     slide.set_draw_value(False)
@@ -827,8 +928,8 @@ class App(Gtk.Window):
                 line(group,"Dock’u gizle",hide)
                 toggle("Dock gizliyken çubuk göster","handle")
                 toggle("Cin efektiyle küçült","genie")
-                toggle("Simgesine tıklayınca uygulamayı gizle","toggle",False)
-                toggle("Dock simgelerini kilitle","lock",False)
+                toggle("Simgesine tıklayınca uygulamayı gizle","toggle",False,"Yalnızca zaten önde olan uygulama için.")
+                toggle("Dock simgelerini kilitle","lock",False,"Açıkken simgeler başka bir yere ya da Dock’un dışına sürüklenemez.")
                 toggle("Uygulamaları açarken canlandır","bounce")
                 button(panel,"Uygulamalardan Ekle…",lambda:run("python3",ROOT/"dock.py","--apps"))
                 button(panel,"Varsayılan Dock Düzenini Geri Yükle",reset)
@@ -844,20 +945,21 @@ class App(Gtk.Window):
                 import services
                 services.page(name,panel,button,label)
             elif name == "Sistem":
-                panel.add(label("Bız OS Linux Live\nDebian 13 · Openbox\nOturum kapandığında değişiklikler kaybolur."))
+                group = section("Hakkında")
+                for key,value in content.system_info():
+                    info = label(value)
+                    info.set_max_width_chars(42)
+                    info.set_selectable(True)
+                    line(group,key,info)
+                panel.add(label("Canlı oturum kapandığında değişiklikler kaybolur."))
                 button(panel, "Sistem izleyici", lambda: run("python3",ROOT/"apps.py","monitor"))
                 button(panel, "Klavye kısayolları", lambda: run("python3", ROOT/"apps.py", "help"))
             else:
                 for key, title in [("tr","Türkçe Q"), ("us","ABD")]:
                     button(panel, title, lambda k=key: run("setxkbmap", k))
             panel.show_all()
-        for name, icon in [("Genel","preferences-system"),("Görünüm","preferences-desktop-theme"),
-                           ("Masaüstü ve Dock","preferences-desktop"),("Ekranlar","video-display"),
-                           ("Denetim Merkezi","preferences-system-symbolic"),("Widget’lar","view-grid-symbolic"),
-                           ("Duvar kâğıdı","preferences-desktop-wallpaper"),("Klavye","input-keyboard"),
-                           ("Ağ","network-wired"),("Ses","audio-volume-high"),
-                           ("Bildirimler","preferences-system-notifications"),("Oturum","system-lock-screen"),
-                           ("Sistem","computer")]:
+        self.show_settings_page = navigate
+        for name, icon in content.PAGES:
             b = button(self.side, name, lambda n=name: page(n))
             self.pages[name] = b
             b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON))

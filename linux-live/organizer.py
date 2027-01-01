@@ -102,7 +102,11 @@ def agenda(app, data, button, label, clear, scroll):
     def move(delta):
         y,m = divmod(app.date.year*12+app.date.month-1+delta,12)
         if 1<y<9999:
-            show(date(y,m+1,1))
+            if delta==1:
+                from content import query
+                show(date.fromisoformat(query(8,app.date.isoformat())))
+            else:
+                show(date(y,m+1,min(app.date.day,calendar.monthrange(y,m+1)[1])))
 
     def add(*_):
         if entry.get_text().strip():

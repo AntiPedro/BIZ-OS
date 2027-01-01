@@ -65,6 +65,14 @@ desk.open("Belgeler")
 assert source in desk.items
 desk.option("stacks",False)
 from panels import matches
+import content
+assert content.query(1,"5 ft → cm")=="152,4 cm"
+assert content.query(1,"-1 K to C")==""
+assert content.query(8,"2028-01-31")=="2028-02-29"
+assert content.query(4,"00:45").startswith("run ")
+assert content.query(5).startswith("pause ")
+assert content.query(6)==""
+assert any(name=="152,4 cm" for name,*_ in matches("5 ft in cm"))
 assert any(name=="Takvim" for name,group,action in matches("takv"))
 print("Desktop stacks, expansion and local Spotlight passed",flush=True)
 dest = desk.folder/"Test klasörü"
@@ -143,6 +151,9 @@ for mode in ("notes", "reminders"):
     note = App(mode)
     note.buffer.set_text(text)
     assert note.current.path.read_text() == text
+    if mode=="notes":
+        note.buffer.set_text("genislik = 1.500\n2 genislik =")
+        assert note.result.get_label()=="= 3.000"
     if mode == "reminders":
         note.toggle()
         assert note.current.path.read_text() == "✓ "+text
@@ -186,6 +197,14 @@ for child in photos.grid.get_children():
     assert picture.get_storage_type()==Gtk.ImageType.PIXBUF
 settings = App("settings")
 assert len(settings.side.get_children())>=6
+settings.search.set_text("dock buyutme")
+settings.search.emit("activate")
+assert settings.heading.get_text()=="Masaüstü ve Dock"
+assert any(hit[1]=="Masaüstü ve Dock" for hit in content.find("gizlyiken"))
+for title in ("Tarih ve Saat","Dil ve Bölge","Bu Sürümdeki Yenilikler","Giriş Öğeleri"):
+    settings.show_settings_page(title)
+    assert settings.heading.get_text()==title
+print("Golden Gate settings search, pages, units, notes and timer passed",flush=True)
 for page in ("Masaüstü ve Dock","Ağ","Görünüm","Widget’lar","Ekranlar","Genel"):
     settings.request(page)
     assert settings.heading.get_text()==page

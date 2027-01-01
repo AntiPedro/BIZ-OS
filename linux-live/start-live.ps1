@@ -9,11 +9,12 @@ $ErrorActionPreference = 'Stop'
 $vm = Join-Path $PSScriptRoot '../build/vm'
 $iso = "../Golden-Gate-3.0-$Revision/biz-linux.iso"
 $vars = [guid]::NewGuid().ToString('N')+'.fd'
-$net = if ($Internet) {'user,model=virtio-net-pci'} else {'none'}
+# Boot only from the ISO. The portable QEMU bundle omits the NIC's PXE ROM.
+$net = if ($Internet) {'-netdev user,id=nat0 -device virtio-net-pci,netdev=nat0,romfile='} else {'-nic none'}
 $options = @(
     '-name Bız-OS-Golden-Gate -display sdl -full-screen -L app/share',
     '-machine q35,accel=whpx,usb=off -smp 2 -m 2048M -nodefaults',
-    "-nic $net -monitor none -boot order=d",
+    "$net -monitor none -boot order=d",
     '-device VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080 -device virtio-tablet-pci',
     '-drive if=pflash,format=raw,unit=0,readonly=on,file=app/share/edk2-x86_64-code.fd',
     "-drive if=pflash,format=raw,unit=1,file=$vars",

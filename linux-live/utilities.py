@@ -25,6 +25,9 @@ class Calculator(Gtk.Fixed):
         self.display.set_ellipsize(Pango.EllipsizeMode.START)
         self.display.set_size_request(205, 90)
         self.put(self.display, 10, 34)
+        convert = Gtk.Button(label="Birim dönüştür")
+        convert.connect("clicked",self.convert)
+        self.put(convert,12,2)
         def context(widget,event):
             if event.button!=3:
                 return False
@@ -41,6 +44,32 @@ class Calculator(Gtk.Fixed):
             button.set_size_request(47, 47)
             button.connect("clicked", lambda _, k=key: self.press(k))
             self.put(button, x-23, y-23)
+
+    def convert(self,*_):
+        import content
+        from glass import dialog_surface
+        popup = Gtk.Dialog(title="Birim Dönüştür",transient_for=self.get_toplevel(),modal=True)
+        box = popup.get_content_area()
+        box.set_border_width(18)
+        box.set_spacing(10)
+        field = Gtk.Entry(placeholder_text="5 ft → cm",width_chars=30)
+        result = Gtk.Label(selectable=True)
+        box.add(Gtk.Label(label="Uzunluk, sıcaklık, kütle, alan, hız ve diğer birimler"))
+        box.add(field)
+        box.add(result)
+        popup.add_button("Kapat",Gtk.ResponseType.CLOSE)
+        copy = popup.add_button("Kopyala",Gtk.ResponseType.OK)
+        def update(*_):
+            value = content.query(1,field.get_text())
+            result.set_text(value or "Örnek  20 °C → °F")
+            copy.set_sensitive(bool(value))
+        field.connect("changed",update)
+        update()
+        dialog_surface(popup)
+        popup.show_all()
+        if popup.run()==Gtk.ResponseType.OK:
+            content.copy(result.get_text())
+        popup.destroy()
 
     def press(self, key):
         if key == "AC":
@@ -220,9 +249,18 @@ def clock():
         now.set_markup('<span size="xx-large">'+datetime.datetime.now().strftime("%H:%M:%S")+'</span>')
         return True
     tick()
-    GLib.timeout_add_seconds(1, tick)
+    source = GLib.timeout_add_seconds(1, tick)
+    box.connect("destroy",lambda *_:GLib.source_remove(source))
     box.add(Gtk.Calendar())
     button = Gtk.Button(label="Alarm ve kronometre")
     button.connect("clicked", lambda _: subprocess.Popen(["gnome-clocks"]))
     box.add(button)
-    return box
+    import content
+    stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+    stack.add_titled(box,"clock","Saat")
+    stack.add_titled(content.timer_page(),"timer","Zamanlayıcı")
+    tabs = Gtk.StackSwitcher(stack=stack,halign=Gtk.Align.CENTER)
+    view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+    view.add(tabs)
+    view.add(stack)
+    return view

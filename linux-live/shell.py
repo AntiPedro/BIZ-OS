@@ -258,7 +258,7 @@ class Bar(Gtk.Window):
         controls(self)
         self.changed()
         self.tick()
-        GLib.timeout_add_seconds(5, self.tick)
+        GLib.timeout_add_seconds(1, self.tick)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("button-press-event",self.press)
 
@@ -405,7 +405,18 @@ class Bar(Gtk.Window):
 
     def tick(self):
         now = datetime.datetime.now()
-        self.clock.set_label(f"{now.day} "+now.strftime("%b %a  %H:%M"))
+        from operations import load
+        prefs = load("general")
+        fmt = "%H:%M" if prefs.get("clock24",True) else "%I:%M"
+        if prefs.get("seconds"):
+            fmt += ":%S"
+        if not prefs.get("clock24",True):
+            fmt += " %p"
+        self.clock.set_label(f"{now.day} "+now.strftime("%b %a  "+fmt))
+        # Do not query devices on each second tick.
+        if getattr(self,"last_check",0)>GLib.get_monotonic_time():
+            return True
+        self.last_check = GLib.get_monotonic_time()+4800000
         from viewers import pool
         from services import output
         def indicators():

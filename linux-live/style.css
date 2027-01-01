@@ -134,6 +134,9 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-settings .side.liquid entry {border-radius:8px;font:500 16px Inter;}
 .app-settings .side.liquid button image {margin-right:6px;}
 .app-settings .preferences {background:rgba(57,59,64,.47); border:1px solid rgba(255,255,255,.11); border-radius:11px; padding:0 9px;}
+.app-settings .preferences label.detail {font:400 13px Inter;color:#b8b9be;}
+.app-settings .preferences label.search-target, .app-settings label.search-target,
+.app-settings button.search-target {background:rgba(57,140,255,.49);border-radius:6px;}
 .app-settings .preferences button {background:transparent; border-radius:8px; padding:0 2px;}
 .app-settings .preferences button:hover {background:rgba(255,255,255,.07);}
 .app-settings .preferences separator {background:#37373a; min-height:1px;}

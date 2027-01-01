@@ -65,9 +65,13 @@ def matches(query):
     if not q:
         return []
     results = [(title,"Uygulama",lambda m=mode:docs.launch(m)) for mode,title in NAMES.items() if q in fold(title)]
-    for page in ("Genel","Görünüm","Masaüstü ve Dock","Ağ","Bildirimler","Klavye","Duvar kâğıdı","Ses"):
-        if q in fold(page):
-            results.append((page,"Sistem Ayarları",lambda n=page:docs.launch("settings",n)))
+    import content
+    conversion = content.query(1,query)
+    if conversion:
+        results.insert(0,(conversion,"Sonucu Kopyala",lambda:content.copy(conversion)))
+    for _,page,field in content.find(query)[:6]:
+        path = page+("›"+field if field else "")
+        results.append((field or page,"Ayarlar · "+page,lambda n=path:docs.launch("settings",n)))
     count = 0
     for root,dirs,files in os.walk(docs.HOME):
         dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(root)/d).is_symlink()]
