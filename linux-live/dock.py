@@ -605,7 +605,12 @@ def launcher():
     pane = Gtk.ScrolledWindow()
     pane.set_size_request(min(760, window.get_screen().get_width()-60),
                           min(580, window.get_screen().get_height()-220))
-    pane.add(grid)
+    # Use a single input window above the entire flow box. Child button
+    # gestures and row selection must never steal a drag between tiles.
+    input_layer = Gtk.EventBox()
+    input_layer.set_above_child(True)
+    input_layer.add(grid)
+    pane.add(input_layer)
     box.pack_start(pane, True, True, 0)
 
     launched = False
@@ -630,28 +635,40 @@ def launcher():
 
     # One implicit button grab owns the press through release, including
     # motion over the desktop URI drop target and the transparent Dock.
-    origin = ghost = None
+    origin = ghost = selected = None
+    targets = {}
     def cancel(*_):
-        nonlocal origin,ghost
+        nonlocal origin,ghost,selected
         if ghost is not None:
             ghost.destroy()
             activation.notify("dock","cancel")
-        origin = ghost = None
+        origin = ghost = selected = None
         return False
 
-    def press(widget,event,i):
-        nonlocal origin
+    def press(widget,event):
+        nonlocal origin,selected
+        if event.type!=Gdk.EventType.BUTTON_PRESS:
+            return True
+        xy = widget.translate_coordinates(grid,int(event.x),int(event.y))
+        child = grid.get_child_at_pos(*xy) if xy else None
+        if child is None:
+            return False
+        label,args,i = targets[child.get_child()]
         if event.button==3:
-            return options(widget,event,apps[i][1],apps[i][2],i)
+            return options(widget,event,label,args,i)
         if event.button==1:
+            selected = (args,i)
             origin = (event.x_root,event.y_root)
             return True
         return False
 
-    def move(widget,event,i):
+    def move(widget,event):
         nonlocal ghost
         if origin is None:
             return False
+        _,i = selected
+        if i is None or i in pins.fixed:
+            return True
         x,y = round(event.x_root),round(event.y_root)
         if ghost is None:
             if abs(x-origin[0])+abs(y-origin[1])<=6:
@@ -674,21 +691,28 @@ def launcher():
         activation.notify("dock",f"0 {i} {x} {y}")
         return True
 
-    def release(widget,event,i):
-        nonlocal origin,ghost
+    def release(widget,event):
+        nonlocal origin,ghost,selected
         if event.button!=1 or origin is None:
             return False
+        args,i = selected
         x,y = round(event.x_root),round(event.y_root)
         ox,oy = origin
-        origin = None
+        origin = selected = None
         if ghost is not None or abs(x-ox)+abs(y-oy)>6:
             if ghost is not None:
                 ghost.destroy()
                 ghost = None
-            activation.notify("dock",f"1 {i} {x} {y}")
+            if i is not None and i not in pins.fixed:
+                activation.notify("dock",f"1 {i} {x} {y}")
         else:
-            launch(widget,apps[i][2])
+            launch(widget,args)
         return True
+    input_layer.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|Gdk.EventMask.POINTER_MOTION_MASK)
+    input_layer.connect("button-press-event",press)
+    input_layer.connect("motion-notify-event",move)
+    input_layer.connect("button-release-event",release)
+    input_layer.connect("grab-broken-event",cancel)
     window.connect("destroy",cancel)
 
     for i, (key, label, args) in enumerate(apps[:app_count]):
@@ -698,20 +722,8 @@ def launcher():
         button.set_always_show_image(True)
         button.set_relief(Gtk.ReliefStyle.NONE)
         button.connect("clicked", launch, args)
-        if i not in pins.fixed:
-            tile = Gtk.EventBox()
-            tile.set_visible_window(False)
-            tile.set_above_child(True)
-            tile.add(button)
-            tile.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|Gdk.EventMask.BUTTON1_MOTION_MASK)
-            tile.connect("button-press-event",press,i)
-            tile.connect("motion-notify-event",move,i)
-            tile.connect("button-release-event",release,i)
-            tile.connect("grab-broken-event",cancel)
-            grid.add(tile)
-        else:
-            button.connect("button-press-event",options,label,args,i)
-            grid.add(button)
+        targets[button] = label,args,i
+        grid.add(button)
 
     for label, cmd in [
         ("Pencereler", ["python3", str(ROOT/"shell.py"), "--overview"]),
@@ -722,21 +734,17 @@ def launcher():
             continue
         button = Gtk.Button(label=label)
         button.connect("clicked", launch, cmd)
-        button.connect("button-press-event",options,label,cmd)
+        targets[button] = label,cmd,None
         grid.add(button)
 
-    def control(child):
-        widget = child.get_child()
-        return widget.get_child() if isinstance(widget,Gtk.EventBox) else widget
-
     def matches(child):
-        text = control(child).get_label().casefold()
+        text = child.get_child().get_label().casefold()
         return search.get_text().casefold() in text
 
     def first(_):
         for child in grid.get_children():
             if matches(child):
-                control(child).clicked()
+                child.get_child().clicked()
                 break
 
     grid.set_filter_func(matches)

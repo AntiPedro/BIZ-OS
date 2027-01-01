@@ -25,6 +25,18 @@ jobs:
           build/golden > build/live/layout.rs
           python3 linux-live/layout.py build/live/layout.rs > build/live/layout.json
           python3 -m compileall -q linux-live
+      - name: Check real Launcher and Dock input before building the ISO
+        run: |
+          docker run --rm -v "$PWD/build/live:/work:ro" -w /work debian:trixie-slim bash -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y --no-install-recommends xvfb xauth xdotool openbox picom python3-gi-cairo \
+              gir1.2-gtk-3.0 gir1.2-wnck-3.0 python3-pil python3-xlib adwaita-icon-theme fonts-dejavu-core
+            mkdir -p /usr/share/biz
+            cp -r linux-live/*.py linux-live/style.css strait.png tahoe layout.json /usr/share/biz/
+            cp glass.so /usr/share/biz/libglass.so
+            timeout 40 xvfb-run -a -s "-screen 0 1920x1080x24" python3 /usr/share/biz/drag_check.py
+          '
       - name: Build live guest and run GTK integration checks
         run: |
           docker run --rm --privileged -v "$PWD/build/live:/work" -w /work debian:trixie-slim bash linux-live/build.sh
