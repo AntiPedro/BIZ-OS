@@ -112,7 +112,14 @@ Gtk.main()
         print("Smart reveal brightness",overlap,peek,away,free,flush=True)
         assert min(peek,free)>max(overlap,away)+15
         print("Smart Dock overlap, reveal, hide and window close passed")
-        from panels import Flyout
+        from panels import Flyout,history
+        processes.append(subprocess.Popen(["dunst"]))
+        time.sleep(.65)
+        subprocess.run(["notify-send","-a","Bız OS","Bildirim testi","GitHub Actions · X11"],check=True)
+        time.sleep(.4)
+        subprocess.run(["dunstctl","close-all"],check=True)
+        time.sleep(.35)
+        assert any(row[1]=="Bildirim testi" for row in history())
         from apps import App
         def pump(seconds):
             end = time.monotonic()+seconds
@@ -126,6 +133,13 @@ Gtk.main()
             pump(1)
             print("Glass panel",mode,popup.get_position(),popup.get_size(),flush=True)
             assert popup.get_mapped() and popup.surface is not None
+            if mode=="notes":
+                remove = popup.inner.get_children()[1]
+                assert remove.get_sensitive()
+                remove.clicked()
+                pump(.7)
+                assert history()==[] and not remove.get_sensitive()
+                print("Dunst notification history and clear action passed")
             if mode=="search":
                 popup.inner.get_children()[0].set_text("tak")
                 pump(.8)
@@ -137,6 +151,37 @@ Gtk.main()
         pump(.7)
         assert prefs.heading.get_text()=="Masaüstü ve Dock"
         print("Flyouts, local search and Dock preferences mapped",flush=True)
+        prefs.maximize()
+        pump(1.2)
+        def find_light(widget):
+            if widget.get_name()=="light-minimize":
+                return widget
+            if isinstance(widget,Gtk.Container):
+                for child in widget.get_children():
+                    result = find_light(child)
+                    if result is not None:
+                        return result
+        light = find_light(prefs.get_titlebar())
+        assert light and light.get_mapped()
+        _,x,y = prefs.get_window().get_origin()
+        dx,dy = light.translate_coordinates(prefs,light.get_allocated_width()//2,light.get_allocated_height()//2)
+        subprocess.Popen(["xdotool","mousemove",str(x+dx),str(y+dy),"sleep","0.2","click","1"])
+        deadline = time.monotonic()+4
+        shot = None
+        while time.monotonic()<deadline:
+            Gtk.main_iteration_do(False)
+            anim = getattr(prefs,"genie",None)
+            if anim and anim.get_mapped() and .28<=anim.progress<.72:
+                pump(.04)
+                shot = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,1920,1080)
+                print("Genie capture",anim.progress,anim.count,flush=True)
+                break
+            time.sleep(.001)
+        assert shot is not None,"No intermediate frame after yellow button press"
+        shot.savev("/frames/x11-genie.png","png",[],[])
+        pump(1)
+        assert prefs.get_window().get_state() & Gdk.WindowState.ICONIFIED
+        print("Yellow button, intermediate Genie frame and iconification passed",flush=True)
     finally:
         for p in reversed(processes):
             p.terminate()

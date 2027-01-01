@@ -165,7 +165,7 @@ class Flyout(Gtk.Window):
         w,h = self.get_size()
         image = behind(self,background(self),(x,y,x+w,y+h))
         def finish(pix):
-            if pix and self.get_size()==(w,h):
+            if pix and self.get_size()==(w,h) and self.get_window().get_origin()[1:]==(x,y):
                 self.surface = Gdk.cairo_surface_create_from_pixbuf(pix,1,None)
                 self.queue_draw()
         self.work(lambda:texture(blur(image,18),px(8 if self.mode=="search" else 4),1),finish)
