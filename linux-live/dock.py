@@ -86,16 +86,19 @@ class Dock(Gtk.Window):
         self.bounce = {}
         self.pending = {}
         self.last_click = {}
+        self.pressed = None
         self.connect("realize", lambda win: shell.reserve(win, bottom=self.tile+self.top+self.bottom+self.margin))
         for signal in ("window-opened", "window-closed", "active-window-changed"):
             shell.screen.connect(signal, self.refresh_windows)
         self.refresh_windows()
         self.ticking = False
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK |
-                        Gdk.EventMask.BUTTON_PRESS_MASK)
+                        Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
         self.connect("motion-notify-event", self.motion)
         self.connect("leave-notify-event", self.leave)
         self.connect("button-press-event", self.click)
+        self.connect("button-release-event", self.release)
+        self.connect("grab-broken-event", self.cancel_press)
         self.connect("draw", self.paint)
 
     def refresh_windows(self, *_):
@@ -137,7 +140,7 @@ class Dock(Gtk.Window):
 
     def activate_icon(self, i):
         now = time.monotonic()
-        if now-self.last_click.get(i,-10)<.45:
+        if now-self.last_click.get(i,-10)<(1.0 if i in (0,len(apps)-1) else .45):
             return
         self.last_click[i] = now
         matches = self.running(i)
@@ -155,10 +158,11 @@ class Dock(Gtk.Window):
     def click(self, _, event):
         if event.type != Gdk.EventType.BUTTON_PRESS or event.button not in (1, 3):
             return
+        self.cancel_press()
         for i, (x, y, size) in enumerate(self.boxes):
             if x <= event.x < x+size and y <= event.y < y+size:
-                matches = self.running(i)
                 if event.button == 3:
+                    matches = self.running(i)
                     self.menu = Gtk.Menu()
                     actions = [(apps[i][1]+" aç", lambda index=i: self.activate_icon(index))]
                     for w in matches:
@@ -170,9 +174,28 @@ class Dock(Gtk.Window):
                         self.menu.append(entry)
                     self.menu.show_all()
                     self.menu.popup_at_pointer(event)
-                    break
-                self.activate_icon(i)
+                    return True
+                self.pressed = i
+                self.queue_draw_area(x,y,size,size)
                 return True
+
+    def cancel_press(self, *_):
+        if self.pressed is not None:
+            self.pressed = None
+            self.queue_draw()
+        return False
+
+    def release(self, _, event):
+        # Mirror dock.rs WM_LBUTTONUP. Consume the press before activation so
+        # neither a repeated release nor a drag to another icon can launch.
+        if event.button != 1 or self.pressed is None:
+            return False
+        i = self.pressed
+        self.cancel_press()
+        x,y,size = self.boxes[i]
+        if x <= event.x < x+size and y <= event.y < y+size:
+            self.activate_icon(i)
+        return True
 
     def frame(self, _, clock):
         now = clock.get_frame_time()
@@ -224,14 +247,6 @@ class Dock(Gtk.Window):
         cr.fill_preserve()
         cr.set_line_width(1.2)
         cr.set_source_rgba(1, 1, 1, .24)
-        cr.stroke_preserve()
-        lx, ly = lib.light(0), lib.light(1)
-        if lx >= 0:
-            span = min(width,base-top)*.5+max(width,base-top)*.18
-            highlight = cairo.RadialGradient(lx, ly, 0, lx, ly, span)
-            for t in (0,45,100):
-                highlight.add_color_stop_rgba(t/100,1,1,1,.75*layout["FALLOFF"][t]/255)
-            cr.set_source(highlight)
         cr.stroke()
         self.boxes = []
         stamp = time.monotonic()
@@ -245,8 +260,11 @@ class Dock(Gtk.Window):
             y = base-self.bottom-size-round(self.tile*.38*layout["HOP"][t]/256)
             self.boxes.append((round(x), y, size))
             cr.set_source_surface(sprite(i,size),x,y)
-            cr.rectangle(round(x), y, size, size)
-            cr.fill()
+            if self.pressed == i:
+                cr.paint_with_alpha(.62)
+            else:
+                cr.rectangle(x,y,size,size)
+                cr.fill()
             if i in self.indicators:
                 cr.set_source_rgba(1, 1, 1, .95)
                 cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)
@@ -288,7 +306,12 @@ def launcher():
     pane.add(grid)
     box.pack_start(pane, True, True, 0)
 
+    launched = False
     def launch(_, args):
+        nonlocal launched
+        if launched:
+            return
+        launched = True
         subprocess.Popen(args)
         window.destroy()
 

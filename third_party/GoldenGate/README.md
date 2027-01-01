@@ -42,3 +42,8 @@ mag_falloff functions, apps/finder/src/main.rs accent palette, finder/src/base.r
 list metrics and ajustes/src/main.rs spacing. The Linux adapter applies the
 integrated displacement around the center of a fixed set of launchers. The
 layout exporter reads the numeric constants without executing scripts.
+
+dock_material.inc contains the Dock's Material::REGULAR overrides directly
+from shell/src/dock.rs. GTK press, release and grab loss map to the source
+WM_LBUTTONDOWN, WM_LBUTTONUP and WM_CAPTURECHANGED handlers. The same item
+must receive both edges. No simulated travelling light is added to the rim.

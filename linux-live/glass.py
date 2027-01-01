@@ -12,7 +12,7 @@ lib = c.CDLL(str(ROOT/"libglass.so"))
 F, I, U, P = c.c_float, c.c_int, c.c_size_t, c.c_void_p
 for name, result, args in [
     ("render", I, [P,U,P,U,U,U,F,I]), ("blur_radius", F, [I]),
-    ("advance", I, [F,F,F]), ("light", F, [I]),
+    ("advance", I, [F,F,F]),
     ("zoom", F, [F,F]), ("shift", F, [F,F]), ("transition", F, [F])
 ]:
     fn = getattr(lib, name)
@@ -147,7 +147,7 @@ class Strip:
         if key not in self.cache:
             x = round(left)
             y = round(top)
-            img = texture(self.band.crop((x,y,x+w,y+h)),radius,0)
+            img = texture(self.band.crop((x,y,x+w,y+h)),radius,6 if self.bottom else 0)
             if not img:
                 return
             self.cache[key] = Gdk.cairo_surface_create_from_pixbuf(img,1,None),w

@@ -5,6 +5,7 @@ fn velocidade() -> f32 { 1.0 }
 include!("../third_party/GoldenGate/liquid_native.inc");
 include!("../third_party/GoldenGate/materials.inc");
 include!("../third_party/GoldenGate/shell_geometry.inc");
+include!("../third_party/GoldenGate/dock_material.inc");
 
 // shell/src/dock.rs layout(): shift_of(rx), with the rest origin at screen center.
 #[no_mangle]
@@ -19,7 +20,7 @@ pub extern "C" fn shift(center:f32,tile:f32)->f32 {
 fn profile(kind:u32)->Material {
     match kind {
         1=>Material::THICK, 2=>Material::CLEAR, 3=>Material::LENS,
-        4=>Material::BLOB, 5=>Material::BLOB_LABELS, _=>Material::REGULAR
+        4=>Material::BLOB, 5=>Material::BLOB_LABELS, 6=>dock_material(), _=>Material::REGULAR
     }
 }
 
@@ -27,14 +28,12 @@ fn profile(kind:u32)->Material {
 struct Dock {
     pointer: Spring,
     amount: Spring,
-    light: LuzSegue,
-    light_moving: bool,
     old_x: f32,
 }
 thread_local! { static STATE: RefCell<Dock> = RefCell::new(Dock::default()); }
 
 #[no_mangle]
-pub extern "C" fn advance(x: f32, y: f32, dt: f32) -> i32 {
+pub extern "C" fn advance(x: f32, _y: f32, dt: f32) -> i32 {
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         let dt = dt.clamp(0.001, 0.1);
@@ -42,7 +41,6 @@ pub extern "C" fn advance(x: f32, y: f32, dt: f32) -> i32 {
         let target = s.old_x;
         let mut moving = s.pointer.step(target, Tuning::new(0.10, 1.0), dt);
         moving |= s.amount.step(if x < 0.0 {0.0} else {1.0}, Tuning::SMOOTH, dt);
-        moving |= s.light.passo(x, y, dt);
         if !moving && x < 0.0 { s.pointer = Spring::default(); }
         moving as i32
     })
@@ -53,10 +51,6 @@ pub extern "C" fn zoom(center: f32, tile: f32) -> f32 {
         let s = s.borrow();
         mag_falloff_curve((center-s.pointer.value).abs(), 3.0*tile, true)*s.amount.value
     })
-}
-#[no_mangle]
-pub extern "C" fn light(axis: i32) -> f32 {
-    STATE.with(|s| if axis==0 { s.borrow().light.x } else { s.borrow().light.y })
 }
 #[no_mangle]
 pub extern "C" fn transition(t:f32)->f32 { ease_out(t) }
@@ -111,7 +105,7 @@ pub extern "C" fn blur_radius(kind:u32)->f32 { profile(kind).blur }
 pub unsafe extern "C" fn render(src:*const u8, n:usize, dst:*mut u8, count:usize,
                                width:usize, height:usize, radius:f32, kind:u32)->i32 {
     if !(8..=8192).contains(&width) || !(4..=4320).contains(&height)
-        || width*height>4_194_304 || kind>5
+        || width*height>4_194_304 || kind>6
         || src.is_null() || dst.is_null() || !radius.is_finite()
         || n!=width*height*3 || count!=width*height*4 {return 0}
     // SAFETY: fixed lengths checked above and allocations owned by caller.
@@ -170,7 +164,7 @@ fn verify() {
     let mut output=vec![0;320*60*4];
     // SAFETY: these independent allocations remain live throughout both calls.
     unsafe {
-        for kind in (0..=5).rev() {
+        for kind in (0..=6).rev() {
             assert_eq!(render(input.as_ptr(),input.len(),output.as_mut_ptr(),output.len(),320,60,20.0,kind),1);
             assert_eq!(render(input.as_ptr(),input.len(),output.as_mut_ptr(),output.len(),60,320,20.0,kind),1);
         }

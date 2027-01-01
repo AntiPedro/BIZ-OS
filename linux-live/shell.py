@@ -161,7 +161,7 @@ class Bar(Gtk.Window):
         self.item("Pencere", self.window_menu)
         self.item("Yardım", lambda: [("Kısayollar", lambda: self.open_app("help"))])
         self.clock = self.item("", lambda: [("Takvim", lambda: self.open_app("calendar")),
-                                             ("Saat", lambda: run("gnome-clocks"))], True)
+                                             ("Saat", lambda: self.open_app("clock"))], True)
         self.item("Ayarlar", lambda: [("Görünüm", lambda: self.open_app("settings")),
                                        ("Etkinlik", lambda: self.open_app("monitor"))], True)
         self.item("⌕", lambda: [("Uygulama ara", self.launcher)], True)
