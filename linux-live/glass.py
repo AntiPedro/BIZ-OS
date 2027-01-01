@@ -27,7 +27,12 @@ class Slide(c.Structure):
     _fields_ = [("center",F),("length",F),("width",F),("lift",F),("moving",I)]
 
 
+class Popup(c.Structure):
+    _fields_ = [(k,F) for k in ("x","y","w","h","alpha","show","r")]
+
+
 for name, result, args in [
+    ("popup_frame",Popup,[F,F,F,F]),
     ("slide",Slide,[F,F,F,F,I]),
     ("light",F,[I]), ("glide",Motion,[F,F,F,F,I]),
     ("metric", F, [U,F]),
@@ -81,9 +86,8 @@ class Panels:
         self.images.clear()
 
     def schedule(self, *_):
-        if self.pending:
-            GLib.source_remove(self.pending)
-        self.pending = GLib.timeout_add(145, self.update)
+        if not self.pending:
+            self.pending = GLib.timeout_add(75, self.update)
         return False
 
     def update(self):
@@ -99,7 +103,7 @@ class Panels:
                 continue
             x,y = ox+xy[0],oy+xy[1]
             band = behind(self.window,frame,(x,y,x+w,y+h))
-            pixels = texture(band.filter(ImageFilter.GaussianBlur(lib.blur_radius(kind))),radius,kind)
+            pixels = texture(blur(band,lib.blur_radius(kind)),radius,kind)
             if pixels:
                 self.images[widget] = Gdk.cairo_surface_create_from_pixbuf(pixels,1,None)
             widget.queue_draw()
@@ -182,6 +186,15 @@ class Panels:
         return False
 
 
+def blur(image,radius):
+    # Prefilter before decimation. Refraction and the rim remain native scale.
+    from PIL import Image
+    if radius<6 or image.width*image.height<24000:
+        return image.filter(ImageFilter.GaussianBlur(radius))
+    small = image.reduce(2).filter(ImageFilter.GaussianBlur(radius/2))
+    return small.resize(image.size,Image.Resampling.BILINEAR)
+
+
 class Strip:
     def __init__(self, widget, height, bottom=False):
         self.widget = widget
@@ -207,8 +220,8 @@ class Strip:
         self.pending = None
         frame = background(self.widget)
         y = frame.height-self.height if self.bottom else 0
-        self.band = behind(self.widget,frame,(0,y,self.width,y+self.height),True).filter(
-            ImageFilter.GaussianBlur(lib.blur_radius(6 if self.bottom else 0)))
+        self.band = blur(behind(self.widget,frame,(0,y,self.width,y+self.height),True),
+                         lib.blur_radius(6 if self.bottom else 0))
         self.cache.clear()
         self.widget.queue_draw()
         return False

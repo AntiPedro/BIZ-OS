@@ -45,6 +45,43 @@ def cancel(app):
 
 
 def terminal(app, colors):
+    from gi.repository import Gdk
+    pages = Gtk.Notebook(scrollable=True,show_border=False)
+    app.add(pages)
+    def current():
+        return pages.get_nth_page(pages.get_current_page())
+    def show():
+        pages.set_show_tabs(pages.get_n_pages()>1)
+        if current():
+            current().grab_focus()
+    def close(term):
+        n = pages.page_num(term)
+        if n>=0:
+            pages.remove_page(n)
+        if not pages.get_n_pages():
+            app.destroy()
+        else:
+            show()
+    def new():
+        term = make_term(colors,new,close)
+        pages.append_page(term,Gtk.Label(label="Terminal "+str(pages.get_n_pages()+1)))
+        term.show()
+        pages.set_current_page(-1)
+        show()
+    def shortcut(_,event):
+        if event.state & Gdk.ModifierType.CONTROL_MASK and event.state & Gdk.ModifierType.SHIFT_MASK:
+            if event.keyval==Gdk.KEY_T:
+                new()
+                return True
+            if event.keyval==Gdk.KEY_W:
+                close(current())
+                return True
+        return False
+    app.connect("key-press-event",shortcut)
+    new()
+
+
+def make_term(colors,new,close):
     gi.require_version("Vte","2.91")
     from gi.repository import Vte, Gdk
     term = Vte.Terminal()
@@ -54,12 +91,11 @@ def terminal(app, colors):
         return c
     term.set_colors(color(colors[1]),color(colors[0]),[])
     term.set_scrollback_lines(8000)
-    app.add(term)
-    term.connect("child-exited",lambda *_:app.destroy())
+    term.connect("child-exited",lambda *_:close(term))
     def start(*_):
-        if getattr(app,"started",False):
+        if getattr(term,"started",False):
             return
-        app.started = True
+        term.started = True
         term.grab_focus()
         args = (Vte.PtyFlags.DEFAULT,str(Path.home()),["/bin/bash","-i"],
                 None,GLib.SpawnFlags.DEFAULT,None,None)
@@ -67,7 +103,7 @@ def terminal(app, colors):
             term.spawn_sync(*args)
         except TypeError:
             term.spawn_sync(*args,None)
-    app.connect("map",start)
+    term.connect("map",start)
     def shortcuts(_,event):
         if event.state & Gdk.ModifierType.CONTROL_MASK and event.state & Gdk.ModifierType.SHIFT_MASK:
             if event.keyval==Gdk.KEY_C:
@@ -78,6 +114,22 @@ def terminal(app, colors):
                 return True
         return False
     term.connect("key-press-event",shortcuts)
+    def context(_,e):
+        if e.button!=3:
+            return False
+        import menus
+        def palette(fg,bg):
+            term.set_colors(color(fg),color(bg),[])
+        return menus.popup(term,e,[("Yeni Sekme",new,"Ctrl+Shift+T"),None,
+            ("Kopyala",(lambda:term.copy_clipboard_format(Vte.Format.TEXT)) if term.get_has_selection() else None,"Ctrl+Shift+C"),
+            ("Yapıştır",term.paste_clipboard,"Ctrl+Shift+V"),("Tümünü Seç",term.select_all),
+            ("Tema",[("Gece",lambda:palette(0xededf0,0x15151b)),("Açık",lambda:palette(0x202027,0xf7f7fa)),
+                     ("Varsayılan",lambda:palette(colors[1],colors[0]))]),
+            ("Yazıyı Büyüt",lambda:term.set_font_scale(min(3,term.get_font_scale()+.1))),
+            ("Yazıyı Küçült",lambda:term.set_font_scale(max(.6,term.get_font_scale()-.1))),
+            None,("Sekmeyi Kapat",lambda:close(term),"Ctrl+Shift+W")])
+    term.connect("button-press-event",context)
+    return term
 
 
 def player(app,button):

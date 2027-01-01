@@ -1,8 +1,7 @@
 """Shared Golden Gate popup lists for the shell, Dock and GTK clients."""
 from gi.repository import Gtk, Gdk, GLib, Pango
-from PIL import ImageFilter
 import cairo
-from glass import lib, texture, background, Motion
+from glass import lib, texture, background, Motion, blur
 from backdrop import behind
 
 ROW, SEP, PAD, INSET, HOT, RADIUS, WIDTH, FONT, CX = [lib.metric(i,64) for i in range(4,13)]
@@ -17,7 +16,7 @@ def install():
     _provider.load_from_data(f"""
     menu.golden {{
       padding:{PAD}px {INSET}px; border-radius:{RADIUS}px;
-      border:1px solid rgba(255,255,255,.23); background:rgba(30,30,33,.74);
+      border:1px solid rgba(255,255,255,.26); background:rgba(30,30,33,.52);
       color:white; font:{FONT}px "Noto Sans";
     }}
     menu.golden menuitem {{
@@ -35,9 +34,50 @@ def install():
                                               Gtk.STYLE_PROVIDER_PRIORITY_USER+2)
 
 
+class GlassMenu(Gtk.Menu):
+    surface = None
+    progress = 1
+    clock_id = None
+
+    def start(self,*_):
+        self.birth = GLib.get_monotonic_time()
+        self.progress = .02
+        self.surface = None
+        if self.clock_id is None:
+            self.clock_id = self.add_tick_callback(self.advance)
+
+    def advance(self,widget,clock):
+        self.progress = max(.02,(clock.get_frame_time()-self.birth)/1e6)
+        self.queue_draw()
+        if self.progress>=.42 or not self.get_mapped():
+            self.progress = 1
+            self.clock_id = None
+            return False
+        return True
+
+    def do_draw(self,cr):
+        w,h = self.get_allocated_width(),self.get_allocated_height()
+        cr.save()
+        if self.progress<1 and w>1 and h>1:
+            f = lib.popup_frame(w,h,self.progress,RADIUS)
+            cr.translate(f.x,f.y)
+            cr.scale(f.w/w,f.h/h)
+            cr.push_group()
+        if self.surface:
+            cr.set_source_surface(self.surface,0,0)
+            cr.paint()
+        Gtk.Menu.do_draw(self,cr)
+        if self.progress<1 and w>1 and h>1:
+            cr.pop_group_to_source()
+            cr.paint_with_alpha(f.alpha*(.65+.35*f.show))
+        cr.restore()
+        return True
+
+
 def make(owner, rows):
     install()
-    menu = Gtk.Menu()
+    menu = GlassMenu()
+    menu.connect("map",menu.start)
     menu.highlight = Highlight(menu)
     owner.menu = menu
     menu.get_style_context().add_class("golden")
@@ -182,20 +222,12 @@ def attach_glass(menu):
         w,h = menu.get_allocated_width(),menu.get_allocated_height()
         if 8<=w<=1024 and 4<=h<=2160:
             band = behind(menu,background(menu),(x,y,x+w,y+h),True)
-            pix = texture(band.filter(ImageFilter.GaussianBlur(lib.blur_radius(1))),RADIUS,1)
+            pix = texture(blur(band,lib.blur_radius(1)),RADIUS,1)
             if pix:
                 menu.surface = Gdk.cairo_surface_create_from_pixbuf(pix,1,None)
                 menu.queue_draw()
         return False
-    def paint(_,cr):
-        if getattr(menu,"surface",None):
-            cr.save()
-            cr.set_source_surface(menu.surface,0,0)
-            cr.paint()
-            cr.restore()
-        return False
     menu.connect("map",lambda *_:GLib.idle_add(capture))
-    menu.connect("draw",paint)
 
 
 def popup(owner, event, rows):

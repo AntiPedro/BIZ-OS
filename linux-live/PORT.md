@@ -1,5 +1,20 @@
 # Bız OS Linux Live • Golden Gate
 
+## Desktop 2.0
+
+Masaüstü menüsündeki Araç Takımları, sıralama ve görünüm seçenekleri
+canlı oturumun ev dizininde saklanır. Dosyalar ve masaüstü kendi dosya
+panosunu paylaşır. Dosyalar’dan sürüklemek kopyalar. Masaüstü içinden
+klasöre bırakmak taşır. ZIP çıkarma yeni bir klasöre yapılır.
+Ctrl+T ve Ctrl+W dosya sekmelerini yönetir. Terminalde Ctrl+Shift+T ve
+Ctrl+Shift+W kullanılır. Fotoğraf düzenlemeleri ayrı PNG dosyasına yazılır.
+
+Ses, mağaza, bildirim ve kilit işlemleri konuktaki PulseAudio, GNOME
+Software, Dunst ve i3lock hizmetlerini kullanır. Kilit için konuk parolası
+gereklidir. Mağazanın çevrimiçi bölümleri ağsız oturumda çalışmaz.
+golden-gate-desktop-2 çıktısı aynı sürümün bağımlılıklarını ve görsellerini
+içeren bir konuk için uygulama dosyalarıdır. Tek başına başlatılamaz.
+
 Bu dal bağımsız çekirdekle aynı depoda kalır. Linux oturumunu Openbox, Picom ve GTK 3 yürütür.
 Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca ev dizini sıfırlanır.
 

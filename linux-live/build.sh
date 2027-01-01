@@ -16,6 +16,7 @@ cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
 network-manager iproute2 ca-certificates
+dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol gnome-software packagekit
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom python3-pil
@@ -33,6 +34,7 @@ cp ../glass.so "$root/usr/share/biz/libglass.so"
 cp ../linux-live/{glass,windows,backdrop,organizer,viewers,activation,appearance}.py "$root/usr/share/biz/"
 cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"
+cp ../linux-live/{operations,browser,widgets,services}.py "$root/usr/share/biz/"
 mkdir -p "$root/etc/NetworkManager/conf.d" "$root/usr/local/bin"
 printf '[connectivity]\nenabled=false\n' > "$root/etc/NetworkManager/conf.d/80-biz.conf"
 cat > "$root/usr/local/bin/biznet" <<'EOF'

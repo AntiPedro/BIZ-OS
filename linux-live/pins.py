@@ -9,6 +9,39 @@ PATH = Path.home()/".config/biz-dock.json"
 TARGET = "application/x-biz-launcher-id"
 
 
+def files():
+    try:
+        data = json.loads(PATH.read_text())
+        if isinstance(data,list):
+            return [k for k in data if isinstance(k,str) and k.startswith("path:")][:10]
+    except (OSError,ValueError):
+        pass
+    return []
+
+
+def pin_path(p):
+    from operations import accessible
+    if not accessible(p):
+        raise ValueError("Yalnızca ev klasöründeki öğeler eklenebilir")
+    key = "path:"+str(p)
+    PATH.parent.mkdir(parents=True,exist_ok=True)
+    with PATH.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        data = json.loads(PATH.read_text()) if PATH.exists() else list(DEFAULTS)
+        if key in data:
+            return
+        if len(files())>=10:
+            raise ValueError("Dock’ta en fazla 10 belge veya klasör tutabilirsin.")
+        data.insert(len(data)-1,key)
+        with NamedTemporaryFile("w",dir=PATH.parent,delete=False) as f:
+            json.dump(data,f)
+        os.replace(f.name,PATH)
+
+
+DEFAULTS = ("Finder","Launchpad","Safari","TextEdit","Calculator","Notes","Calendar",
+            "Clock","Photos","Music","Terminal","Activity Monitor","Settings","trashempty@2x")
+
+
 def insert(order,item,slot):
     ids = [i for i in order if i!=item]
     ids.insert(max(1,min(len(ids)-1,slot)),item)
@@ -67,7 +100,10 @@ class Pins:
         with self.path.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             ids = edit(self.read())
+            keys = [self.keys[i] for i in ids]
+            if self.path==PATH:
+                keys[-1:-1] = [k for k in files() if k not in self.keys]
             with NamedTemporaryFile("w",dir=self.path.parent,delete=False) as f:
-                json.dump([self.keys[i] for i in ids],f)
+                json.dump(keys,f)
             os.replace(f.name,self.path)
         return ids

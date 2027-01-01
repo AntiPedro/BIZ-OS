@@ -70,6 +70,11 @@ section = tree.find(ns+"theme")
 section.find(ns+"name").text = "BizGate"
 section.find(ns+"titleLayout").text = "CIML"
 keyboard = tree.find(ns+"keyboard")
+desktops = tree.find(ns+"desktops")
+if desktops is not None:
+    count = desktops.find(ns+"number")
+    if count is not None:
+        count.text = "4"
 # Let Bız OS handle pointer events on its own desktop surface. Preserve
 # Openbox's Root fallback if the shell has not started.
 for context in tree.findall(ns+"mouse/"+ns+"context"):
@@ -86,6 +91,7 @@ for key, command in {
     "W-t": "/usr/local/bin/biz-terminal", "W-c": "apps.py calc",
     "W-d": "apps.py editor", "W-k": "apps.py clock",
     "W-F8": "dock.py --stats",
+    "W-l": "services.py lock",
     "W-F6": "apps.py calendar", "W-F7": "apps.py monitor",
 }.items():
     for old in keyboard.findall(ns+"keybind"):
@@ -107,7 +113,11 @@ rounded-corners-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
 # XRender in the virtual VGA guest loses newly mapped window interiors
 # with incremental compositing. Keep damage tracking in the GTK widgets.
 use-damage = false;
-fading = false;
+fading = true;
+fade-delta = 9;
+fade-in-step = 0.12;
+fade-out-step = 0.13;
+fade-exclude = [ "window_type = 'dock'", "window_type = 'desktop'", "window_type = 'popup_menu'", "window_type = 'dropdown_menu'" ];
 """)
 (base / "gtk-3.0/gtk.css").write_text((root / "style.css").read_text())
 with (base / "gtk-3.0/settings.ini").open("a") as settings:

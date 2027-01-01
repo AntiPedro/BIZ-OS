@@ -13,6 +13,8 @@ from windows import decorate
 import viewers
 import documents as docs
 import menus
+import operations as ops
+from browser import Browser
 import os
 from appearance import S, controls
 
@@ -180,6 +182,7 @@ class App(Gtk.Window):
         places.append(("Duvar kâğıtları", ROOT, "image-x-generic"))
         for text, path, icon in places:
             item = button(self.side, text, lambda p=path: self.visit(p))
+            item.connect("button-press-event",lambda w,e,p=path:self.browser_ui.sidebar(w,e,p))
             item.set_image(Gtk.Image.new_from_icon_name(icon+"-symbolic", Gtk.IconSize.MENU))
             item.set_always_show_image(True)
             item.set_alignment(0, .5)
@@ -230,7 +233,6 @@ class App(Gtk.Window):
         self.grid.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
         self.grid.connect("child-activated", lambda _, c: self.open_path(c.path))
         self.views = Gtk.Stack()
-        self.main.pack_start(self.views, True, True, 0)
         pane = Gtk.ScrolledWindow()
         pane.add(self.grid)
         self.views.add_named(pane, "grid")
@@ -267,6 +269,13 @@ class App(Gtk.Window):
         self.views.add_named(pane, "list")
         self.views.show_all()
         self.listing = self.mode == "files"
+        self.browser_ui = Browser(self)
+        tool("tab-new","Yeni Sekme",lambda:self.browser_ui.new(self.path))
+        tool("view-dual","Sütunlar",lambda:self.browser_ui.panel(True))
+        tool("view-reveal","Önizleme",lambda:self.browser_ui.panel(False))
+        if self.mode=="photos":
+            button(self.side,"Yeni Albüm…",self.browser_ui.album)
+        self.status.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.table.connect("button-press-event",self.context)
         self.grid.connect("button-press-event",self.context)
         self.connect("key-press-event",self.browser_key)
@@ -284,7 +293,16 @@ class App(Gtk.Window):
             return False
         key = Gdk.keyval_name(event.keyval)
         picked = self.chosen()
-        if key=="F2" and len(picked)==1:
+        if ops.shortcut(self,event,self.path,picked,self.refresh):
+            return True
+        if event.state & Gdk.ModifierType.CONTROL_MASK and key in ("t","w","greater","period"):
+            if key=="t":
+                self.browser_ui.new(self.path)
+            elif key=="w":
+                self.browser_ui.remove()
+            else:
+                self.browser_ui.toggle()
+        elif key=="F2" and len(picked)==1:
             docs.change(self,self.path,self.refresh,"rename",picked)
         elif key=="Delete" and picked:
             docs.change(self,self.path,self.refresh,"trash",picked)
@@ -318,7 +336,9 @@ class App(Gtk.Window):
         rows = docs.actions(self,self.path,picked,self.refresh,self.open_path)
         if len(picked)==1:
             rows.insert(1,("Hızlı Bak",self.quick_look,"Boşluk","view-fullscreen-symbolic"))
-        rows += [None,("Görünüm",[("Simgeler",lambda:self.zoom(False)),("Liste",lambda:self.switch_view(True))])]
+        rows += [None,("Görünüm",[("Simgeler",lambda:self.zoom(False)),("Liste",lambda:self.switch_view(True))]+self.browser_ui.menu([])[2:5])]
+        extra = self.browser_ui.menu(picked)
+        rows += extra[:2]+extra[5:]
         return menus.popup(self,event,rows)
 
     def switch_view(self, listing):
@@ -416,6 +436,7 @@ class App(Gtk.Window):
 
     def refresh(self):
         viewers.cancel(self)
+        self.browser_ui.update()
         self.heading.set_text("Ev" if self.path==HOME else "Arşiv" if self.path==ROOT else self.path.name or "/")
         for item,active in ((self.rows,self.listing),(self.tiles,not self.listing)):
             ctx = item.get_style_context()
@@ -425,7 +446,7 @@ class App(Gtk.Window):
         self.model.clear()
         self.views.set_visible_child_name("list" if self.listing else "grid")
         try:
-            paths = sorted((p for p in self.path.iterdir() if not p.name.startswith(".")
+            paths = sorted((p for p in self.path.iterdir() if (self.browser_ui.hidden or not p.name.startswith("."))
                             and self.query.get_text().casefold() in p.name.casefold()),
                            key=lambda p: (not p.is_dir(), p.name.casefold()))
         except OSError as exc:
@@ -449,10 +470,11 @@ class App(Gtk.Window):
             try:
                 info = p.stat()
                 directory = p.is_dir()
-                self.model.append([p.name, "—" if directory else GLib.format_size(info.st_size),
+                tag = self.browser_ui.tags.get(str(p))
+                self.model.append([p.name+("  · "+tag if tag else ""), "—" if directory else GLib.format_size(info.st_size),
                                    "Klasör" if directory else p.suffix[1:].upper() or "Dosya",
                                    datetime.fromtimestamp(info.st_mtime).strftime("%d %b %Y  %H:%M"), str(p),
-                                   "folder" if directory else "text-x-generic", info.st_size,
+                                   ops.icon(p,self.browser_ui.tags) if directory else "text-x-generic", info.st_size,
                                    float(info.st_mtime)])
             except (OSError, ValueError, OverflowError):
                 pass
@@ -469,6 +491,11 @@ class App(Gtk.Window):
         else:
             image = Gtk.Image.new_from_icon_name("text-x-generic", Gtk.IconSize.DIALOG)
         tile.pack_start(image, True, True, 0)
+        tag = self.browser_ui.tags.get(str(p))
+        if tag in ops.COLORS:
+            marker = Gtk.Label()
+            marker.set_markup('<span foreground="'+ops.COLORS[tag]+'">● '+tag+'</span>')
+            tile.add(marker)
         if self.mode != "photos" or p.is_dir():
             tile.add(Gtk.Label(label=p.name[:15]))
         child = Gtk.FlowBoxChild()
@@ -679,6 +706,11 @@ class App(Gtk.Window):
                 scale.set_value(int(pref.read_text()) if pref.exists() and pref.read_text().isdigit() else 52)
                 scale.connect("value-changed", lambda s: pref.write_text(str(round(s.get_value()))))
                 panel.add(scale)
+                auto = HOME/".config/biz-dock-hide"
+                toggle = Gtk.CheckButton(label="Dock’u otomatik gizle")
+                toggle.set_active(auto.exists())
+                toggle.connect("toggled",lambda b:auto.touch() if b.get_active() else auto.unlink(missing_ok=True))
+                panel.add(toggle)
                 def measure():
                     stats = HOME/".cache/biz-frames"
                     self.status.set_text(stats.read_text() if stats.is_file() else "Önce imleci Dock üzerinde hareket ettirin.")
@@ -687,6 +719,9 @@ class App(Gtk.Window):
             elif name == "Ağ":
                 import network
                 network.page(panel,button,label)
+            elif name in ("Ses","Bildirimler","Oturum"):
+                import services
+                services.page(name,panel,button,label)
             elif name == "Sistem":
                 panel.add(label("Bız OS Linux Live\nDebian 13 · Openbox\nOturum kapandığında değişiklikler kaybolur."))
                 button(panel, "Sistem izleyici", lambda: run("python3",ROOT/"apps.py","monitor"))
@@ -697,7 +732,9 @@ class App(Gtk.Window):
             panel.show_all()
         for name, icon in [("Görünüm","preferences-desktop-theme"),("Masaüstü ve Dock","preferences-desktop"),
                            ("Duvar kâğıdı","preferences-desktop-wallpaper"),("Klavye","input-keyboard"),
-                           ("Ağ","network-wired"),("Sistem","computer")]:
+                           ("Ağ","network-wired"),("Ses","audio-volume-high"),
+                           ("Bildirimler","preferences-system-notifications"),("Oturum","system-lock-screen"),
+                           ("Sistem","computer")]:
             b = button(self.side, name, lambda n=name: page(n))
             self.pages[name] = b
             b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON))

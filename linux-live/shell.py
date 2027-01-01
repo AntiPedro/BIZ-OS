@@ -155,10 +155,12 @@ class Bar(Gtk.Window):
         self.active = None
         logo = self.item("B", lambda: [
             ("Bız OS Hakkında", lambda: run("python3", str(ROOT/"dock.py"), "--about")),
+            ("Uygulama Mağazası",lambda:run("gnome-software")),
             None,("Sistem Ayarları…", lambda: self.open_app("settings"),"Super+A"),
             ("Uygulamalar", self.launcher,"Super+Boşluk"),
             ("Görevler", lambda: self.open_app("monitor"),"Super+F7"),
             None,("Pencereler",self.overview,"Super+Tab"),
+            ("Ekranı Kilitle",lambda:run("python3",str(ROOT/"services.py"),"lock"),"Super+L"),
             ("Oturumu kapat", lambda: run("openbox", "--exit"))])
         logo.set_name("bizmark")
         self.title = self.item("Masaüstü",self.app_menu)
@@ -172,6 +174,8 @@ class Bar(Gtk.Window):
         self.item("Arama",lambda:[("Uygulama Ara…",self.launcher,"Super+Boşluk"),
             ("Dosyalarda Ara…",lambda:docs.launch("files","find"))],True,"system-search-symbolic")
         self.item("Denetim Merkezi",lambda:[
+            ("Ses",lambda:docs.launch("settings","Ses"),"","audio-volume-high-symbolic"),
+            ("Bildirimler",lambda:docs.launch("settings","Bildirimler")),
             ("Görünüm",lambda:docs.launch("settings","Görünüm"),"","preferences-desktop-theme-symbolic"),
             ("Masaüstü ve Dock",lambda:docs.launch("settings","Masaüstü ve Dock")),
             ("Ağ Durumu…",lambda:docs.launch("settings","Ağ"),"","network-wired-symbolic"),
@@ -226,7 +230,12 @@ class Bar(Gtk.Window):
 
     def edit_menu(self):
         if not self.active:
-            return [("Tümünü Seç",lambda:self.desk.select(set(self.desk.items)),"Ctrl+A"),
+            import operations as ops
+            files = [p for p in self.desk.selected if isinstance(p,Path) and ops.accessible(p)]
+            return [("Kes",(lambda:ops.copy(files,True)) if files else None,"Ctrl+X"),
+                    ("Kopyala",(lambda:ops.copy(files)) if files else None,"Ctrl+C"),
+                    ("Yapıştır",lambda:ops.paste(self.desk,self.desk.folder,self.desk.refresh),"Ctrl+V"),None,
+                    ("Tümünü Seç",lambda:self.desk.select(set(self.desk.items)),"Ctrl+A"),
                     ("Seçimi Kaldır",lambda:self.desk.select(set()),"Esc")]
         term = self.title.get_label()=="Terminal"
         prefix = "ctrl+shift+" if term else "ctrl+"

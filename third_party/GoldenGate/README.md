@@ -1,5 +1,12 @@
 # Golden Gate kaynak dökümü
 
+Desktop 2.0 kullanımı. `surgir.inc` yerel rust-teste/comum/src/liquido.rs
+77–85, 389–435 ve 1477–1531 satırlarını içerir. RectF uyumluluğu
+linux-live/glass.rs içindedir. Popup hareketi Surgir::passo ile hesaplanır.
+Masaüstü ve Dosyalar eylemleri shell/src/mesa.rs ve apps/finder/src/acoes.rs
+menü akışlarına göre GTK, Gio ve Python ile uygulanır. Windows API içeren
+bu iki modül Linux derlemesine bağlanmaz.
+
 `thumb.inc`, yerel rust-teste/comum/src/liquido.rs dosyasından V2 (18–33,
 impl kapanışı eklendi), Thumb, ThumbFlex ve ThumbFrame (770–836) tanımlarını
 taşır. Dosyalar, Fotoğraflar ve Ayarlar yan çubuklarında BLOB yayını kullanır.

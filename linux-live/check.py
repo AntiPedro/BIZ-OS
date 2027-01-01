@@ -43,6 +43,47 @@ with patch.object(documents,"prompt",side_effect=["Test klasörü","İlk.txt","Y
 assert (desk.folder/"Test klasörü").is_dir() and (desk.folder/"Yeni.txt").is_file()
 assert len(menus.make(desk,desk.context()).get_children())>=5
 print("Desktop grid, context menu, folder, text file and rename passed",flush=True)
+import operations as ops
+import zipfile
+from browser import edit_photo
+from pins import pin_path,files as pinned_files
+source = desk.folder/"Yeni.txt"
+source.write_text("Bız OS")
+dest = desk.folder/"Test klasörü"
+ops.transfer([source],dest)
+ops.transfer([source],dest)
+assert (dest/"Yeni (1).txt").read_text()=="Bız OS"
+folder = dest/"İç"
+folder.mkdir()
+ops.transfer([dest/"Yeni.txt"],folder,True)
+assert not (dest/"Yeni.txt").exists() and (folder/"Yeni.txt").read_text()=="Bız OS"
+try:
+    ops.transfer([dest],folder)
+    raise AssertionError("recursive copy")
+except ValueError:
+    pass
+archive = ops.compress([dest,source])
+assert (ops.extract(archive)/dest.name/"İç"/"Yeni.txt").read_text()=="Bız OS"
+bad = desk.folder/"bad.zip"
+with zipfile.ZipFile(bad,"x") as z:
+    z.writestr("../outside.txt","invalid")
+try:
+    ops.extract(bad)
+    raise AssertionError("unsafe archive accepted")
+except ValueError:
+    assert not (desk.folder/"outside.txt").exists()
+pin_path(dest)
+pin_path(dest)
+assert pinned_files()==["path:"+str(dest)]
+ops.tag(dest,"Yeşil",desk.refresh)
+assert desk.tags[str(dest)]=="Yeşil"
+desk.option("hide_icons",True)
+assert not desk.items
+desk.option("hide_icons",False)
+desk.cards.toggle("Bellek")
+desk.cards.toggle("Bellek")
+assert lib.popup_frame(200,300,1,11).h>299
+print("File copy, collision, move, archive, traversal guards, tags, pin and widgets passed",flush=True)
 
 calendar = App("calendar")
 calendar.entry.set_text("Deneme")
@@ -88,6 +129,17 @@ files.back(-1)
 assert files.path == Path.home()
 files.back(1)
 assert files.path == Path("/usr/share/biz")
+tabs = files.browser_ui
+tabs.new(desk.folder)
+assert files.path==desk.folder
+tabs.remove()
+assert files.path==ROOT
+tabs.panel(True)
+assert tabs.columns and tabs.preview
+tabs.toggle()
+assert tabs.hidden
+assert edit_photo(ROOT/"previews/strait.png.png","rotate").is_file()
+print("Tabs, columns, hidden items and photo rotation passed",flush=True)
 photos = App("photos")
 for _ in range(100):
     if not Gtk.events_pending():

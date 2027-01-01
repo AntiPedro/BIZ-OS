@@ -13,6 +13,34 @@ mod indicator {
     fn reduzir_movimento()->bool {false}
     fn tuning(t:Tuning)->Tuning {t}
     include!("../third_party/GoldenGate/thumb.inc");
+    use super::smoothstep;
+    #[derive(Clone,Copy,Debug,Default)]
+    pub struct RectF {left:f32,top:f32,right:f32,bottom:f32}
+    impl V2 {
+        pub fn max(self,o:V2)->V2 {v2(self.x.max(o.x),self.y.max(o.y))}
+    }
+    include!("../third_party/GoldenGate/surgir.inc");
+    #[repr(C)]
+    pub struct Popup {x:f32,y:f32,w:f32,h:f32,alpha:f32,show:f32,r:f32}
+    // The imported springs have a closed-form step. Evaluating at elapsed
+    // time keeps each nested menu independent without exporting raw handles.
+    #[no_mangle]
+    pub extern "C" fn popup_frame(w:f32,h:f32,t:f32,r:f32)->Popup {
+        let mut state=Surgir::default();
+        let start=RectF{left:0.,top:0.,right:36.,bottom:20.};
+        let end=RectF{left:0.,top:0.,right:w,bottom:h};
+        let f=state.passo(true,start,end,r,t.clamp(0.,1.));
+        let s=f.shape;
+        Popup{x:s.left,y:s.top,w:s.right-s.left,h:s.bottom-s.top,
+              alpha:f.presence,show:f.show,r:f.raio}
+    }
+    #[test]
+    fn expanded(){
+        let a=popup_frame(240.,320.,0.02,11.);
+        let b=popup_frame(240.,320.,1.,11.);
+        assert!(a.h<b.h && a.show<b.show);
+        assert!((b.w-240.).abs()<0.05 && (b.h-320.).abs()<0.05);
+    }
     thread_local! {static TRACK:RefCell<Thumb> = RefCell::new(Thumb::default());}
     #[repr(C)]
     pub struct Slide {center:f32,length:f32,width:f32,lift:f32,moving:i32}

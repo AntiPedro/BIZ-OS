@@ -1,4 +1,5 @@
 #!/bin/sh
+dunst &
 feh --no-fehbg --bg-fill /usr/share/biz/strait.png
 picom --backend xrender --config "$HOME/.config/picom.conf" &
 (

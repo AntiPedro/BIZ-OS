@@ -47,6 +47,8 @@ apps += [
     ("camera-web","Kamera",["cheese"]), ("map","Haritalar",["gnome-maps"]),
     ("weather-clear","Hava Durumu",["gnome-weather"]), ("drive-harddisk","Depolama",["baobab"]),
     ("document-save","Yedekleme",["deja-dup"]),
+    ("system-software-install","Uygulama Mağazası",["gnome-software"]),
+    ("audio-volume-high","Ses",["pavucontrol"]),
 ]
 pins = Pins(apps,defaults)
 target = Gtk.TargetEntry.new(TARGET,0,1)
@@ -62,6 +64,26 @@ def artwork(key):
 
 
 images = [artwork(a[0]) for a in apps]
+app_count = len(apps)
+from pins import files as pinned_files
+from operations import accessible
+from documents import open_item,guard
+
+
+def sync_files():
+    for key in pinned_files():
+        if key in [a[0] for a in apps]:
+            continue
+        path = Path(key[5:])
+        if not path.is_absolute():
+            continue
+        apps.append((key,path.name,[]))
+        images.append(artwork("folder default" if path.is_dir() else "text-x-generic"))
+    pins.keys = [a[0] for a in apps]
+
+
+sync_files()
+AUTO = Path.home()/".config/biz-dock-hide"
 
 
 @lru_cache(maxsize=192)
@@ -118,6 +140,14 @@ class Dock(Gtk.Window):
         self.tip_id = None
         self.tip_x = None
         self.ticking = False
+        self.reveal = Motion(1)
+        self.inside = False
+        self.hide_timeout = None
+        self.hide_watch = Gio.File.new_for_path(str(AUTO)).monitor_file(Gio.FileMonitorFlags.NONE,None)
+        self.hide_watch.connect("changed",self.visibility)
+        self.connect("map",self.visibility)
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
+        self.connect("enter-notify-event",self.enter)
         self.bounce = {}
         self.pending = {}
         self.last_click = {}
@@ -153,6 +183,7 @@ class Dock(Gtk.Window):
 
     def changed(self,*_):
         if self.drag is None and self.external is None:
+            sync_files()
             self.pinned = pins.read()
             self.order = self.visible()
             self.relayout(self.order)
@@ -161,6 +192,21 @@ class Dock(Gtk.Window):
     def visible(self):
         transient = sorted(self.indicators.difference(self.pinned))
         return self.pinned[:-1]+transient+self.pinned[-1:]
+
+    def visibility(self,*_):
+        self.autohide = AUTO.exists()
+        if self.get_realized():
+            shell.reserve(self,bottom=3 if self.autohide else self.tile+self.top+self.bottom+self.margin)
+        self.animate()
+        return False
+
+    def enter(self,*_):
+        if self.hide_timeout:
+            GLib.source_remove(self.hide_timeout)
+            self.hide_timeout = None
+        self.inside = True
+        self.animate()
+        return False
 
     def incoming(self,widget,context,x,y,stamp):
         if not any(a.name()==TARGET for a in context.list_targets()):
@@ -263,12 +309,21 @@ class Dock(Gtk.Window):
 
     def leave(self, *_):
         self.hover = None
+        def hide():
+            self.inside = False
+            self.hide_timeout = None
+            self.animate()
+            return False
+        if not self.hide_timeout:
+            self.hide_timeout = GLib.timeout_add(350,hide)
         self.animate()
 
     def running(self, i, current=None):
         if current is None:
             current = shell.windows()
         _, label, args = apps[i]
+        if not args:
+            return []
         if args[0] in ("python3", "/usr/local/bin/biz-terminal"):
             return [w for w in current if w.get_name() == "Bız OS · "+label]
         if args[0] == "pcmanfm":
@@ -276,6 +331,14 @@ class Dock(Gtk.Window):
         return [w for w in current if args[0].split("-esr")[0] in (w.get_class_group_name() or "").lower()]
 
     def activate_icon(self, i):
+        if i>=app_count:
+            path = Path(apps[i][0][5:])
+            def execute():
+                if not accessible(path):
+                    raise ValueError("Bu öğe artık erişilebilir değil.")
+                open_item(path)
+            guard(self,execute)
+            return
         now = time.monotonic()
         if now-self.last_click.get(i,-10)<(1.0 if i in pins.fixed else .45):
             return
@@ -324,7 +387,7 @@ class Dock(Gtk.Window):
 
     def available(self):
         return [(a[1],lambda index=i:pins.change(index,True)) for i,a in enumerate(apps)
-                if i not in self.pinned] or [("Tüm uygulamalar sabitlenmiş",None)]
+                if i<app_count and i not in self.pinned] or [("Tüm uygulamalar sabitlenmiş",None)]
 
     def cancel_press(self, *_):
         if self.ghost:
@@ -363,6 +426,8 @@ class Dock(Gtk.Window):
             self.frame_times.append(elapsed)
         self.last_frame = now
         moving = lib.advance(-1 if self.hover is None else self.hover, self.pointer_y, elapsed)
+        visible = not getattr(self,"autohide",False) or self.inside or self.pressed is not None or self.external is not None
+        moving |= self.reveal.step(int(visible),elapsed)
         gain = min(self.gain, (self.width-len(self.display)*self.step-2*self.pad-4)/(4*self.tile))
         gain = max(0,gain)
         rest = len(self.display)*self.step
@@ -405,6 +470,8 @@ class Dock(Gtk.Window):
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
         width = self.span
+        offset = round((1-min(1,max(0,self.reveal.value)))*(self.margin+self.tile+self.top+self.bottom+2))
+        cr.translate(0,offset)
         left = (self.width-width)/2
         base = self.height-self.margin
         top = base-self.tile-self.top-self.bottom
@@ -451,11 +518,12 @@ class Dock(Gtk.Window):
             self.paint_tip(cr)
         # Keep the hit area still while the icons animate beneath the pointer.
         expanded = self.hover is not None or self.external is not None
-        if expanded != self.shape:
-            self.shape = expanded
+        if (expanded,offset) != self.shape:
+            self.shape = expanded,offset
             extent = min(self.width,len(self.display)*self.step+2*self.pad+(3*self.tile if expanded else 0))
             start = max(0,top-(self.tile*2//3 if expanded else 0))
-            region = cairo.Region(cairo.RectangleInt((self.width-extent)//2,start,extent,base-start))
+            start = min(self.height-3,start+offset)
+            region = cairo.Region(cairo.RectangleInt((self.width-extent)//2,start,extent,self.height-start))
             self.get_window().input_shape_combine_region(region,0,0)
         return True
 
@@ -529,7 +597,7 @@ def launcher():
     def send_id(widget,context,data,info,stamp,key):
         data.set(data.get_target(),8,key.encode())
 
-    for i, (key, label, args) in enumerate(apps):
+    for i, (key, label, args) in enumerate(apps[:app_count]):
         button = Gtk.Button(label=label)
         button.set_image(Gtk.Image.new_from_pixbuf(icon(i, 72)))
         button.set_image_position(Gtk.PositionType.TOP)
@@ -587,7 +655,7 @@ if "--about" in sys.argv:
     about = Gtk.AboutDialog()
     activation.listen(endpoint,about)
     about.set_program_name("Bız OS")
-    about.set_version("Linux Live")
+    about.set_version("Golden Gate Desktop 2.0")
     about.set_comments("Debian 13 tabanlı canlı masaüstü\nOpenbox · GTK · Golden Gate")
     about.set_website("https://github.com/AntiPedro/BIZ-OS")
     about.run()

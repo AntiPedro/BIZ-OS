@@ -24,6 +24,9 @@ jobs:
           rustc --edition 2021 ci/golden.rs -o build/golden
           build/golden > build/live/layout.rs
           python3 linux-live/layout.py build/live/layout.rs > build/live/layout.json
+          python3 -m compileall -q linux-live
+      - name: Build live guest and run GTK integration checks
+        run: |
           docker run --rm --privileged -v "$PWD/build/live:/work" -w /work debian:trixie-slim bash linux-live/build.sh
       - name: Boot offline with UEFI and exercise desktop
         run: |
@@ -32,6 +35,11 @@ jobs:
           cd build/live
           /usr/bin/python3 linux-live/smoke.py
           sha256sum biz-linux.iso > SHA256SUMS
+          mkdir -p ui
+          cp glass.so ui/libglass.so
+          cp -r layout.json GoldenGate ui/
+          cp linux-live/{activation,appearance,apps,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,services,shell,utilities,viewers,widgets,windows}.py linux-live/style.css ui/
+          tar -czf desktop-2.0.tar.gz -C ui .
       - name: Verify DNS and HTTPS in a separate QEMU user-network guest
         run: |
           cd build/live
@@ -44,6 +52,10 @@ jobs:
             build/live/*.png
             build/live/serial.log
             build/live/net.log
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: golden-gate-desktop-2
+          path: build/live/desktop-2.0.tar.gz
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: biz-linux-live-amd64

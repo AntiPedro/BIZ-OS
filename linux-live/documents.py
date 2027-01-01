@@ -108,6 +108,8 @@ def change(owner,folder,refresh,action,items=()):
 
 
 def actions(owner,folder,items,refresh,opener):
+    from operations import menu
+    more = menu(owner,folder,items,refresh)
     def edit(action):
         return lambda:change(owner,folder,refresh,action,items)
     if not items:
@@ -115,7 +117,7 @@ def actions(owner,folder,items,refresh,opener):
         if editable(folder):
             choices += [("Yeni Klasör…",edit("folder"),"Ctrl+Shift+N","folder-new-symbolic"),
                         ("Yeni Metin Belgesi…",edit("file"),"","document-new-symbolic"),None]
-        return choices+[("Yenile",refresh,"F5","view-refresh-symbolic")]
+        return choices+more+[None,("Yenile",refresh,"F5","view-refresh-symbolic")]
     item = items[0]
     def info():
         stat = item.lstat()
@@ -127,7 +129,7 @@ def actions(owner,folder,items,refresh,opener):
     rows = [("Aç",lambda:guard(owner,lambda:opener(item)),"Enter","document-open-symbolic")] if len(items)==1 else []
     if len(items)==1:
         rows += [("Bilgi Ver",lambda:guard(owner,info),"","dialog-information-symbolic")]
-    rows += [("Yolu Kopyala",copy_path,"","edit-copy-symbolic")]
+    rows += more+[("Yolu Kopyala",copy_path,"","edit-copy-symbolic")]
     if editable(folder):
         if len(items)==1:
             rows += [None,("Yeniden Adlandır…",edit("rename"),"F2","document-edit-symbolic")]

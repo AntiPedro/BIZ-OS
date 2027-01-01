@@ -6,6 +6,8 @@ import cairo
 from gi.repository import Gtk,Gdk,GdkPixbuf,GLib,Gio,Pango,PangoCairo
 import documents as docs
 import menus
+import operations as ops
+from widgets import Cards
 from glass import background,lib,PREF,ROOT
 
 LAYOUT = json.loads((ROOT/"layout.json").read_text())
@@ -36,12 +38,19 @@ class Desktop(Gtk.Window):
         self.set_app_paintable(True)
         self.stick()
         self.folder = docs.desktop_dir()
+        self.options = ops.load("desktop")
+        self.positions = self.options.setdefault("positions",{})
+        self.drag = None
+        self.cards = Cards(self)
+        self.drag_dest_set(Gtk.DestDefaults.ALL,[],Gdk.DragAction.COPY)
+        self.drag_dest_add_uri_targets()
+        self.connect("drag-data-received",self.receive)
         self.selected = set()
         self.items,self.icons = [],{}
         self.band,self.press = None,None
         self.dirty = None
         self.wall = None
-        self.set_metrics(64)
+        self.set_metrics(self.options.get("size",64))
         self.screen_size()
         self.get_screen().connect("size-changed",self.screen_size)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|
@@ -71,6 +80,7 @@ class Desktop(Gtk.Window):
         self.wallpaper()
 
     def wallpaper(self):
+        self.cards.images.clear()
         raw = background(self)
         pix = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(raw.tobytes()),GdkPixbuf.Colorspace.RGB,
                                                False,8,self.w,self.h,3*self.w)
@@ -83,9 +93,19 @@ class Desktop(Gtk.Window):
 
     def refresh(self):
         self.dirty = None
-        actual = sorted((p for p in self.folder.iterdir() if not p.name.startswith(".")),
-                         key=lambda p:(not p.is_dir(),p.name.casefold()))
-        self.items = ["home","apps","trash"]+actual
+        self.tags = ops.load("tags")
+        order = self.options.get("sort","Ad")
+        def sort(p):
+            try:
+                if order=="Boyut":
+                    return -p.lstat().st_size
+                if order=="Değişiklik Tarihi":
+                    return -p.lstat().st_mtime
+            except OSError:
+                return 0
+            return (not p.is_dir(),p.suffix.lower() if order=="Tür" else "",p.name.casefold())
+        actual = sorted((p for p in self.folder.iterdir() if self.options.get("hidden") or not p.name.startswith(".")),key=sort)
+        self.items = [] if self.options.get("hide_icons") else ["home","apps","trash"]+actual
         self.selected.intersection_update(self.items)
         self.queue_draw()
         return False
@@ -95,10 +115,14 @@ class Desktop(Gtk.Window):
         col,row = divmod(i,rows)
         x = self.w+RIGHT-(col+1)*self.cw
         y = BAR+TOP+row*self.ch
+        if i<len(self.items):
+            x,y = self.positions.get(str(self.items[i]),(x,y))
+            x = min(self.w-self.cw,max(0,x))
+            y = min(self.h-80-self.ch,max(BAR+4,y))
         return x,y,x+self.cw,y+self.ch
 
     def hit(self,x,y):
-        if x>=self.w+RIGHT or y<BAR+TOP:
+        if x>=self.w or y<BAR:
             return None
         for i,item in enumerate(self.items):
             l,t,r,b = self.cell(i)
@@ -122,6 +146,7 @@ class Desktop(Gtk.Window):
     def paint(self,_,cr):
         cr.set_source_surface(self.wall,0,0)
         cr.paint()
+        self.cards.paint(cr)
         clip = cr.clip_extents()
         for i,item in enumerate(self.items):
             cell = self.cell(i)
@@ -141,6 +166,13 @@ class Desktop(Gtk.Window):
             cr.set_source_surface(self.image(item),x,t)
             cr.rectangle(x,t,self.icon,self.icon)
             cr.fill()
+            tag = self.tags.get(str(item))
+            if tag in ops.COLORS:
+                c = Gdk.RGBA()
+                c.parse(ops.COLORS[tag])
+                cr.set_source_rgb(c.red,c.green,c.blue)
+                cr.arc(x+self.icon-6,t+self.icon-6,7,0,2*math.pi)
+                cr.fill()
             text = {"home":"Ev","apps":"Uygulamalar","trash":"Çöp Sepeti"}.get(item)
             layout = self.create_pango_layout(text or item.name)
             layout.set_font_description(Pango.FontDescription(f"Inter Semi-Bold {self.font}px"))
@@ -164,6 +196,10 @@ class Desktop(Gtk.Window):
             cr.move_to(l+5,y)
             cr.set_source_rgb(1,1,1)
             PangoCairo.show_layout(cr,layout)
+        if self.drag and self.drag[-1]:
+            item,_,_,dx,dy,_ = self.drag
+            cr.set_source_surface(self.image(item),dx-self.icon/2,dy-self.icon/2)
+            cr.paint_with_alpha(.8)
         if self.band:
             l,t,r,b = self.band
             cr.rectangle(l+.5,t+.5,r-l,b-t)
@@ -199,7 +235,10 @@ class Desktop(Gtk.Window):
             return True
         toggle = event.state & (Gdk.ModifierType.CONTROL_MASK|Gdk.ModifierType.SHIFT_MASK)
         if target:
-            self.select(self.selected^{target} if toggle else {target})
+            if toggle or target not in self.selected:
+                self.select(self.selected^{target} if toggle else {target})
+            if not toggle:
+                self.drag = (target,event.x,event.y,event.x,event.y,False)
         else:
             if not toggle:
                 self.select(set())
@@ -212,6 +251,13 @@ class Desktop(Gtk.Window):
             self.queue_draw_area(int(l)-2,int(t)-2,int(r-l)+6,int(b-t)+6)
 
     def motion(self,_,event):
+        if self.drag:
+            item,x,y,dx,dy,moved = self.drag
+            if moved or abs(event.x-x)+abs(event.y-y)>6:
+                for a,b in ((dx,dy),(event.x,event.y)):
+                    self.queue_draw_area(int(a)-self.icon,int(b)-self.icon,2*self.icon,2*self.icon)
+                self.drag = (item,x,y,event.x,event.y,True)
+            return True
         if self.press:
             x,y,original = self.press
             self.invalidate_band()
@@ -222,14 +268,49 @@ class Desktop(Gtk.Window):
         return True
 
     def cancel(self,*_):
+        if self.drag and self.drag[-1]:
+            self.queue_draw()
+        self.drag = None
         self.invalidate_band()
         self.press = self.band = None
         return False
 
     def up(self,_,event):
         if event.button==1:
+            if self.drag:
+                item,x,y,dx,dy,moved = self.drag
+                dest = self.hit(event.x,event.y)
+                files = [p for p in self.selected if not isinstance(p,str)]
+                if not moved:
+                    self.select({item} if item in self.items else set())
+                elif dest and dest not in self.selected and files and not isinstance(dest,str) and dest.is_dir():
+                    ops.work(self,self.refresh,lambda:ops.transfer(files,dest,True))
+                else:
+                    for p in self.selected:
+                        l,t,_,_ = self.cell(self.items.index(p))
+                        self.positions[str(p)] = [round(l+dx-x),round(t+dy-y)]
+                    ops.save("desktop",self.options)
             self.cancel()
         return True
+
+    def receive(self,widget,context,x,y,data,info,stamp):
+        from browser import drop
+        dest = self.hit(x,y)
+        drop(self,dest if dest and not isinstance(dest,str) and dest.is_dir() else self.folder,
+             data,self.refresh,context,stamp)
+
+    def option(self,name,value):
+        self.options[name] = value
+        if name=="sort":
+            self.positions.clear()
+        if name=="size":
+            self.set_metrics(value)
+        ops.save("desktop",self.options)
+        self.refresh()
+
+    def preview(self,p):
+        from apps import App
+        App.quick_look(self,p)
 
     def open(self,item):
         if item=="home":
@@ -247,21 +328,38 @@ class Desktop(Gtk.Window):
                     None,("Masaüstü Ayarları…",lambda:docs.launch("settings"))]
         files = [p for p in self.selected if not isinstance(p,str)] if item else []
         rows = docs.actions(self,self.folder,files,self.refresh,self.open)
+        if len(files)==1:
+            rows.insert(1,("Hızlı Bak",lambda:self.preview(item),"Boşluk"))
         if not item:
             rows += [None,("Görünüm",self.view_menu()),
+                     ("Sırala ve Izgaraya Hizala",[(key,lambda k=key:self.option("sort",k))
+                        for key in ("Ad","Tür","Boyut","Değişiklik Tarihi")]),
+                     ("Araç Takımlarını Düzenle",self.cards.menu()),
+                     ("Simgeleri Göster" if self.options.get("hide_icons") else "Simgeleri Gizle",
+                        lambda:self.option("hide_icons",not self.options.get("hide_icons"))),
+                     ("Gizli Dosyaları "+("Gizle" if self.options.get("hidden") else "Göster"),
+                        lambda:self.option("hidden",not self.options.get("hidden")),"Ctrl+Shift+."),
                      ("Masaüstünü Dosyalarda Aç",lambda:docs.launch("files",self.folder)),
+                     ("Ekran Ayarları…",lambda:subprocess.Popen(["arandr"])),
+                     ("Görevler",lambda:docs.launch("monitor"),"Super+F7"),
                      None,("Duvar Kâğıdını Değiştir…",lambda:docs.launch("settings", "Duvar kâğıdı"),
                            "","preferences-desktop-wallpaper-symbolic")]
         return rows
 
     def view_menu(self):
-        return [(("✓  " if self.icon==size else "")+name,lambda s=size:self.set_metrics(s))
+        return [(("✓  " if self.icon==size else "")+name,lambda s=size:self.option("size",s))
                 for size,name in [(48,"Küçük Simgeler"),(64,"Orta Simgeler"),(80,"Büyük Simgeler")]]
 
     def key(self,_,event):
         key = Gdk.keyval_name(event.keyval)
         files = [p for p in self.selected if not isinstance(p,str)]
-        if key=="Escape":
+        if ops.shortcut(self,event,self.folder,files,self.refresh):
+            return True
+        if key=="space" and len(files)==1:
+            self.preview(files[0])
+        elif key in ("period","greater") and event.state & Gdk.ModifierType.CONTROL_MASK:
+            self.option("hidden",not self.options.get("hidden"))
+        elif key=="Escape":
             self.select(set())
         elif key=="F5":
             self.refresh()
