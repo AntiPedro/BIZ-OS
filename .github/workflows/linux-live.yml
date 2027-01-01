@@ -35,7 +35,7 @@ jobs:
             mkdir -p /usr/share/biz
             cp -r linux-live/*.py linux-live/style.css strait.png tahoe layout.json /usr/share/biz/
             cp glass.so /usr/share/biz/libglass.so
-            timeout 40 xvfb-run -a -s "-screen 0 1920x1080x24" python3 /usr/share/biz/drag_check.py
+            timeout 55 xvfb-run -a -s "-screen 0 1920x1080x24" python3 /usr/share/biz/drag_check.py
           '
       - name: Build live guest and run GTK integration checks
         run: |

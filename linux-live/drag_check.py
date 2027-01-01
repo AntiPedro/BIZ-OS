@@ -112,6 +112,31 @@ Gtk.main()
         print("Smart reveal brightness",overlap,peek,away,free,flush=True)
         assert min(peek,free)>max(overlap,away)+15
         print("Smart Dock overlap, reveal, hide and window close passed")
+        from panels import Flyout
+        from apps import App
+        def pump(seconds):
+            end = time.monotonic()+seconds
+            while time.monotonic()<end:
+                Gtk.main_iteration_do(False)
+                time.sleep(.005)
+        for mode in ("notes","center","search"):
+            popup = Flyout(mode)
+            popup.show_all()
+            popup.present()
+            pump(1)
+            print("Glass panel",mode,popup.get_position(),popup.get_size(),flush=True)
+            assert popup.get_mapped() and popup.surface is not None
+            if mode=="search":
+                popup.inner.get_children()[0].set_text("tak")
+                pump(.8)
+                assert popup.actions
+            popup.destroy()
+        prefs = App("settings")
+        prefs.show_all()
+        prefs.request("Masaüstü ve Dock")
+        pump(.7)
+        assert prefs.heading.get_text()=="Masaüstü ve Dock"
+        print("Flyouts, local search and Dock preferences mapped",flush=True)
     finally:
         for p in reversed(processes):
             p.terminate()

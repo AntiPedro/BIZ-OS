@@ -199,7 +199,18 @@ try:
     expect_change("desktop-multiple",(w-113,layout["BAR"]+178,w-12,layout["BAR"]+210),6)
     click(w//2,h//2)
     click(w//2,h//2,"right")
-    expect_change("desktop-menu",(w//2+12,h//2+12,w//2+164,h//2+79),15)
+    # GTK flips the 432px menu above the cursor if the Dock reserves
+    # the remaining vertical space. Verify both its height and its width.
+    for _ in range(8):
+        menu = capture("desktop-menu")
+        def section(side,offset):
+            cy = h//2+side*offset
+            return difference(still,menu,(w//2+22,cy-32,w//2+392,cy+32))
+        if any(min(section(side,depth) for depth in (64,260,430))>15 for side in (-1,1)):
+            break
+        time.sleep(.5)
+    else:
+        raise RuntimeError("No full-height desktop context menu above or below pointer")
     key("esc")
     click(20,layout["BAR"]//2)
     expect_change("system-menu",(27,44,165,121),15)
