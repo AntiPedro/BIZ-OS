@@ -18,7 +18,7 @@ vm = subprocess.Popen([
     "-device", "virtio-tablet-pci",
     "-device","virtio-serial-pci","-chardev","file,id=events,path=events.log",
     "-device","virtserialport,chardev=events,name=org.biz.dock-test",
-    "-chardev","file,id=stats,path=stats.log",
+    "-chardev","file,id=stats,path=net-stats.log" if net else "file,id=stats,path=stats.log",
     "-device","virtserialport,chardev=stats,name=org.biz.performance",
     *(["-netdev","user,id=nat0","-device","virtio-net-pci,netdev=nat0,romfile="]
       if net else ["-nic","none"]),
@@ -493,6 +493,19 @@ try:
     else:
         raise RuntimeError("Launchpad drag did not re-pin the Calendar")
     print("Launchpad to Dock drag passed",flush=True)
+    # Exercise Firefox in the offline 2 GiB guest. Only the last JS frame
+    # paints the result bar. No live accounts or external sites are involved.
+    key("meta_l-f10")
+    for _ in range(60):
+        time.sleep(2)
+        browser = capture("firefox-check")
+        if sum(n for n,(r,g,b) in browser.getcolors(w*h)
+               if abs(r-8)<3 and abs(g-118)<3 and abs(b-89)<3)>11000:
+            print("Firefox offline canvas workload completed",flush=True)
+            break
+    else:
+        raise RuntimeError("Firefox did not complete the offline frame test")
+    time.sleep(6)
     reports = Path("stats.log").read_text().splitlines()
     samples = [dict(field.split("=") for field in s.split()) for s in reports if "oom_kills=" in s]
     assert any(s["cpu_pct"].isdigit() and 0<=int(s["cpu_pct"])<=100 and

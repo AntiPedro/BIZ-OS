@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$Sha256,
     [switch]$Internet,
     [switch]$Performance,
+    [switch]$Graphics3D,
     [switch]$ShowOptions
 )
 $ErrorActionPreference = 'Stop'
@@ -27,12 +28,15 @@ if ($Performance) {
     }
 }
 $stats = "../Golden-Gate-3.0-$Revision/perf-$vars.log"
+# Opt-in only. Never forward a physical PCI device or assume host GL support.
+$display = if ($Graphics3D) { 'sdl,gl=on' } else { 'sdl' }
+$adapter = if ($Graphics3D) { 'virtio-vga-gl' } else { 'VGA,vgamem_mb=64' }
 $options = @(
-    '-name Bız-OS-Golden-Gate -display sdl -full-screen -L app/share',
+    "-name Bız-OS-Golden-Gate -display $display -full-screen -L app/share",
     "-machine q35,accel=whpx,usb=off -smp $cpu,sockets=1,cores=$cpu,threads=1 -m ${ram}M -nodefaults",
     "-device virtio-serial-pci -chardev file,id=stats,path=$stats -device virtserialport,chardev=stats,name=org.biz.performance",
     "$net -monitor none -boot order=d",
-    '-device VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080 -device virtio-tablet-pci',
+    "-device $adapter,edid=on,xres=1920,yres=1080 -device virtio-tablet-pci",
     '-drive if=pflash,format=raw,unit=0,readonly=on,file=app/share/edk2-x86_64-code.fd',
     "-drive if=pflash,format=raw,unit=1,file=$vars",
     "-drive media=cdrom,format=raw,readonly=on,file=$iso"

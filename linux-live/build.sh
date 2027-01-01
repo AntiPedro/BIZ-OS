@@ -55,6 +55,12 @@ EOF
 chmod +x "$root/usr/local/bin/biznet"
 ln -s biznet "$root/usr/local/bin/bnet"
 cp -r ../tahoe ../LICENSE ../GoldenGate ../layout.json ../linux-live/dock.py "$root/usr/share/biz/"
+cp ../linux-live/browser-check.html "$root/usr/share/biz/"
+cat > "$root/usr/local/bin/biz-web-check" <<'EOF'
+#!/bin/sh
+exec firefox-esr -profile "$HOME/.config/biz-browser" -new-window file:///usr/share/biz/browser-check.html
+EOF
+chmod +x "$root/usr/local/bin/biz-web-check"
 cp ../linux-live/autostart "$home/.config/openbox/"
 mkdir -p "$home/.config/biz-browser/chrome"
 cp ../linux-live/userChrome.css "$home/.config/biz-browser/chrome/"

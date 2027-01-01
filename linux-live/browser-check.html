@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Bız OS · Firefox çizim testi</title>
+<style>
+body{color:#f9f9fb;background:#17181c;margin:0;font:16px Inter,sans-serif;display:grid;place-items:center;min-height:100vh}
+main{width:min(80%,720px);padding:26px;border-radius:26px;background:#24262b;border:1px solid #ffffff18}
+small,p{color:#bfc3ce;line-height:1.5}h1{font-size:24px}canvas{width:100%;border-radius:14px;background:#1b1c20}
+output{display:block;padding:14px;font-size:19px;font-weight:600;margin-top:16px;border-radius:12px}
+.done{background:#087659}button{font:inherit;color:white;background:#0067d2;padding:10px 20px;border:0;border-radius:24px}
+</style>
+<main>
+<small>Bız OS　 /　 Ekranlar</small>
+<h1>Firefox çizim testi</h1>
+<canvas width="960" height="216"></canvas>
+<output aria-live="polite"></output>
+<p>Bu sayfa 6 saniye boyunca 96 şekil çizer. Sonuç bu sekmenin kare hızını ve en uzun %1’lik kare sürelerinin eşiğini gösterir. İnternet bağlantısı gerekmez.</p>
+<button>Yeniden ölç</button>
+</main>
+<script>
+const ctx=document.querySelector('canvas').getContext('2d');
+const result=document.querySelector('output'),button=document.querySelector('button');
+let request;
+function start(){
+  cancelAnimationFrame(request);
+  result.className='';
+  result.textContent='Ölçülüyor…';
+  let begin,last;
+  const times=[];
+  function frame(t){
+    if(begin===undefined)begin=t;
+    if(last!==undefined)times.push(t-last);
+    last=t;
+    ctx.clearRect(0,0,960,216);
+    for(let i=0;i<96;i++){
+      ctx.fillStyle='hsl('+(178+i)+',75%,70%)';
+      const y=108+Math.sin(i/13+t/660)*60+Math.sin(i/7-t/400)*18;
+      ctx.beginPath();ctx.arc(5+i*10,y,4,0,Math.PI*2);ctx.fill();
+    }
+    if(t-begin<6000){request=requestAnimationFrame(frame);return}
+    times.sort((a,b)=>a-b);
+    const p99=times[Math.ceil(times.length*.99)-1];
+    result.textContent=(1000*times.length/(t-begin)).toFixed(1)+' FPS　·　p99 '+p99.toFixed(1)+' ms　·　'+times.length+' kare aralığı';
+    result.className='done';
+  }
+  request=requestAnimationFrame(frame);
+}
+button.onclick=start;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)start()});
+start();
+</script>
+</html>

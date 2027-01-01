@@ -867,6 +867,8 @@ class App(Gtk.Window):
             elif name=="Ekranlar":
                 group = section("Ekran")
                 line(group,"Çözünürlük ve yerleşim",action=lambda:run("arandr"),icon="video-display")
+                line(group,"Firefox çizim testi · Super + F10",action=lambda:run("/usr/local/bin/biz-web-check"))
+                line(group,"OpenGL bilgileri",action=lambda:run("xterm","-hold","-e","glxinfo","-B"))
             elif name=="Widget’lar":
                 from widgets import Cards
                 group = section("Masaüstü")

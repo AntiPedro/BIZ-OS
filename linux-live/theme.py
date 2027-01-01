@@ -92,6 +92,7 @@ for key, command in {
     "W-d": "apps.py editor", "W-k": "apps.py clock",
     "W-s": "shell.py search", "W-b": "shell.py notes", "W-x": "shell.py center",
     "C-S-Escape": "apps.py monitor",
+    "W-F10": "/usr/local/bin/biz-web-check",
     "W-F9": 'apps.py settings "Masaüstü ve Dock"',
     "W-F8": "dock.py --stats",
     "W-l": "services.py lock",
