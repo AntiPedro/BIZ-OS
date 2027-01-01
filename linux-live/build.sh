@@ -14,7 +14,7 @@ lb config --mode debian --distribution trixie --architectures amd64 \
 mkdir -p config/bootloaders
 cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
-live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
+live-boot live-config live-config-systemd systemd-sysv systemd-zram-generator locales keyboard-configuration
 network-manager x11-xserver-utils iproute2 ca-certificates
 dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol gnome-software packagekit mesa-utils
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
@@ -38,8 +38,11 @@ cp ../linux-live/{shell,apps,content,theme,utilities}.py ../linux-live/style.css
 cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"
 cp ../linux-live/{operations,browser,widgets,services,panels}.py "$root/usr/share/biz/"
 mkdir -p "$root/etc/NetworkManager/conf.d" "$root/usr/local/bin"
-mkdir -p "$root/etc/udev/rules.d"
+mkdir -p "$root/etc/udev/rules.d" "$root/etc/systemd"
+# Compressed anonymous pages in guest memory only, without a backing drive.
+printf '[zram0]\nzram-size = min(ram / 2, 2048)\n' > "$root/etc/systemd/zram-generator.conf"
 echo 'SUBSYSTEM=="virtio-ports", ATTR{name}=="org.biz.dock-test", MODE="0222", SYMLINK+="biz-dock-test"' > "$root/etc/udev/rules.d/85-biz-dock-test.rules"
+echo 'SUBSYSTEM=="virtio-ports", ATTR{name}=="org.biz.performance", MODE="0220", GROUP="video", TAG+="uaccess", SYMLINK+="biz-performance"' >> "$root/etc/udev/rules.d/85-biz-dock-test.rules"
 printf '[connectivity]\nenabled=false\n' > "$root/etc/NetworkManager/conf.d/80-biz.conf"
 cat > "$root/usr/local/bin/biznet" <<'EOF'
 #!/bin/sh

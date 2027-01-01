@@ -31,11 +31,15 @@ def claim(name, message=b"present"):
 
 
 def notify(name,message):
+    return send(name,b'open:'+message.encode())
+
+
+def send(name,payload):
     address = f"\0biz.live.{os.getuid()}.{os.getenv('DISPLAY')}.{name}"
     with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as channel:
         channel.settimeout(.04)
         try:
-            channel.sendto(b"open:"+message.encode(),address)
+            channel.sendto(payload,address)
         except OSError:
             return False
     return True
@@ -49,6 +53,11 @@ def listen(endpoint, window, handler=None,raise_window=True):
                 msg,control,flags,_ = endpoint.recvmsg(8192,socket.CMSG_SPACE(12))
                 if flags or not any(level==socket.SOL_SOCKET and kind==socket.SCM_CREDENTIALS
                              and struct.unpack("3i",data)[1]==os.getuid() for level,kind,data in control):
+                    continue
+                if msg==b"minimize":
+                    if hasattr(window,"genie"):
+                        from windows import shrink
+                        shrink(window)
                     continue
                 if handler and msg.startswith(b"open:"):
                     handler(os.fsdecode(msg[5:]))

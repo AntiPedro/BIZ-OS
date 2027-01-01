@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{7,40}$')][string]$Revision,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$Sha256,
     [switch]$Internet,
+    [switch]$Performance,
     [switch]$ShowOptions
 )
 $ErrorActionPreference = 'Stop'
@@ -11,9 +12,25 @@ $iso = "../Golden-Gate-3.0-$Revision/biz-linux.iso"
 $vars = [guid]::NewGuid().ToString('N')+'.fd'
 # Boot only from the ISO. The portable QEMU bundle omits the NIC's PXE ROM.
 $net = if ($Internet) {'-netdev user,id=nat0 -device virtio-net-pci,netdev=nat0,romfile='} else {'-nic none'}
+# Leave headroom for the Windows compositor and QEMU overhead.
+$cpu = 2
+$ram = 2048
+if ($Performance) {
+    $cpu = 4
+    $ram = 4096
+    if (!$ShowOptions) {
+        $available = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
+        if ($available -lt 6144) { $ram = 3072 }
+        if ($available -lt 5120) { $ram = 2048 }
+        $cpu = [math]::Max(1,[math]::Min(4,[Environment]::ProcessorCount - 2))
+        Write-Host "WHPX: $cpu vCPU, $ram MiB"
+    }
+}
+$stats = "../Golden-Gate-3.0-$Revision/perf-$vars.log"
 $options = @(
     '-name Bız-OS-Golden-Gate -display sdl -full-screen -L app/share',
-    '-machine q35,accel=whpx,usb=off -smp 2 -m 2048M -nodefaults',
+    "-machine q35,accel=whpx,usb=off -smp $cpu,sockets=1,cores=$cpu,threads=1 -m ${ram}M -nodefaults",
+    "-device virtio-serial-pci -chardev file,id=stats,path=$stats -device virtserialport,chardev=stats,name=org.biz.performance",
     "$net -monitor none -boot order=d",
     '-device VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080 -device virtio-tablet-pci',
     '-drive if=pflash,format=raw,unit=0,readonly=on,file=app/share/edk2-x86_64-code.fd',

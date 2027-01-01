@@ -1,5 +1,6 @@
 """GTK title strip and in-memory Genie animation for Bız OS application windows."""
 import json
+import os
 from pathlib import Path
 import cairo
 import ctypes
@@ -14,7 +15,8 @@ SLOTS = {"files":0, "editor":3, "calc":4, "notes":5, "clock":7, "photos":8,
 
 
 class Genie(Gtk.Window):
-    def __init__(self, app, pixel_map, target):
+    def __init__(self, app, pixel_map, target, reverse=False):
+        self.reverse = reverse
         super().__init__(type=Gtk.WindowType.POPUP)
         self.set_visual(app.get_screen().get_rgba_visual())
         self.set_app_paintable(True)
@@ -27,20 +29,27 @@ class Genie(Gtk.Window):
         left, top = min(x,dx), min(y,dy)
         self.move(left, top)
         self.set_default_size(max(x+w, dx+self.tile)-left, max(y+h,dy+self.tile)-top)
+        # Bound the CPU raster cost only during motion. Keep the real window native.
+        self.scale = 2 if w*h>1000000 else 1
+        if self.scale==2:
+            from gi.repository import GdkPixbuf
+            w,h = (w+1)//2,(h+1)//2
+            pixel_map = pixel_map.scale_simple(w,h,GdkPixbuf.InterpType.BILINEAR)
+            self.tile = (self.tile+1)//2
         self.source = cairo.ImageSurface(cairo.FORMAT_ARGB32,w,h)
         context = cairo.Context(self.source)
         Gdk.cairo_set_source_pixbuf(context,pixel_map,0,0)
         context.paint()
         self.source.flush()
         # Separate image buffers stay alive until the animation ends.
-        self.output = cairo.ImageSurface(cairo.FORMAT_ARGB32,max(x+w,dx+self.tile)-left,max(h,dy-y+self.tile))
+        self.output = cairo.ImageSurface(cairo.FORMAT_ARGB32,max((x-left)//self.scale+w,(dx-left)//self.scale+self.tile),max(h,(dy-y)//self.scale+self.tile))
         self.pixels = (ctypes.c_uint32*(w*h)).from_buffer(self.source.get_data())
         self.canvas = (ctypes.c_uint32*(self.output.get_width()*self.output.get_height())).from_buffer(self.output.get_data())
-        self.frame = (x-left,y-top,w,h)
-        self.dest = (dx-left,dy-top)
+        self.frame = ((x-left)//self.scale,y-top,w,h)
+        self.dest = ((dx-left)//self.scale,y-top+(dy-y)//self.scale)
         self.count = min(int(lib.gate_metric(1)),max(16,h//5))
         self.start = None
-        self.progress = 0
+        self.progress = float(reverse)
         self.connect("draw", self.draw_frame)
         self.connect("realize",lambda win:win.get_window().input_shape_combine_region(cairo.Region(),0,0))
         self.add_tick_callback(self.advance)
@@ -49,8 +58,9 @@ class Genie(Gtk.Window):
         now = clock.get_frame_time()
         if self.start is None:
             self.start = now
-        self.progress = (now-self.start)/(1e6*lib.gate_metric(0))
-        if self.progress>=1:
+        elapsed = min(1.,(now-self.start)/(1e6*lib.gate_metric(0)))
+        self.progress = 1-elapsed if self.reverse else elapsed
+        if elapsed>=1:
             self.destroy()
             return False
         self.queue_draw()
@@ -66,29 +76,16 @@ class Genie(Gtk.Window):
         if lib.genie_pixels(self.pixels,len(self.pixels),self.canvas,len(self.canvas),
                             w,h,self.output.get_width(),dx-x,dy-y,self.tile,self.progress):
             self.output.mark_dirty()
-            cr.set_source_surface(self.output,0,y)
+            cr.translate(0,y)
+            cr.scale(self.scale,self.scale)
+            cr.set_source_surface(self.output,0,0)
             cr.paint_with_alpha(lib.genie_band(self.progress,0,1,w,h,dx-x,dy-y,self.tile).alpha)
         return True
 
 
-def shrink(app):
+def target_for(app):
     screen = app.get_screen()
-    surface = app.get_window()
-    if not load("dock-options").get("genie",True) or not screen.is_composited() or not screen.get_rgba_visual() or not surface:
-        app.iconify()
-        return
-    w,h = surface.get_width(),surface.get_height()
-    if w*h > 3200000:
-        app.iconify()
-        return
-    image = Gdk.pixbuf_get_from_window(surface,0,0,w,h)
-    if not image:
-        app.iconify()
-        return
     width = screen.get_width()
-    # Keep a small last-visible frame on the guest X window, never on disk.
-    from backdrop import remember
-    remember(surface.get_xid(),image)
     from pins import PATH,DEFAULTS
     try:
         order = json.loads(PATH.read_text())
@@ -96,20 +93,107 @@ def shrink(app):
             order = DEFAULTS
     except (OSError,ValueError):
         order = DEFAULTS
-    key = DEFAULTS[SLOTS[app.mode]]
+    key = DEFAULTS[SLOTS.get(app.mode,1)]
     slot = order.index(key) if key in order else len(order)-2
     step = min(width//(len(order)+3),64,max(LAYOUT["STEP"],width//40))
-    step = min(width//(len(order)+3),load("dock-options").get("size",step))
+    step = max(12,min(width//(len(order)+3),load("dock-options").get("size",step)))
     tile,_,pad,_,margin,_,_ = LAYOUT["METRICS"][step]
     tx = round(width/2+(slot-(len(order)-1)/2)*step-tile/2)
-    target = (tx,screen.get_height()-margin-pad-tile,tile)
-    app.genie = Genie(app,image,target)
-    app.iconify()
-    app.genie.show_all()
+    return tx,screen.get_height()-margin-pad-tile,tile
+
+
+def enabled(app):
+    screen = app.get_screen()
+    return (screen.is_composited() and screen.get_rgba_visual() and
+            load("dock-options").get("genie",True))
+
+
+def animate(app,reverse):
+    surface = app.get_window()
+    if not surface or not enabled(app):
+        return False
+    w,h = surface.get_width(),surface.get_height()
+    if not 0<w*h<=3200000:
+        return False
+    image = Gdk.pixbuf_get_from_window(surface,0,0,w,h)
+    if not image:
+        return False
+    if not reverse:
+        from backdrop import remember
+        remember(surface.get_xid(),image)
+    anim = Genie(app,image,target_for(app),reverse)
+    app.genie = anim
+    def finished(*_):
+        if app.genie is anim:
+            app.genie = None
+            if reverse and app.get_window():
+                app.get_window().set_opacity(1.)
+    def expire():
+        if app.genie is anim:
+            anim.destroy()
+        return False
+    # Recover visibility even if a compositor stops delivering frame ticks.
+    GLib.timeout_add(1200,expire)
+    anim.connect("destroy",finished)
+    anim.show_all()
+    return True
+
+
+def cancel(app):
+    if app.reveal_timer:
+        GLib.source_remove(app.reveal_timer)
+        app.reveal_timer = None
+    if app.genie:
+        app.genie.destroy()
+    if app.get_window():
+        app.get_window().set_opacity(1.)
+
+
+def shrink(app):
+    cancel(app)
+    try:
+        animate(app,False)
+    finally:
+        app.iconify()
+
+
+def motion(app):
+    app.genie = app.reveal_timer = None
+    def reveal():
+        app.reveal_timer = None
+        started = False
+        try:
+            if app.get_mapped() and not app.get_window().get_state() & Gdk.WindowState.ICONIFIED:
+                started = animate(app,True)
+        finally:
+            if not started and app.get_window():
+                app.get_window().set_opacity(1.)
+        return False
+
+    def begin(*_):
+        cancel(app)
+        if enabled(app):
+            # The compositor hides the X surface, GTK still paints into its pixmap.
+            app.get_window().set_opacity(0.)
+            app.reveal_timer = GLib.timeout_add(70,reveal)
+
+    def changed(_,event):
+        if event.changed_mask & Gdk.WindowState.ICONIFIED:
+            if not event.new_window_state & Gdk.WindowState.ICONIFIED:
+                begin()
+            elif app.reveal_timer or (app.genie and app.genie.reverse):
+                cancel(app)
+        return False
+
+    if os.environ.pop("BIZ_DOCK_OPEN",None)=="1":
+        app.connect("realize",begin)
+    app.connect("window-state-event",changed)
+    app.connect("destroy",lambda *_:cancel(app))
 
 
 def decorate(app, tools=None, sidebar=100):
     from appearance import Theme
+    motion(app)
     app.theme = Theme(app)
     screen = app.get_screen()
     if screen.is_composited() and screen.get_rgba_visual():

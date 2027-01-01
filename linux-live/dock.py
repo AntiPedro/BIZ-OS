@@ -1,5 +1,6 @@
 """Golden Gate motion tables with a native X11/GTK presentation layer."""
 import json
+import os
 import sys
 import subprocess
 import time
@@ -424,7 +425,7 @@ class Dock(Gtk.Window):
         matches = self.running(i)
         if matches:
             if self.opts.get("toggle") and matches[-1].is_active():
-                matches[-1].minimize()
+                shell.minimize(matches[-1])
                 return
             shell.show(matches[-1])
             return
@@ -432,7 +433,9 @@ class Dock(Gtk.Window):
             process, started = self.pending[i]
             if process.poll() is None and now-started < 12:
                 return
-        self.pending[i] = subprocess.Popen(apps[i][2]),now
+        args = apps[i][2]
+        env = dict(os.environ,BIZ_DOCK_OPEN="1") if args[0] in ("python3","/usr/local/bin/biz-terminal") else None
+        self.pending[i] = subprocess.Popen(args,env=env),now
         if self.opts.get("bounce",True):
             self.bounce[i] = now
         self.animate()

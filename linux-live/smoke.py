@@ -18,6 +18,8 @@ vm = subprocess.Popen([
     "-device", "virtio-tablet-pci",
     "-device","virtio-serial-pci","-chardev","file,id=events,path=events.log",
     "-device","virtserialport,chardev=events,name=org.biz.dock-test",
+    "-chardev","file,id=stats,path=stats.log",
+    "-device","virtserialport,chardev=stats,name=org.biz.performance",
     *(["-netdev","user,id=nat0","-device","virtio-net-pci,netdev=nat0,romfile="]
       if net else ["-nic","none"]),
     "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
@@ -491,6 +493,13 @@ try:
     else:
         raise RuntimeError("Launchpad drag did not re-pin the Calendar")
     print("Launchpad to Dock drag passed",flush=True)
+    reports = Path("stats.log").read_text().splitlines()
+    samples = [dict(field.split("=") for field in s.split()) for s in reports if "oom_kills=" in s]
+    assert any(s["cpu_pct"].isdigit() and 0<=int(s["cpu_pct"])<=100 and
+               0<int(s["available_mib"])<=int(s["ram_mib"]) for s in samples),reports[-2:]
+    assert int(samples[-1]["zram_mib"])>0,samples[-1]
+    assert samples[-1]["oom_kills"]=="0",samples[-1]
+    print("Guest resources:",samples[-1],flush=True)
 finally:
     if vm.poll() is None:
         vm.terminate()

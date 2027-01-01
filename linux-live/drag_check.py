@@ -1,5 +1,6 @@
 """CI-only GTK/X11 inter-process check, run with a disposable home and display."""
 import json
+import os
 import runpy
 import subprocess
 import sys
@@ -129,10 +130,24 @@ Gtk.main()
             while time.monotonic()<end:
                 Gtk.main_iteration_do(False)
                 time.sleep(.005)
+        def intermediate(name,ready):
+            end = time.monotonic()+4
+            while time.monotonic()<end:
+                Gtk.main_iteration_do(False)
+                if ready():
+                    pump(.025)
+                    shot = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,1920,1080)
+                    shot.savev("/frames/x11-"+name+".png","png",[],[])
+                    return
+                time.sleep(.001)
+            raise AssertionError("No intermediate frame: "+name)
+
         for mode in ("notes","center","search"):
             popup = Flyout(mode)
             popup.show_all()
             popup.present()
+            if mode=="notes":
+                intermediate("notes-open",lambda:.15<popup.slide<.75)
             pump(1)
             print("Glass panel",mode,popup.get_position(),popup.get_size(),flush=True)
             assert popup.get_mapped() and popup.surface is not None
@@ -147,9 +162,21 @@ Gtk.main()
                 popup.inner.get_children()[0].set_text("tak")
                 pump(.8)
                 assert popup.actions
-            popup.destroy()
+            popup.dismiss()
+            if mode=="notes":
+                intermediate("notes-close",lambda:.2<popup.slide<.85)
+                pump(.45)
+                assert not popup.live
+                print("Notification slide in and out passed",flush=True)
+        os.environ["BIZ_DOCK_OPEN"] = "1"
         prefs = App("settings")
         prefs.show_all()
+        def expanding():
+            anim = prefs.genie
+            return anim and anim.reverse and anim.get_mapped() and .24<anim.progress<.65
+        intermediate("open",expanding)
+        pump(.85)
+        assert prefs.genie is None and prefs.get_mapped()
         prefs.search.set_text("dock buyutme")
         pump(.35)
         prefs.search.emit("activate")
@@ -196,6 +223,13 @@ Gtk.main()
         pump(1)
         assert prefs.get_window().get_state() & Gdk.WindowState.ICONIFIED
         print("Yellow button, intermediate Genie frame and iconification passed",flush=True)
+        prefs.deiconify()
+        prefs.present()
+        intermediate("restore",expanding)
+        pump(.85)
+        assert prefs.genie is None and not prefs.get_window().get_state() & Gdk.WindowState.ICONIFIED
+        assert prefs.heading.get_text()=="Masaüstü ve Dock"
+        print("Dock open and reverse Genie restore retained settings state",flush=True)
     finally:
         for p in reversed(processes):
             p.terminate()

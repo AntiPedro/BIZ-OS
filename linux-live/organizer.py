@@ -135,6 +135,41 @@ def processes():
             continue
 
 
+class Resources:
+    """Guest-only aggregate counters. Never record process names or user input."""
+    def __init__(self):
+        self.last = None
+
+    def sample(self):
+        cpu = list(map(int,Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
+        total,idle = sum(cpu),sum(cpu[3:5])
+        percent = None
+        if self.last and total>self.last[0]:
+            percent = min(100,max(0,round(100*(1-(idle-self.last[1])/(total-self.last[0])))))
+        self.last = total,idle
+        mem = {k:int(v.split()[0]) for k,v in
+               (s.split(":",1) for s in Path("/proc/meminfo").read_text().splitlines())}
+        oom = next((int(line.split()[1]) for line in Path("/proc/vmstat").read_text().splitlines()
+                    if line.startswith("oom_kill ")),None)
+        return percent,mem["MemTotal"]//1024,mem["MemAvailable"]//1024,oom
+
+    def report(self):
+        try:
+            fd = os.open("/dev/biz-performance",os.O_WRONLY|os.O_NONBLOCK)
+        except OSError:
+            return
+        try:
+            cpu,total,free,oom = self.sample()
+            zram = next((int(s.split()[2])//1024 for s in Path("/proc/swaps").read_text().splitlines()
+                         if s.split()[:1]==["/dev/zram0"]),0)
+            line = f"zram_mib={zram} t={GLib.get_monotonic_time()//1000000} cpu_pct={cpu} ram_mib={total} available_mib={free} oom_kills={oom}\n"
+            os.write(fd,line.encode("ascii"))
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+
+
 def monitor(app, button, label, scroll):
     store = Gtk.ListStore(int,str,float,str)
     app.model = store
@@ -173,6 +208,7 @@ def monitor(app, button, label, scroll):
     graph.set_size_request(140,115)
     app.side.add(graph)
     history = deque(maxlen=90)
+    resources = Resources()
     def paint(_,cr):
         w,h = graph.get_allocated_width(),graph.get_allocated_height()
         cr.set_source_rgba(.2,.8,.65,.95)
@@ -194,11 +230,11 @@ def monitor(app, button, label, scroll):
     def sample():
         if app.get_mapped():
             rows[:] = list(processes())
-            mem = {k:int(v.split()[0]) for k,v in
-                   (s.split(":",1) for s in Path("/proc/meminfo").read_text().splitlines())}
-            total = mem["MemTotal"]
-            history.append(1-mem["MemAvailable"]/total)
-            summary.set_text(f"Bellek\n{history[-1]:.1%} · {total//1024} MiB")
+            cpu,total,free,oom = resources.sample()
+            history.append(1-free/total)
+            usage = "…" if cpu is None else f"%{cpu}"
+            summary.set_text(f"CPU {usage} · {os.cpu_count()} vCPU\nBellek {history[-1]:.1%}\n"
+                             f"{free} / {total} MiB boş\nBellek sonlandırması: {oom if oom is not None else '—'}")
             graph.queue_draw()
             refresh()
         return True

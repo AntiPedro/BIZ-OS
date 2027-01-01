@@ -135,10 +135,15 @@ class Flyout(Gtk.Window):
         self.inner = box(12)
         self.inner.set_border_width(12)
         self.add(self.inner)
-        self.connect("focus-out-event",lambda *_:self.destroy())
+        self.connect("focus-out-event",lambda *_:self.dismiss())
         self.connect("destroy",self.closed)
         self.connect("key-press-event",self.key)
-        self.connect("draw",self.paint)
+        self.sliding = mode=="notes" and s.is_composited() and bool(s.get_rgba_visual())
+        self.slide = 0. if self.sliding else 1.
+        self.closing = False
+        self.motion_tick = None
+        if self.sliding:
+            self.connect("map",lambda *_:self.glide(True))
         self.connect("configure-event",self.capture)
         self.connect("map",self.capture)
         self.pending = None
@@ -148,9 +153,50 @@ class Flyout(Gtk.Window):
 
     def key(self,_,event):
         if event.keyval==Gdk.KEY_Escape:
-            self.destroy()
+            self.dismiss()
             return True
         return False
+
+    def dismiss(self):
+        if self.live and not self.closing:
+            self.closing = True
+            if self.sliding and self.slide:
+                self.glide(False)
+            else:
+                self.destroy()
+        return False
+
+    def glide(self,opening):
+        if self.motion_tick is not None:
+            self.remove_tick_callback(self.motion_tick)
+        origin = self.slide
+        start = GLib.get_monotonic_time()
+        duration = 295000 if opening else 215000
+        def tick(_,clock):
+            t = min(1.,max(0.,(clock.get_frame_time()-start)/duration))
+            self.slide = 1-(1-origin)*(1-t)**3 if opening else origin*(1-t*t)
+            self.queue_draw()
+            if t<1:
+                return True
+            self.motion_tick = None
+            if not opening:
+                self.destroy()
+            return False
+        self.motion_tick = self.add_tick_callback(tick)
+
+    def do_draw(self,cr):
+        # Translate the whole subtree and its cached glass together. Moving
+        # the X11 window would trigger another backdrop read on every frame.
+        cr.save()
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0,0,0,0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        cr.translate(round((1-self.slide)*self.get_allocated_width()),0)
+        self.paint(self,cr)
+        self.propagate_draw(self.inner,cr)
+        cr.restore()
+        return True
 
     def closed(self,*_):
         self.live = False

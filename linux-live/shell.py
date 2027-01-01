@@ -26,6 +26,16 @@ def windows():
     return [w for w in screen.get_windows_stacked() if not w.is_skip_tasklist()]
 
 
+def minimize(w):
+    if (w.get_name() or "").startswith("Bız OS · "):
+        from apps import NAMES
+        from activation import send
+        for key,name in [*NAMES.items(),("--apps","Uygulamalar")]:
+            if w.get_name()=="Bız OS · "+name and send(key,b"minimize"):
+                return
+    w.minimize()
+
+
 def show(w):
     stamp = Gtk.get_current_event_time()
     workspace = w.get_workspace()
@@ -282,9 +292,10 @@ class Bar(Gtk.Window):
             return
         if self.panel:
             old = self.panel
-            old.destroy()
             if old.mode==mode:
+                old.dismiss()
                 return
+            old.destroy()
         from panels import Flyout
         self.panel = Flyout(mode)
         self.panel.connect("destroy",lambda *_:setattr(self,"panel",None))
@@ -322,7 +333,7 @@ class Bar(Gtk.Window):
                     ("Dosyalar",lambda:docs.launch("files")),("Masaüstü Ayarları…",
                      lambda:docs.launch("settings","Masaüstü ve Dock"))]
         return [("Tüm Pencereler",self.overview,"Super+Tab"),None,
-                ("Küçült",self.active.minimize),
+                ("Küçült",lambda w=self.active:minimize(w)),
                 ("Kapat",lambda w=self.active:w.close(Gtk.get_current_event_time()),"Alt+F4")]
 
     def file_menu(self):
@@ -419,7 +430,11 @@ class Bar(Gtk.Window):
         self.last_check = GLib.get_monotonic_time()+4800000
         from viewers import pool
         from services import output
+        if not hasattr(self,"resources"):
+            from organizer import Resources
+            self.resources = Resources()
         def indicators():
+            self.resources.report()
             devices = [p for p in Path("/sys/class/net").iterdir() if p.name!="lo"]
             up = [p for p in devices if (p/"operstate").read_text().strip()=="up"]
             icon = ("network-wireless-signal-good-symbolic" if any((p/"wireless").exists() for p in up)
@@ -453,7 +468,7 @@ class Bar(Gtk.Window):
         w = self.active
         items = [("Tüm pencereler", lambda: run("python3", str(ROOT/"shell.py"), "--overview"))]
         if w:
-            items += [("Küçült", w.minimize), ("Geri yükle" if w.is_maximized() else "Büyüt",
+            items += [("Küçült", lambda:minimize(w)), ("Geri yükle" if w.is_maximized() else "Büyüt",
                        w.unmaximize if w.is_maximized() else w.maximize),
                       ("Masaüstüne Taşı",[("Masaüstü "+str(space.get_number()+1),
                           lambda ws=space:w.move_to_workspace(ws)) for space in screen.get_workspaces()]),

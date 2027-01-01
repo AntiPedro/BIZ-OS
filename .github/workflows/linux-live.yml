@@ -28,6 +28,8 @@ jobs:
       - name: Check online and offline WHPX launch options
         shell: pwsh
         run: |
+          $perf = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Performance -ShowOptions
+          if (!$perf.Contains('-smp 4,sockets=1,cores=4,threads=1 -m 4096M') -or !$perf.Contains('-nic none')) { throw $perf }
           foreach ($internet in $false,$true) {
             $cmd = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Internet:$internet -ShowOptions
             $net = if ($internet) { '-netdev user,id=nat0 -device virtio-net-pci,netdev=nat0,romfile=' } else { '-nic none' }
@@ -48,7 +50,7 @@ jobs:
             cp glass.so /usr/share/biz/libglass.so
             mkdir -p /root/.config/gtk-3.0
             cp linux-live/style.css /root/.config/gtk-3.0/gtk.css
-            timeout 65 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 /usr/share/biz/drag_check.py
+            timeout 85 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 /usr/share/biz/drag_check.py
           '
           cp build/frames/*.png build/live/
       - name: Build live guest and run GTK integration checks
@@ -78,6 +80,7 @@ jobs:
             build/live/*.png
             build/live/serial.log
             build/live/net.log
+            build/live/stats.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: golden-gate-desktop-3
