@@ -47,7 +47,7 @@ def icon(p,tags):
 
 
 def accessible(p):
-    return (p.is_absolute() and p!=docs.HOME and p.resolve().is_relative_to(docs.HOME)
+    return (p.is_absolute() and p.resolve()!=docs.HOME and p.resolve().is_relative_to(docs.HOME)
             and not p.is_symlink() and (p.is_file() or p.is_dir()))
 
 
@@ -67,6 +67,8 @@ def transfer(items,folder,move=False):
     for p in items:
         if folder.resolve().is_relative_to(p.resolve()):
             raise ValueError("Klasör kendi içine taşınamaz.")
+        if move and any(q.resolve().is_relative_to(p.resolve()) for q in (STATE,docs.HOME/".config",docs.desktop_dir())):
+            raise ValueError("Oturumun kullandığı klasör taşınamaz.")
     for p in items:
         if move and folder.samefile(p.parent):
             continue
@@ -106,7 +108,11 @@ def paste(owner,folder,refresh):
             docs.notice(owner,"Yapıştır","Önce Dosyalar veya Masaüstü üzerinden bir öğe kopyalayın.")
             return
         items = [Path(p) for p in clip["items"]]
-        work(owner,refresh,lambda:transfer(items,folder,clip["move"]))
+        def complete():
+            transfer(items,folder,clip["move"])
+            if clip["move"] and load("clipboard")==clip:
+                save("clipboard",{})
+        work(owner,refresh,complete)
     Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_text(received,None)
 
 

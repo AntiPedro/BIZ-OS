@@ -141,6 +141,10 @@ class App(Gtk.Window):
     def request(self,value):
         if self.mode=="settings" and value in self.pages:
             self.pages[value].clicked()
+        elif self.mode in ("files","photos") and value in ("columns","tab","details","hidden","close-tab"):
+            ui = self.browser_ui
+            {"columns":lambda:ui.panel(True),"details":lambda:ui.panel(False),
+             "tab":lambda:ui.new(self.path),"hidden":ui.toggle,"close-tab":ui.remove}[value]()
         elif self.mode in ("files","photos") and value in ("grid","list","back","forward","find","reload","new"):
             {"grid":lambda:self.zoom(False),"list":lambda:self.switch_view(True),
              "back":lambda:self.back(-1),"forward":lambda:self.back(1),
@@ -537,6 +541,7 @@ class App(Gtk.Window):
         self.stamp.get_style_context().add_class("modified")
         self.main.add(self.stamp)
         self.text = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        menus.text_actions(self.text)
         self.text.set_left_margin(int(menus.lib.metric(17,64)))
         self.text.set_right_margin(20)
         self.text.set_top_margin(10)

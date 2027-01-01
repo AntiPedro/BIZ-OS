@@ -137,6 +137,22 @@ def monitor(app, button, label, scroll):
     search = Gtk.SearchEntry(placeholder_text="Süreç ara")
     app.tools.add(search)
     view = Gtk.TreeView(model=store)
+    def context(widget,event):
+        if event.button!=3:
+            return False
+        from gi.repository import Gdk
+        hit = widget.get_path_at_pos(int(event.x),int(event.y))
+        if not hit:
+            return menus.popup(app,event,[("Yenile",sample)])
+        widget.get_selection().select_path(hit[0])
+        pid,name,mem,state = store[hit[0]]
+        def copy(text):
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text,-1)
+        return menus.popup(app,event,[("Süreç Adını Kopyala",lambda:copy(name)),
+            ("PID Kopyala",lambda:copy(str(pid))),("Ayrıntıları Kopyala",
+                lambda:copy(f"{pid} · {name} · {mem:.1f} MiB · {state}")),None,
+            ("Bu Süreci Filtrele",lambda:search.set_text(str(pid)))])
+    view.connect("button-press-event",context)
     for i,title in enumerate(("PID","Süreç","Bellek (MiB)","Durum")):
         renderer = Gtk.CellRendererText(height=24)
         col = Gtk.TreeViewColumn(title,renderer,text=i)

@@ -1,7 +1,14 @@
 #!/bin/sh
 dunst &
 feh --no-fehbg --bg-fill /usr/share/biz/strait.png
-picom --backend xrender --config "$HOME/.config/picom.conf" &
+(
+  # Use the guest GL renderer only if the guest reports hardware acceleration.
+  # The default QEMU VGA device normally reports software rendering.
+  if LC_ALL=C timeout 3 glxinfo -B 2>/dev/null | grep -q 'Accelerated: yes'; then
+    picom --backend glx --config "$HOME/.config/picom.conf" && exit
+  fi
+  exec picom --backend xrender --config "$HOME/.config/picom.conf"
+) &
 (
   sleep 1
   python3 /usr/share/biz/shell.py || exec tint2 -c "$HOME/.config/top.tint2rc"

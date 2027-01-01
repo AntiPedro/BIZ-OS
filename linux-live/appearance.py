@@ -14,7 +14,7 @@ def read():
         color, amount = STYLE.read_text().strip().split()
         return (color if color in COLORS else COLORS[0], max(0,min(100,int(amount))))
     except (OSError,ValueError):
-        return COLORS[0],28
+        return COLORS[0],56
 
 
 def save(color, amount):

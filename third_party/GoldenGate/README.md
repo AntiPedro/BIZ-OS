@@ -21,8 +21,9 @@ REGULAR sonrasında kapatılır. shell/src/dock.rs mag_falloff_curve ve
 shell/src/anim.rs satır 85–142 aynı dosyadadır. Linux derlemesi glass.rs
 ile bu parçaları libglass.so içine bağlar. Windows hız ayarı yerine varsayılan
 1.0 kullanılır. liquido_gpu.rs bevel, lensf ve shade işlemlerinin bir alt kümesi
-CPU için yeniden yazılmıştır. Arka plan kaynağı duvar kâğıdıdır. Açık
-pencerelerden gerçek zamanlı piksel yakalanmaz.
+CPU için yeniden yazılmıştır. Arka planda XComposite ve duvar kâğıdı kullanılır.
+Firefox profilinde apps/safari/src/ui.rs içindeki BARRA, LATERAL_W ve
+layout_base boyutları kullanılır. Web motoru Firefox ESR olarak kalır.
 
 Kaynak, kullanıcının verdiği BızOS_2.0-main paketinin rust-teste ağacıdır.
 Proje bağlantısı https://github.com/the-anonymous-vigilante/WacOS_2.0

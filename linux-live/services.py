@@ -44,6 +44,42 @@ def page(name,panel,button,label):
                 json.dump(data,out,ensure_ascii=False,indent=2)
             state.set_text(str(target))
         button(panel,"Tercihleri Dışa Aktar",export)
+        def restore():
+            from gi.repository import Gtk
+            from appearance import COLORS,save
+            import documents as docs
+            win = Gtk.FileChooserDialog(title="Görünüm Tercihleri",transient_for=panel.get_toplevel(),
+                                        action=Gtk.FileChooserAction.OPEN)
+            win.add_buttons("Vazgeç",Gtk.ResponseType.CANCEL,"Aç",Gtk.ResponseType.OK)
+            path = win.get_filename() if win.run()==Gtk.ResponseType.OK else None
+            win.destroy()
+            def apply():
+                file = Path(path)
+                if not file.is_file() or file.stat().st_size>131072 or not file.resolve().is_relative_to(docs.HOME):
+                    raise ValueError("Ev klasöründen bir tercih dosyası seçin.")
+                data = json.loads(file.read_text())
+                if not isinstance(data,dict):
+                    raise ValueError("Tercih dosyası okunamadı")
+                config = docs.HOME/".config"
+                if data.get("biz-wallpaper") in ("strait.png","baker-beach.jpg"):
+                    (config/"biz-wallpaper").write_text(data["biz-wallpaper"])
+                zoom = str(data.get("biz-zoom",""))
+                if zoom.isdecimal() and 0<=int(zoom)<=65:
+                    (config/"biz-zoom").write_text(zoom)
+                if isinstance(data.get("autohide"),bool):
+                    auto = config/"biz-dock-hide"
+                    if data["autohide"]:
+                        auto.touch()
+                    else:
+                        auto.unlink(missing_ok=True)
+                if isinstance(data.get("biz-appearance"),str):
+                    color,amount = data["biz-appearance"].split()
+                    if color in COLORS:
+                        save(color,max(0,min(100,int(amount))))
+                state.set_text("Görünüm ve Dock davranışı içe aktarıldı.")
+            if path:
+                docs.guard(panel.get_toplevel(),apply)
+        button(panel,"Görünüm ve Dock Davranışını İçe Aktar…",restore)
         panel.add(state)
         return
     from viewers import pool

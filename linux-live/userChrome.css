@@ -7,6 +7,7 @@
   --toolbarbutton-border-radius:16px !important;
   --tab-border-radius:13px !important;
   --tab-min-height:32px !important;
+  --tab-block-margin:3px !important;
 }
 :root:not([privatebrowsingmode]) #navigator-toolbox {
   background:linear-gradient(#33333a,#242428) !important;
@@ -16,7 +17,29 @@
   border-radius:22px !important;
   box-shadow:inset 0 1px rgba(255,255,255,.14),0 1px 4px #0003 !important;
 }
-#nav-bar {padding:4px 10px !important;}
+/* apps/safari/src/ui.rs layout_base. Keep Firefox's own security controls. */
+:root:not([privatebrowsingmode]) #nav-bar {
+  min-height:52px !important;
+  padding:0 10px !important;
+  box-shadow:inset 0 -1px rgba(0,0,0,.35) !important;
+}
+:root:not([privatebrowsingmode]) #TabsToolbar {
+  min-height:38px !important;
+  background:rgba(0,0,0,.18) !important;
+}
+:root:not([privatebrowsingmode]) #PersonalToolbar:not([collapsed="true"]) {
+  min-height:28px !important;
+}
+@media (min-width: 800px) {
+  :root:not([privatebrowsingmode]) #sidebar-box {min-width:250px !important;}
+  :root:not([privatebrowsingmode]) #urlbar-container {
+    max-width: min(66vw,890px) !important;
+    margin-inline:auto !important;
+  }
+}
+:root:not([privatebrowsingmode]) #nav-bar toolbarbutton:hover .toolbarbutton-icon {
+  background-color:#ffffff28 !important;
+}
 .tabbrowser-tab .tab-background {transition:background-color .14s ease-out !important;}
 :root:not([privatebrowsingmode]) .tab-background[selected] {
   background:#52525a !important;

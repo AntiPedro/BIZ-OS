@@ -16,7 +16,7 @@ cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
 network-manager iproute2 ca-certificates
-dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol gnome-software packagekit
+dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol gnome-software packagekit mesa-utils
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom python3-pil

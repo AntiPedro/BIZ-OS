@@ -103,7 +103,8 @@ def populate(menu,rows):
         menu.highlight.bind(item)
         box = Gtk.Box(spacing=9)
         if len(detail)>1:
-            image = Gtk.Image.new_from_icon_name(detail[1],Gtk.IconSize.MENU)
+            image = (Gtk.Image.new_from_icon_name(detail[1],Gtk.IconSize.MENU)
+                     if isinstance(detail[1],str) else Gtk.Image.new_from_pixbuf(detail[1]))
             image.set_size_request(round(CX)-6,-1)
             box.add(image)
         title = Gtk.Label(label=name,xalign=0)
@@ -233,3 +234,24 @@ def attach_glass(menu):
 def popup(owner, event, rows):
     make(owner,rows).popup_at_pointer(event)
     return True
+
+
+def text_actions(view):
+    def context(widget,event):
+        if event.button!=3:
+            return False
+        buf = view.get_buffer()
+        clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        if not buf.get_has_selection():
+            x,y = view.window_to_buffer_coords(Gtk.TextWindowType.TEXT,int(event.x),int(event.y))
+            hit = view.get_iter_at_location(x,y)
+            if hit[0]:
+                buf.place_cursor(hit[1])
+        selected,editable = buf.get_has_selection(),view.get_editable()
+        return popup(view,event,[
+            ("Kes",(lambda:buf.cut_clipboard(clip,True)) if selected and editable else None,"Ctrl+X"),
+            ("Kopyala",(lambda:buf.copy_clipboard(clip)) if selected else None,"Ctrl+C"),
+            ("Yapıştır",(lambda:buf.paste_clipboard(clip,None,True)) if editable else None,"Ctrl+V"),
+            None,("Tümünü Seç",lambda:buf.select_range(*buf.get_bounds()),"Ctrl+A"),
+            ("Seçimi Kaldır",lambda:buf.place_cursor(buf.get_iter_at_mark(buf.get_insert())))])
+    view.connect("button-press-event",context)

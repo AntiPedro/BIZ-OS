@@ -45,7 +45,8 @@ animasyonunun GTK kare aralıklarını gösterir. Monitör FPS ölçümü değil
 Ctrl + M veya sarı düğme, Bız uygulamalarında genio.rs kaynaklı STRIPS
 ve FADE tablolarıyla pencereyi küçültür. Geri yükleme anlıktır.
 Super + Tab, Mission Control düzen tablosuyla oturum pencerelerini gruplar.
-Önizlemeler tek karedir. Küçültülmüş pencereler simgeyle temsil edilir.
+Görünür pencereler sırayla yenilenir. Bız uygulamalarının kendi küçültme
+komutu son kareyi pencere özelliğinde tutar. Kare yoksa simge gösterilir.
 Baker Beach ve strait mevcut Bız OS görselleridir. Klasördeki her varlığın yeniden dağıtım izni varsayılmadı.
 
 ## Masaüstü ve menüler

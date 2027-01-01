@@ -132,6 +132,9 @@ class Browser:
         a.refresh()
 
     def new(self,path):
+        if len(self.tabs)>=8:
+            self.app.status.set_text("Aynı anda en fazla 8 sekme açılabilir.")
+            return
         if not self.tabs:
             self.tabs.append(self.snapshot())
         self.tabs.append((path,[path],0,self.app.listing,""))
@@ -165,6 +168,8 @@ class Browser:
         if len(self.tabs)>1:
             for i,state in enumerate(self.tabs):
                 b = Gtk.Button(label=("● " if i==self.active else "")+(state[0].name or "/")[:13])
+                b.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+                b.get_child().set_max_width_chars(12)
                 b.connect("clicked",lambda _,n=i:self.switch(n))
                 self.tabbar.pack_start(b,True,True,0)
                 b.show()

@@ -84,6 +84,18 @@ desk.cards.toggle("Bellek")
 desk.cards.toggle("Bellek")
 assert lib.popup_frame(200,300,1,11).h>299
 print("File copy, collision, move, archive, traversal guards, tags, pin and widgets passed",flush=True)
+desk.select({source})
+actions = {row[0]:row[1] for row in desk.context(source) if row}
+assert {"Kes","Yolu Kopyala","Hızlı Bak","ZIP Olarak Sıkıştır","Dock’a Ekle","Kopyala"} <= actions.keys()
+actions["Kopyala"]()
+completed = []
+ops.paste(desk,folder,lambda:completed.append(True))
+deadline = time.monotonic()+6
+while not completed and time.monotonic()<deadline:
+    Gtk.main_iteration_do(False)
+    time.sleep(.01)
+assert completed and (folder/"Yeni (1).txt").read_text()=="Bız OS"
+print("Actual Copy menu and clipboard Paste passed",flush=True)
 
 calendar = App("calendar")
 calendar.entry.set_text("Deneme")

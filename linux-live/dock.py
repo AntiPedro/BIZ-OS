@@ -55,6 +55,10 @@ target = Gtk.TargetEntry.new(TARGET,0,1)
 
 
 def artwork(key):
+    from operations import load
+    choice = load("dock-art").get(key)
+    if choice and "/" not in choice and (ROOT/"tahoe"/(choice+".png")).is_file():
+        key = choice
     file = ROOT/"tahoe"/(key+".png")
     if file.is_file():
         return GdkPixbuf.Pixbuf.new_from_file(str(file))
@@ -365,9 +369,15 @@ class Dock(Gtk.Window):
                     matches = self.running(i)
                     import menus
                     actions = [(apps[i][1]+" aç", lambda index=i: self.activate_icon(index))]
+                    from backdrop import thumbnail
                     for w in matches:
-                        actions += [(w.get_name(), lambda target=w: shell.show(target)),
+                        thumb = thumbnail(w,180,110)
+                        actions += [(w.get_name(), lambda target=w: shell.show(target),"",thumb or w.get_icon()),
                                     ("Kapat", lambda target=w: target.close(Gtk.get_current_event_time()))]
+                    if i<app_count:
+                        choices = [(apps[j][1],lambda idx=i,k=apps[j][0]:self.replace_icon(idx,k))
+                                   for j in defaults if j!=i]
+                        actions += [("Simgeyi Değiştir",choices+[None,("Özgün Simge",lambda idx=i:self.replace_icon(idx,None))])]
                     if i not in self.pinned:
                         actions += [None,("Dock’ta Tut",lambda index=i:pins.change(index,True))]
                     elif i not in pins.fixed:
@@ -384,6 +394,16 @@ class Dock(Gtk.Window):
             import menus
             return menus.popup(self,event,[("Dock’a Ekle",self.available()),
                 ("Varsayılan Düzeni Geri Yükle",lambda:pins.save(lambda _:defaults))])
+
+    def replace_icon(self,i,key):
+        import operations as ops
+        choices = ops.load("dock-art")
+        choices[apps[i][0]] = key
+        ops.save("dock-art",choices)
+        images[i] = artwork(apps[i][0])
+        icon.cache_clear()
+        sprite.cache_clear()
+        self.queue_draw()
 
     def available(self):
         return [(a[1],lambda index=i:pins.change(index,True)) for i,a in enumerate(apps)

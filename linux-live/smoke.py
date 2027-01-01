@@ -205,6 +205,29 @@ try:
     pointer(w//2,h//2)
     print("Desktop click, drag, multiple selection and menus passed",flush=True)
 
+    # Exercise an actual menu command and its file monitor, not only popup paint.
+    click(350,190,"right")
+    key("home")
+    key("ret")
+    expect_change("new-folder-dialog",(250,100,w-250,h-100),1)
+    key("ret")
+    first_y = layout["BAR"]+8+3*108
+    icon_box = (w-93,first_y+8,w-33,first_y+56)
+    expect_change("new-folder",icon_box,12)
+    click(w-63,first_y+32,"right")
+    expect_change("folder-actions",(w-249,first_y+55,w-136,first_y+148),9)
+    key("esc")
+    pointer(w-63,first_y+32)
+    mouse(True)
+    pointer(w-219,first_y+32)
+    time.sleep(1)
+    mouse(False)
+    pointer(w//2,h//2)
+    time.sleep(1)
+    expect_change("folder-moved",(w-249,first_y+8,w-189,first_y+56),12)
+    click(w//2,h//2)
+    print("Created a folder from the desktop menu, opened item actions and moved the icon",flush=True)
+
     for clicks, case in [(1,"single"),(2,"double")]:
         pointer(w//2-step//2,y+size//2)
         time.sleep(2)

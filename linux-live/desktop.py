@@ -135,9 +135,13 @@ class Desktop(Gtk.Window):
             name = {"home":"Finder","apps":"Launchpad","trash":"trashempty@2x"}[item]
         else:
             name = "folder default" if item.is_dir() else "TextEdit" if item.suffix in docs.TEXT else "document"
+            if item.is_dir() and str(item) in self.tags:
+                color = ops.icon(item,self.tags)
+                if Gtk.IconTheme.get_default().has_icon(color):
+                    name = color
         if name not in self.icons:
-            if name=="document":
-                pix = Gtk.IconTheme.get_default().load_icon("text-x-generic",self.icon,Gtk.IconLookupFlags.FORCE_SIZE)
+            if name=="document" or name.startswith("folder-"):
+                pix = Gtk.IconTheme.get_default().load_icon("text-x-generic" if name=="document" else name,self.icon,Gtk.IconLookupFlags.FORCE_SIZE)
             else:
                 pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(ROOT/"tahoe"/(name+".png")),self.icon,self.icon,True)
             self.icons[name] = Gdk.cairo_surface_create_from_pixbuf(pix,1,None)
@@ -324,8 +328,20 @@ class Desktop(Gtk.Window):
 
     def context(self,item=None):
         if isinstance(item,str):
-            return [("Aç",lambda:self.open(item),"Enter","document-open-symbolic"),
-                    None,("Masaüstü Ayarları…",lambda:docs.launch("settings"))]
+            rows = [("Aç",lambda:self.open(item),"Enter","document-open-symbolic")]
+            if item=="home":
+                rows += [("Bilgi Ver",lambda:ops.info(self,docs.HOME),"Ctrl+I"),
+                         ("Ev Klasöründe Terminal Aç",lambda:subprocess.Popen(["xfce4-terminal","--working-directory="+str(docs.HOME)]))]
+            elif item=="apps":
+                rows += [("Uygulama Mağazası",lambda:subprocess.Popen(["gnome-software"])),
+                         ("Dock Ayarları",lambda:docs.launch("settings","Masaüstü ve Dock"))]
+            elif item=="trash":
+                def trash_info():
+                    directory = docs.HOME/".local/share/Trash/files"
+                    n = sum(1 for _ in directory.iterdir()) if directory.exists() else 0
+                    docs.notice(self,"Çöp Sepeti",f"Ev klasöründe {n} öğe")
+                rows += [("Bilgi Ver",lambda:docs.guard(self,trash_info))]
+            return rows+[None,("Masaüstü Ayarları…",lambda:docs.launch("settings"))]
         files = [p for p in self.selected if not isinstance(p,str)] if item else []
         rows = docs.actions(self,self.folder,files,self.refresh,self.open)
         if len(files)==1:

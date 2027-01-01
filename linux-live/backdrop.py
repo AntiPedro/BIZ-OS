@@ -3,7 +3,57 @@ from functools import lru_cache
 from PIL import Image, ImageOps
 from Xlib import X, display, error
 from Xlib.ext import composite
-from gi.repository import GdkX11
+from gi.repository import GdkX11, GdkPixbuf, GLib
+
+
+def remember(xid,snap):
+    try:
+        d = connection()
+        if not d:
+            return
+        win = d.create_resource_object("window",xid)
+        scale = min(224/snap.get_width(),136/snap.get_height(),1)
+        w,h = max(1,int(scale*snap.get_width())),max(1,int(scale*snap.get_height()))
+        small = snap.scale_simple(w,h,GdkPixbuf.InterpType.BILINEAR).add_alpha(False,0,0,0)
+        data = bytes([w,h])+bytes(small.get_pixels())
+        win.change_property(d.intern_atom("_BIZ_THUMBNAIL"),d.intern_atom("STRING"),8,data)
+        d.flush()
+    except (OSError,error.XError,AttributeError,error.DisplayError):
+        pass
+
+
+def thumbnail(window,width,height):
+    try:
+        d = connection()
+        if not d:
+            return None
+        win = d.create_resource_object("window",window.get_xid())
+        if window.is_minimized() or win.get_attributes().map_state!=X.IsViewable:
+            prop = win.get_property(d.intern_atom("_BIZ_THUMBNAIL"),d.intern_atom("STRING"),0,31000)
+            if prop and len(prop.value)>2:
+                w,h = prop.value[:2]
+                if w and h and len(prop.value)==2+w*h*4:
+                    return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(prop.value[2:]),
+                                GdkPixbuf.Colorspace.RGB,True,8,w,h,4*w)
+            return None
+        size = win.get_geometry()
+        if size.width*size.height>4096000 or size.depth not in (24,32):
+            return None
+        trap = error.CatchError()
+        pix = win.composite_name_window_pixmap(onerror=trap)
+        try:
+            raw = pix.get_image(0,0,size.width,size.height,X.ZPixmap,0xffffffff)
+            if not raw:
+                return None
+            im = Image.frombytes("RGB",(size.width,size.height),raw.data,"raw","BGRX")
+            im.thumbnail((width,height),Image.Resampling.BILINEAR)
+            return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(im.tobytes()),GdkPixbuf.Colorspace.RGB,
+                                                    False,8,im.width,im.height,im.width*3)
+        finally:
+            if not trap.get_error():
+                pix.free()
+    except (ValueError,AttributeError,OSError,error.XError,error.DisplayError):
+        return None
 
 
 @lru_cache(maxsize=1)

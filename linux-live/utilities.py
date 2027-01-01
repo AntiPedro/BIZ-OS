@@ -25,6 +25,14 @@ class Calculator(Gtk.Fixed):
         self.display.set_ellipsize(Pango.EllipsizeMode.START)
         self.display.set_size_request(205, 90)
         self.put(self.display, 10, 34)
+        def context(widget,event):
+            if event.button!=3:
+                return False
+            import menus
+            return menus.popup(self,event,[("Sonucu Kopyala",lambda:Gtk.Clipboard.get(
+                Gdk.SELECTION_CLIPBOARD).set_text(self.display.get_text(),-1)),("Temizle",lambda:self.press("AC"))])
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event",context)
         self.ops = {"+": operator.add, "−": operator.sub, "×": operator.mul, "÷": operator.truediv}
         self.press("AC")
         for (x, y), key in zip(layout["KEYS"], "AC ± % ÷ 7 8 9 × 4 5 6 − 1 2 3 + ⌫ 0 , =".split()):
@@ -90,6 +98,8 @@ class Editor(Gtk.Box):
         self.status.set_ellipsize(Pango.EllipsizeMode.END)
         bar.pack_start(self.status,True,True,6)
         view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        import menus
+        menus.text_actions(view)
         face = Gtk.ComboBoxText()
         for family in ("Inter","Noto Sans","Monospace"):
             face.append_text(family)

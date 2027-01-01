@@ -78,6 +78,8 @@ def overview():
     table = json.loads((ROOT/"layout.json").read_text())["OVERVIEW"]
     width,height = panel.get_screen().get_width(),panel.get_screen().get_height()
     pages = Gtk.Stack()
+    from backdrop import thumbnail
+    previews = []
     pages.set_size_request(width,height-80)
     box.put(pages,0,80)
     for start in range(0,max(1,len(candidates)),12):
@@ -98,26 +100,36 @@ def overview():
             button.set_size_request(bw,bh)
             content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
             button.add(content)
-            preview = w.get_icon()
-            if not w.is_minimized() and w.is_on_workspace(screen.get_active_workspace()):
-                display = Gdk.Display.get_default()
-                display.error_trap_push()
-                try:
-                    foreign = GdkX11.X11Window.foreign_new_for_display(display,w.get_xid())
-                    if foreign and foreign.get_width()*foreign.get_height() <= 4096000:
-                        snap = Gdk.pixbuf_get_from_window(foreign,0,0,foreign.get_width(),foreign.get_height())
-                        if snap:
-                            ratio = min((bw-40)/snap.get_width(),(bh-55)/snap.get_height(),1)
-                            preview = snap.scale_simple(max(1,int(snap.get_width()*ratio)),
-                                max(1,int(snap.get_height()*ratio)),GdkPixbuf.InterpType.BILINEAR)
-                finally:
-                    display.error_trap_pop_ignored()
-            content.pack_start(Gtk.Image.new_from_pixbuf(preview),True,True,0)
+            image = Gtk.Image.new_from_pixbuf(w.get_icon())
+            previews.append((w,image,max(32,bw-40),max(32,bh-55)))
+            content.pack_start(image,True,True,0)
             caption = Gtk.Label(label=w.get_name())
             caption.set_ellipsize(Pango.EllipsizeMode.END)
             content.add(caption)
             button.connect("clicked", lambda _, target=w: (show(target), panel.destroy()))
+            def actions(widget,event,target=w):
+                if event.button!=3:
+                    return False
+                moves = [("Masaüstü "+str(space.get_number()+1),
+                          lambda ws=space:target.move_to_workspace(ws)) for space in screen.get_workspaces()]
+                return menus.popup(panel,event,[("Masaüstüne Taşı",moves),None,
+                    ("Kapat",lambda:target.close(Gtk.get_current_event_time()))])
+            button.connect("button-press-event",actions)
             grid.put(button,int(x*width/1920),int((y-108)*(height-80)/972))
+    def update():
+        if not panel.get_mapped():
+            return False
+        if previews:
+            row = previews.pop(0)
+            win,image,w,h = row
+            if win in screen.get_windows():
+                previews.append(row)
+                if image.get_mapped():
+                    pix = thumbnail(win,w,h)
+                    if pix:
+                        image.set_from_pixbuf(pix)
+        return bool(previews)
+    panel.connect("map",lambda *_:GLib.timeout_add(220,update))
     start_time = GLib.get_monotonic_time()
     def fade(widget, clock):
         t = max(0,(clock.get_frame_time()-start_time)/180000)
@@ -218,7 +230,12 @@ class Bar(Gtk.Window):
         if not self.active:
             rows = self.desk.context()[:2]+[None]
         elif name=="Dosyalar":
-            rows = [("Yeni Klasör…",lambda:docs.launch("files","new"),"Ctrl+Shift+N"),None]
+            rows = [("Yeni Klasör…",lambda:docs.launch("files","new"),"Ctrl+Shift+N"),
+                    ("Yeni Sekme",lambda:docs.launch("files","tab"),"Ctrl+T"),
+                    ("Sekmeyi Kapat",lambda:docs.launch("files","close-tab"),"Ctrl+W"),None]
+        elif name=="Terminal":
+            rows = [("Yeni Sekme",lambda:keypress("ctrl+shift+t"),"Ctrl+Shift+T"),
+                    ("Sekmeyi Kapat",lambda:keypress("ctrl+shift+w"),"Ctrl+Shift+W"),None]
         elif name=="Metin Düzenleyici":
             rows = [(text,lambda a=action:docs.launch("editor",a),key) for text,action,key in
                     [("Yeni","new","Ctrl+N"),("Aç…","load","Ctrl+O"),("Kaydet","save","Ctrl+S")]]+[None]
@@ -248,7 +265,8 @@ class Bar(Gtk.Window):
         rows = []
         if mode:
             rows = [(label,lambda a=action:docs.launch(mode,a)) for label,action in
-                    [("Simgeler","grid"),("Liste","list"),("Yenile","reload")]]+[None]
+                    [("Simgeler","grid"),("Liste","list"),("Sütunlar","columns"),
+                     ("Önizleme Paneli","details"),("Gizli Dosyalar","hidden"),("Yenile","reload")]]+[None]
         return rows+[("Masaüstü Simgeleri",self.desk.view_menu()),
                      ("Duvar Kâğıdı…",lambda:docs.launch("settings","Duvar kâğıdı")),
                      ("Tüm Pencereler",self.overview,"Super+Tab")]
@@ -289,6 +307,8 @@ class Bar(Gtk.Window):
         if w:
             items += [("Küçült", w.minimize), ("Geri yükle" if w.is_maximized() else "Büyüt",
                        w.unmaximize if w.is_maximized() else w.maximize),
+                      ("Masaüstüne Taşı",[("Masaüstü "+str(space.get_number()+1),
+                          lambda ws=space:w.move_to_workspace(ws)) for space in screen.get_workspaces()]),
                       ("Kapat", lambda: w.close(Gtk.get_current_event_time()))]
         return items + [(win.get_name()[:55], lambda target=win: show(target)) for win in windows()]
 

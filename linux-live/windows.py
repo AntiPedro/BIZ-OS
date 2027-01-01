@@ -86,9 +86,21 @@ def shrink(app):
         app.iconify()
         return
     width = screen.get_width()
-    step = min(width//17,64,max(LAYOUT["STEP"],width//40))
+    # Keep a small last-visible frame on the guest X window, never on disk.
+    from backdrop import remember
+    remember(surface.get_xid(),image)
+    from pins import PATH,DEFAULTS
+    try:
+        order = json.loads(PATH.read_text())
+        if not isinstance(order,list) or not 2<=len(order)<=48:
+            order = DEFAULTS
+    except (OSError,ValueError):
+        order = DEFAULTS
+    key = DEFAULTS[SLOTS[app.mode]]
+    slot = order.index(key) if key in order else len(order)-2
+    step = min(width//(len(order)+3),64,max(LAYOUT["STEP"],width//40))
     tile,_,pad,_,margin,_,_ = LAYOUT["METRICS"][step]
-    tx = round(width/2+(SLOTS[app.mode]-6.5)*step-tile/2)
+    tx = round(width/2+(slot-(len(order)-1)/2)*step-tile/2)
     target = (tx,screen.get_height()-margin-pad-tile,tile)
     app.genie = Genie(app,image,target)
     app.iconify()

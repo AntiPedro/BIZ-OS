@@ -74,6 +74,10 @@ def change(owner,folder,refresh,action,items=()):
     def perform():
         if not editable(folder) or any(p.parent!=folder for p in items):
             raise ValueError("Yalnızca canlı oturumun ev klasöründe değişiklik yapılabilir.")
+        if action in ("trash","rename") and any(not p.is_symlink() and
+                any(folder.resolve().is_relative_to(p.resolve()) for folder in
+                    (desktop_dir(), HOME/".config", HOME/".local/share/biz")) for p in items):
+            raise ValueError("Oturumun kullandığı klasör değiştirilemez.")
         if action=="trash":
             for p in items:
                 Gio.File.new_for_path(str(p)).trash(None)
