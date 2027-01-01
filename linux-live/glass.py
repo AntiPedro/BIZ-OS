@@ -11,6 +11,7 @@ PREF = Path.home()/".config/biz-wallpaper"
 lib = c.CDLL(str(ROOT/"libglass.so"))
 F, I, U, P = c.c_float, c.c_int, c.c_size_t, c.c_void_p
 for name, result, args in [
+    ("metric", F, [U,F]),
     ("render", I, [P,U,P,U,U,U,F,I]), ("blur_radius", F, [I]),
     ("advance", I, [F,F,F]),
     ("zoom", F, [F,F]), ("shift", F, [F,F]), ("transition", F, [F])

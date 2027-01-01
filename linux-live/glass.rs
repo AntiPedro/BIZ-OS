@@ -7,6 +7,28 @@ include!("../third_party/GoldenGate/materials.inc");
 include!("../third_party/GoldenGate/shell_geometry.inc");
 include!("../third_party/GoldenGate/dock_material.inc");
 
+mod mesa {
+    fn golden()->bool { true }
+    fn tahoe()->bool { true }
+    fn system1()->bool { false }
+    fn sequoia()->bool { false }
+    #[derive(Default)]
+    struct Medidas { icon:f32, texto:f32, label_h:f32, cell_w:f32, cell_h:f32 }
+    include!("../third_party/GoldenGate/mesa_menu.inc");
+    #[no_mangle]
+    pub extern "C" fn metric(index:usize, icon:f32)->f32 {
+        let mut m=Medidas::default();
+        measure(&mut m,icon.clamp(16.,128.),12.,0.);
+        [m.cell_w,m.cell_h,m.texto,m.label_h,item_h(),sep_h(),pad_y(),inset(),
+            hot_r(),card_r(),MIN_W,FONT_SZ,icon_cx()].get(index).copied().unwrap_or(0.)
+    }
+    #[test]
+    fn golden_defaults(){
+        assert_eq!((metric(0,64.),metric(1,64.)),(106.,108.));
+        assert_eq!((metric(4,64.),metric(9,64.)),(24.,11.));
+    }
+}
+
 // shell/src/dock.rs layout(): shift_of(rx), with the rest origin at screen center.
 #[no_mangle]
 pub extern "C" fn shift(center:f32,tile:f32)->f32 {

@@ -70,6 +70,16 @@ section = tree.find(ns+"theme")
 section.find(ns+"name").text = "BizGate"
 section.find(ns+"titleLayout").text = "CIML"
 keyboard = tree.find(ns+"keyboard")
+# Let Bız OS handle pointer events on its own desktop surface. Preserve
+# Openbox's Root fallback if the shell has not started.
+for context in tree.findall(ns+"mouse/"+ns+"context"):
+    names = context.get("name","").split()
+    if "Desktop" not in names:
+        continue
+    if len(names)>1:
+        context.set("name"," ".join(n for n in names if n!="Desktop"))
+    else:
+        tree.find(ns+"mouse").remove(context)
 for key, command in {
     "W-space": "dock.py --apps", "W-e": "apps.py files", "W-p": "apps.py photos",
     "W-n": "apps.py notes", "W-a": "apps.py settings", "W-Tab": "shell.py --overview",

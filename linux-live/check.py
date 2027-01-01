@@ -8,6 +8,23 @@ from utilities import Calculator, Editor, Gtk
 from organizer import processes
 from apps import DATA
 import os
+from desktop import Desktop, intersects
+import documents
+import menus
+
+desk = Desktop(None)
+assert desk.cell(0)[2]==desk.w-10
+assert desk.hit(desk.w-63,70)=="home"
+assert intersects(desk.cell(1),(desk.w-120,35,desk.w,270))
+assert not intersects(desk.cell(2),(0,0,60,20))
+from unittest.mock import patch
+with patch.object(documents,"prompt",side_effect=["Test klasörü","İlk.txt","Yeni.txt"]):
+    documents.change(desk,desk.folder,desk.refresh,"folder")
+    documents.change(desk,desk.folder,desk.refresh,"file")
+    documents.change(desk,desk.folder,desk.refresh,"rename",[desk.folder/"İlk.txt"])
+assert (desk.folder/"Test klasörü").is_dir() and (desk.folder/"Yeni.txt").is_file()
+assert len(menus.make(desk,desk.context()).get_children())>=5
+print("Desktop grid, context menu, folder, text file and rename passed",flush=True)
 
 calendar = App("calendar")
 calendar.entry.set_text("Deneme")

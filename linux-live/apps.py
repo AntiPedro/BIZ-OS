@@ -11,6 +11,9 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk, GObject, Pango
 from windows import decorate
 import viewers
+import documents as docs
+import menus
+import os
 from appearance import S, controls
 
 ROOT = Path("/usr/share/biz")
@@ -127,6 +130,28 @@ class App(Gtk.Window):
                                 "Super + N    Notlar\nSuper + A    Sistem Ayarları\n"
                                 "Ctrl + Alt + T    Terminal\nAlt + F4    Kapat"))
 
+    def request(self,value):
+        if self.mode=="settings" and value in self.pages:
+            self.pages[value].clicked()
+        elif self.mode in ("files","photos") and value in ("grid","list","back","forward","find","reload","new"):
+            {"grid":lambda:self.zoom(False),"list":lambda:self.switch_view(True),
+             "back":lambda:self.back(-1),"forward":lambda:self.back(1),
+             "find":self.query.grab_focus,"reload":self.refresh,
+             "new":lambda:docs.change(self,self.path,self.refresh,"folder")}[value]()
+        elif self.mode in ("notes","reminders") and value=="new":
+            self.new_note()
+        elif self.mode=="editor" and value in ("new","save","load"):
+            getattr(self.get_child(),value)()
+        else:
+            path = Path(value)
+            if not path.is_absolute() or not path.resolve().is_relative_to(HOME):
+                return
+            if self.mode=="files" and path.is_dir():
+                self.query.set_text("")
+                self.visit(path)
+            elif self.mode=="editor" and path.is_file():
+                self.get_child().load(path)
+
     def browser(self):
         self.jobs = set()
         self.connect("destroy",viewers.cancel)
@@ -154,8 +179,9 @@ class App(Gtk.Window):
             item.set_alignment(0, .5)
             if path == (HOME if self.mode=="files" else ROOT):
                 item.get_style_context().add_class("chosen")
-        button(self.side, "Çöp Kutusu", lambda: run("pcmanfm", "trash:///"))
-        button(self.side, "Dosya işlemleri", lambda: run("pcmanfm", self.path))
+        if self.mode=="files":
+            button(self.side, "Çöp Sepeti", lambda: run("pcmanfm", "trash:///"))
+            button(self.side, "Dosya işlemleri", lambda: run("pcmanfm", self.path))
         nav = Gtk.Box()
         nav.get_style_context().add_class("capsule")
         self.tools.pack_start(nav,False,False,0)
@@ -195,6 +221,7 @@ class App(Gtk.Window):
         self.grid.set_max_children_per_line(32)
         self.connect("size-allocate", self.fit_grid)
         self.grid.set_activate_on_single_click(False)
+        self.grid.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
         self.grid.connect("child-activated", lambda _, c: self.open_path(c.path))
         self.views = Gtk.Stack()
         self.main.pack_start(self.views, True, True, 0)
@@ -203,6 +230,8 @@ class App(Gtk.Window):
         self.views.add_named(pane, "grid")
         self.model = Gtk.ListStore(str, str, str, str, str, str, GObject.TYPE_INT64, float)
         self.table = Gtk.TreeView(model=self.model)
+        self.table.get_selection().set_mode(Gtk.SelectionMode.MULTIPLE)
+        self.table.set_rubber_banding(True)
         for i, name in enumerate(("Ad", "Boyut", "Tür", "Değiştirilme")):
             renderer = Gtk.CellRendererText(ypad=2,height=S["ROW_H"])
             renderer.set_property("ellipsize",Pango.EllipsizeMode.END)
@@ -232,8 +261,59 @@ class App(Gtk.Window):
         self.views.add_named(pane, "list")
         self.views.show_all()
         self.listing = self.mode == "files"
+        self.table.connect("button-press-event",self.context)
+        self.grid.connect("button-press-event",self.context)
+        self.connect("key-press-event",self.browser_key)
         self.connect("key-press-event", self.preview)
         self.visit(ROOT if self.mode=="photos" else HOME)
+
+    def chosen(self):
+        if self.listing:
+            model,paths = self.table.get_selection().get_selected_rows()
+            return [Path(model[path][4]) for path in paths]
+        return [child.path for child in self.grid.get_selected_children()]
+
+    def browser_key(self,_,event):
+        if self.query.has_focus():
+            return False
+        key = Gdk.keyval_name(event.keyval)
+        picked = self.chosen()
+        if key=="F2" and len(picked)==1:
+            docs.change(self,self.path,self.refresh,"rename",picked)
+        elif key=="Delete" and picked:
+            docs.change(self,self.path,self.refresh,"trash",picked)
+        elif key=="F5":
+            self.refresh()
+        elif key=="N" and event.state & Gdk.ModifierType.CONTROL_MASK:
+            self.request("new")
+        elif key=="f" and event.state & Gdk.ModifierType.CONTROL_MASK:
+            self.query.grab_focus()
+        else:
+            return False
+        return True
+
+    def context(self,widget,event):
+        if event.button!=3 or event.type!=Gdk.EventType.BUTTON_PRESS:
+            return False
+        if self.listing:
+            selection = self.table.get_selection()
+            hit = self.table.get_path_at_pos(int(event.x),int(event.y))
+            if not hit or not selection.path_is_selected(hit[0]):
+                selection.unselect_all()
+                if hit:
+                    selection.select_path(hit[0])
+        else:
+            hit = self.grid.get_child_at_pos(int(event.x),int(event.y))
+            if not hit or not hit.is_selected():
+                self.grid.unselect_all()
+                if hit:
+                    self.grid.select_child(hit)
+        picked = self.chosen()
+        rows = docs.actions(self,self.path,picked,self.refresh,self.open_path)
+        if len(picked)==1:
+            rows.insert(1,("Hızlı Bak",self.quick_look,"Boşluk","view-fullscreen-symbolic"))
+        rows += [None,("Görünüm",[("Simgeler",lambda:self.zoom(False)),("Liste",lambda:self.switch_view(True))])]
+        return menus.popup(self,event,rows)
 
     def switch_view(self, listing):
         self.listing = listing
@@ -242,16 +322,13 @@ class App(Gtk.Window):
     def preview(self, _, event):
         if event.keyval != Gdk.KEY_space or self.query.has_focus():
             return False
-        if self.listing:
-            model, it = self.table.get_selection().get_selected()
-            if it is None:
-                return False
-            path = Path(model[it][4])
-        else:
-            selection = self.grid.get_selected_children()
-            if not selection:
-                return False
-            path = selection[0].path
+        return self.quick_look()
+
+    def quick_look(self):
+        picked = self.chosen()
+        if not picked:
+            return False
+        path = picked[0]
         dialog = Gtk.Dialog(title=path.name, transient_for=self, modal=True)
         dialog.add_button("Kapat", Gtk.ResponseType.CLOSE)
         try:
@@ -301,11 +378,11 @@ class App(Gtk.Window):
     def open_path(self, path):
         if path.is_dir():
             self.visit(path)
-        elif self.mode == "photos":
-            run("ristretto", path)
+        elif self.mode == "photos" or path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
+            self.quick_look()
         else:
             try:
-                Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
+                docs.open_item(path)
             except GLib.Error as exc:
                 self.status.set_text(exc.message)
 
@@ -434,6 +511,7 @@ class App(Gtk.Window):
                 self.status.set_text(str(exc))
 
     def settings(self):
+        self.pages = {}
         panel = column()
         panel.set_border_width(S["PAD"])
         panel.set_spacing(S["GROUP_GAP"])
@@ -490,6 +568,7 @@ class App(Gtk.Window):
                            ("Duvar kâğıdı","preferences-desktop-wallpaper"),("Klavye","input-keyboard"),
                            ("Sistem","computer")]:
             b = button(self.side, name, lambda n=name: page(n))
+            self.pages[name] = b
             b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON))
             b.set_always_show_image(True)
             b.set_alignment(0, .5)
@@ -501,8 +580,11 @@ class App(Gtk.Window):
 
 if __name__ == "__main__":
     import activation
-    endpoint = activation.claim(sys.argv[1])
+    arg = sys.argv[2] if len(sys.argv)>2 else None
+    endpoint = activation.claim(sys.argv[1],b"open:"+os.fsencode(arg) if arg else b"present")
     app = App(sys.argv[1])
-    activation.listen(endpoint,app)
+    activation.listen(endpoint,app,app.request)
     app.show_all()
+    if arg:
+        app.request(arg)
     Gtk.main()

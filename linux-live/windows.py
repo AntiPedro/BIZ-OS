@@ -145,3 +145,16 @@ def decorate(app, tools=None, sidebar=100):
             return True
         return False
     app.connect("key-press-event",shortcut)
+    def context(_,event):
+        if event.button!=3:
+            return False
+        import menus
+        rows = [("Küçült",lambda:shrink(app),"Ctrl+M","window-minimize-symbolic")]
+        if app.get_resizable():
+            rows.append(("Önceki Boyut" if app.is_maximized() else "Büyüt",
+                         app.unmaximize if app.is_maximized() else app.maximize,
+                         "","window-maximize-symbolic"))
+        rows += [None,("Kapat",app.close,"Alt+F4","window-close-symbolic")]
+        return menus.popup(app,event,rows)
+    header.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+    header.connect("button-press-event",context)

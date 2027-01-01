@@ -43,6 +43,9 @@ def behind(widget, frame, box, overlay=False):
         for xid in ids[:ids.index(own)] if own in ids else ids:
             try:
                 win = d.create_resource_object("window", int(xid))
+                kinds = win.get_full_property(d.intern_atom("_NET_WM_WINDOW_TYPE"), X.AnyPropertyType)
+                if kinds and d.intern_atom("_NET_WM_WINDOW_TYPE_DESKTOP") in kinds.value:
+                    continue  # Wallpaper is already the base, don't read the full desktop.
                 if win.get_attributes().map_state != X.IsViewable:
                     continue
                 parent = win.query_tree().parent

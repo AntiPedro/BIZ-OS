@@ -134,8 +134,8 @@ class Editor(Gtk.Box):
         if self.confirm():
             self.set_doc(None, "")
 
-    def load(self):
-        if self.confirm() and (path := self.choose(False)):
+    def load(self,path=None):
+        if self.confirm() and (path := path or self.choose(False)):
             try:
                 if path.stat().st_size > 8388608:
                     raise ValueError("8 MiB metin sınırı")

@@ -47,3 +47,9 @@ dock_material.inc contains the Dock's Material::REGULAR overrides directly
 from shell/src/dock.rs. GTK press, release and grab loss map to the source
 WM_LBUTTONDOWN, WM_LBUTTONUP and WM_CAPTURECHANGED handlers. The same item
 must receive both edges. No simulated travelling light is added to the rim.
+
+mesa_menu.inc reuses the sizing functions of comum/src/ctxmenu.rs (867–954)
+and the cell measurement body of shell/src/mesa.rs (302–306). The Linux
+desktop reads GRID exported by the original cell_rect. XDG and Gio back
+the desktop items. GTK menus, selection events and app routing replace
+the Windows-specific window procedure and shell commands.

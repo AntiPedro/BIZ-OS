@@ -163,18 +163,14 @@ class Dock(Gtk.Window):
             if x <= event.x < x+size and y <= event.y < y+size:
                 if event.button == 3:
                     matches = self.running(i)
-                    self.menu = Gtk.Menu()
+                    import menus
                     actions = [(apps[i][1]+" aç", lambda index=i: self.activate_icon(index))]
                     for w in matches:
                         actions += [(w.get_name(), lambda target=w: shell.show(target)),
                                     ("Kapat", lambda target=w: target.close(Gtk.get_current_event_time()))]
-                    for text, fn in actions:
-                        entry = Gtk.MenuItem(label=text)
-                        entry.connect("activate", lambda _, f=fn: f())
-                        self.menu.append(entry)
-                    self.menu.show_all()
-                    self.menu.popup_at_pointer(event)
-                    return True
+                    actions += [None,("Dock Ayarları…",lambda:subprocess.Popen(
+                        ["python3",str(ROOT/"apps.py"),"settings","Masaüstü ve Dock"]))]
+                    return menus.popup(self,event,actions)
                 self.pressed = i
                 self.queue_draw_area(x,y,size,size)
                 return True
@@ -315,6 +311,13 @@ def launcher():
         subprocess.Popen(args)
         window.destroy()
 
+    def options(widget,event,title,args):
+        if event.button==3:
+            import menus
+            return menus.popup(window,event,[(title+" aç",lambda:launch(widget,args)),
+                ("Uygulamalar",lambda:search.grab_focus())])
+        return False
+
     for i, (_, label, args) in enumerate(apps):
         button = Gtk.Button(label=label)
         button.set_image(Gtk.Image.new_from_pixbuf(icon(i, 72)))
@@ -322,6 +325,7 @@ def launcher():
         button.set_always_show_image(True)
         button.set_relief(Gtk.ReliefStyle.NONE)
         button.connect("clicked", launch, args)
+        button.connect("button-press-event",options,label,args)
         grid.add(button)
 
     for label, cmd in [
@@ -338,6 +342,7 @@ def launcher():
             continue
         button = Gtk.Button(label=label)
         button.connect("clicked", launch, cmd)
+        button.connect("button-press-event",options,label,cmd)
         grid.add(button)
 
     def matches(child):

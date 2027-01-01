@@ -11,6 +11,8 @@ gi.require_version("Wnck", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Wnck, GdkPixbuf, Pango
 from Xlib import display, Xatom
 from glass import Strip, lib
+import documents as docs
+import menus
 
 ROOT = Path("/usr/share/biz")
 HEIGHT = json.loads((ROOT/"layout.json").read_text())["BAR"]
@@ -144,31 +146,42 @@ class Bar(Gtk.Window):
         self.connect("realize", lambda win: reserve(win, top=HEIGHT))
         self.box = Gtk.Box()
         self.add(self.box)
+        self.left,self.right = Gtk.MenuBar(),Gtk.MenuBar()
+        self.box.pack_start(self.left,False,False,6)
+        self.box.pack_end(self.right,False,False,6)
         self.menu = None
         self.active = None
-        self.item("Bız OS", lambda: [
+        logo = self.item("B", lambda: [
             ("Bız OS Hakkında", lambda: run("python3", str(ROOT/"dock.py"), "--about")),
-            ("Uygulamalar", self.launcher),
-            ("Sistem Ayarları", lambda: self.open_app("settings")),
+            None,("Sistem Ayarları…", lambda: self.open_app("settings"),"Super+A"),
+            ("Uygulamalar", self.launcher,"Super+Boşluk"),
+            ("Görevler", lambda: self.open_app("monitor"),"Super+F7"),
+            None,("Pencereler",self.overview,"Super+Tab"),
             ("Oturumu kapat", lambda: run("openbox", "--exit"))])
-        self.title = self.item("Masaüstü", self.window_menu)
-        self.item("Dosya", lambda: [
-            ("Dosyalar", lambda: self.open_app("files")),
-            ("Yeni not", lambda: self.open_app("notes")),
-            ("Ekran görüntüsü", lambda: run("scrot", "-d", "1", str(Path.home()/"Bız-%Y%m%d-%H%M%S.png")))])
-        self.item("Düzen", lambda: [(text, lambda k=key: keypress(k)) for text, key in
-                                    [("Kes", "ctrl+x"), ("Kopyala", "ctrl+c"), ("Yapıştır", "ctrl+v"), ("Tümünü seç", "ctrl+a")]])
+        logo.set_name("bizmark")
+        self.title = self.item("Masaüstü",self.app_menu)
+        self.title.set_name("frontapp")
+        self.item("Dosya",self.file_menu)
+        self.item("Düzen",self.edit_menu)
+        self.item("Görünüm",self.view_menu)
+        self.item("Git",self.places)
         self.item("Pencere", self.window_menu)
         self.item("Yardım", lambda: [("Kısayollar", lambda: self.open_app("help"))])
+        self.item("Arama",lambda:[("Uygulama Ara…",self.launcher,"Super+Boşluk"),
+            ("Dosyalarda Ara…",lambda:docs.launch("files","find"))],True,"system-search-symbolic")
+        self.item("Denetim Merkezi",lambda:[
+            ("Görünüm",lambda:docs.launch("settings","Görünüm"),"","preferences-desktop-theme-symbolic"),
+            ("Masaüstü ve Dock",lambda:docs.launch("settings","Masaüstü ve Dock")),
+            ("Klavye",lambda:docs.launch("settings","Klavye")),
+            ("Sistem Bilgileri",lambda:docs.launch("settings","Sistem"))],True,"preferences-system-symbolic")
         self.clock = self.item("", lambda: [("Takvim", lambda: self.open_app("calendar")),
                                              ("Saat", lambda: self.open_app("clock"))], True)
-        self.item("Ayarlar", lambda: [("Görünüm", lambda: self.open_app("settings")),
-                                       ("Etkinlik", lambda: self.open_app("monitor"))], True)
-        self.item("⌕", lambda: [("Uygulama ara", self.launcher)], True)
         screen.connect("active-window-changed", self.changed)
         self.changed()
         self.tick()
         GLib.timeout_add_seconds(5, self.tick)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event",lambda _,e:menus.popup(self,e,self.view_menu()) if e.button==3 else False)
 
     def glass(self, widget, cr):
         self.strip.draw(cr, 0, 0, self.strip.width, HEIGHT, 0)
@@ -180,11 +193,70 @@ class Bar(Gtk.Window):
     def open_app(self, app):
         run("python3", str(ROOT/"apps.py"), app)
 
+    def overview(self):
+        run("python3",str(ROOT/"shell.py"),"--overview")
+
+    def app_menu(self):
+        if not self.active:
+            return [("Masaüstünü Göster",lambda:screen.toggle_showing_desktop(True)),
+                    ("Dosyalar",lambda:docs.launch("files")),("Masaüstü Ayarları…",
+                     lambda:docs.launch("settings","Masaüstü ve Dock"))]
+        return [("Tüm Pencereler",self.overview,"Super+Tab"),None,
+                ("Küçült",self.active.minimize),
+                ("Kapat",lambda w=self.active:w.close(Gtk.get_current_event_time()),"Alt+F4")]
+
+    def file_menu(self):
+        name = self.title.get_label()
+        rows = []
+        if not self.active:
+            rows = self.desk.context()[:2]+[None]
+        elif name=="Dosyalar":
+            rows = [("Yeni Klasör…",lambda:docs.launch("files","new"),"Ctrl+Shift+N"),None]
+        elif name=="Metin Düzenleyici":
+            rows = [(text,lambda a=action:docs.launch("editor",a),key) for text,action,key in
+                    [("Yeni","new","Ctrl+N"),("Aç…","load","Ctrl+O"),("Kaydet","save","Ctrl+S")]]+[None]
+        return rows+[("Dosyalar",lambda:docs.launch("files"),"Super+E"),
+                     ("Yeni Not",lambda:docs.launch("notes","new")),
+                     ("Yeni Hatırlatıcı",lambda:docs.launch("reminders","new")),None,
+                     ("Ekran Görüntüsü",lambda:run("scrot","-d","1",
+                                               str(self.desk.folder/"Bız-%Y%m%d-%H%M%S.png")))]
+
+    def edit_menu(self):
+        if not self.active:
+            return [("Tümünü Seç",lambda:self.desk.select(set(self.desk.items)),"Ctrl+A"),
+                    ("Seçimi Kaldır",lambda:self.desk.select(set()),"Esc")]
+        term = self.title.get_label()=="Terminal"
+        prefix = "ctrl+shift+" if term else "ctrl+"
+        keys = [("Kopyala","c"),("Yapıştır","v")] if term else [
+            ("Kes","x"),("Kopyala","c"),("Yapıştır","v"),("Tümünü Seç","a")]
+        return [(label,lambda k=prefix+key:keypress(k),prefix.title()+key.upper()) for label,key in keys]
+
+    def view_menu(self):
+        mode = {"Dosyalar":"files","Fotoğraflar":"photos"}.get(self.title.get_label())
+        rows = []
+        if mode:
+            rows = [(label,lambda a=action:docs.launch(mode,a)) for label,action in
+                    [("Simgeler","grid"),("Liste","list"),("Yenile","reload")]]+[None]
+        return rows+[("Masaüstü Simgeleri",self.desk.view_menu()),
+                     ("Duvar Kâğıdı…",lambda:docs.launch("settings","Duvar kâğıdı")),
+                     ("Tüm Pencereler",self.overview,"Super+Tab")]
+
+    def places(self):
+        paths = [("Ev",docs.HOME),("Masaüstü",self.desk.folder)]
+        for name,key in [("Belgeler","DOCUMENTS"),("İndirilenler","DOWNLOAD"),("Resimler","PICTURES")]:
+            p = GLib.get_user_special_dir(getattr(GLib.UserDirectory,"DIRECTORY_"+key))
+            if p and Path(p).is_dir():
+                paths.append((name,Path(p)))
+        return [(n,lambda target=p:docs.launch("files",target)) for n,p in paths]+[
+            None,("Uygulamalar",self.launcher)]
+
     def changed(self, *_):
         self.strip.invalidate()
         win = screen.get_active_window()
         if win and win.is_skip_tasklist():
-            return
+            if win.get_window_type()!=Wnck.WindowType.DESKTOP:
+                return
+            win = None
         self.active = win
         title = "Masaüstü"
         if win:
@@ -208,21 +280,16 @@ class Bar(Gtk.Window):
                       ("Kapat", lambda: w.close(Gtk.get_current_event_time()))]
         return items + [(win.get_name()[:55], lambda target=win: show(target)) for win in windows()]
 
-    def item(self, title, make, right=False):
-        button = Gtk.Button(label=title)
-        button.set_focus_on_click(False)
-        def popup(anchor):
-            self.menu = Gtk.Menu()
-            for label, action in make():
-                entry = Gtk.MenuItem(label=label)
-                entry.connect("activate", lambda _, f=action: f())
-                self.menu.append(entry)
-            self.menu.show_all()
-            self.menu.popup_at_widget(anchor, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
-        button.connect("clicked", popup)
-        pack = self.box.pack_end if right else self.box.pack_start
-        pack(button, False, False, 0)
-        return button
+    def item(self,title,make,right=False,icon=None):
+        entry = Gtk.MenuItem()
+        if icon:
+            entry.add(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.MENU))
+            entry.set_tooltip_text(title)
+        else:
+            entry.set_label(title)
+        entry.set_submenu(menus.make(entry,make))
+        (self.right if right else self.left).append(entry)
+        return entry
 
 
 if __name__ == "__main__":
@@ -231,5 +298,9 @@ if __name__ == "__main__":
     window = overview() if "--overview" in sys.argv else Bar()
     if "--overview" in sys.argv:
         activation.listen(endpoint,window)
+    else:
+        from desktop import Desktop
+        window.desk = Desktop(window)
+        window.desk.show_all()
     window.show_all()
     Gtk.main()

@@ -133,9 +133,45 @@ try:
     time.sleep(2)
     center = (w//2-135,h//2-100,w//2+135,h//2+100)
 
-    def mouse(down):
-        command("input-send-event",events=[{"type":"btn","data":{"button":"left","down":down}}])
+    def mouse(down,button="left"):
+        command("input-send-event",events=[{"type":"btn","data":{"button":button,"down":down}}])
         time.sleep(.06)
+
+    def click(px,py,button="left"):
+        pointer(px,py)
+        time.sleep(.4)
+        mouse(True,button)
+        mouse(False,button)
+        time.sleep(1)
+
+    def expect_change(tag,box,threshold):
+        for _ in range(7):
+            frame = capture(tag)
+            if difference(still,frame,box)>threshold:
+                return
+            time.sleep(1)
+        raise RuntimeError("Missing visual response: "+tag)
+
+    click(w-63,layout["BAR"]+42)
+    expect_change("desktop-selected",(w-111,layout["BAR"]+70,w-14,layout["BAR"]+102),5)
+    pointer(w-170,layout["BAR"]+2)
+    time.sleep(.4)
+    mouse(True)
+    pointer(w-22,layout["BAR"]+207)
+    time.sleep(1)
+    expect_change("desktop-drag",(w-158,layout["BAR"]+28,w-123,layout["BAR"]+186),6)
+    mouse(False)
+    time.sleep(1)
+    expect_change("desktop-multiple",(w-113,layout["BAR"]+178,w-12,layout["BAR"]+210),6)
+    click(w//2,h//2)
+    click(w//2,h//2,"right")
+    expect_change("desktop-menu",(w//2+12,h//2+12,w//2+164,h//2+79),15)
+    key("esc")
+    click(20,layout["BAR"]//2)
+    expect_change("system-menu",(27,44,165,121),15)
+    key("esc")
+    pointer(w//2,h//2)
+    print("Desktop click, drag, multiple selection and menus passed",flush=True)
 
     for clicks, case in [(1,"single"),(2,"double")]:
         pointer(w//2-step//2,y+size//2)
@@ -191,6 +227,15 @@ try:
         else:
             raise RuntimeError("No window for "+title)
         if title == "files":
+            click(w//2-110,h//2,"right")
+            for _ in range(8):
+                opened = capture("files-menu")
+                if difference(after,opened,(w//2-105,h//2+5,w//2+76,h//2+75))>5:
+                    break
+                time.sleep(.5)
+            else:
+                raise RuntimeError("No Finder context menu")
+            key("esc")
             # A CSD inset must not create an opaque Arc frame around the sidebar.
             inset = after.crop((w//2-530, h//2-120, w//2-510, h//2+120))
             if sum(count for count,rgb in inset.getcolors(4800)
