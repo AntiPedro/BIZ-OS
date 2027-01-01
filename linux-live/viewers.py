@@ -16,9 +16,12 @@ def thumbnail(path, size, mtime):
     return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), size, size, True)
 
 
-def decode(app, widget, path, size):
+def decode(app, widget, path, size, height=None):
     def work():
         try:
+            if height is not None:
+                # Large previews must not evict icons or retain full-size photos.
+                return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path),size,height,True)
             return thumbnail(path,size,path.stat().st_mtime_ns)
         except (GLib.Error,OSError):
             return None
@@ -29,6 +32,8 @@ def decode(app, widget, path, size):
             app.jobs.discard(job)
             if not job.cancelled() and job.result():
                 widget.set_from_pixbuf(job.result())
+            elif not job.cancelled():
+                widget.set_from_icon_name("image-missing",Gtk.IconSize.DIALOG)
         return False
     job.add_done_callback(lambda _:GLib.idle_add(finish))
 

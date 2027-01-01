@@ -73,18 +73,48 @@ class Editor(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.win = win
         self.path = None
-        bar = Gtk.Box(spacing=6)
-        bar.set_border_width(8)
+        from glass import lib
+        bar = Gtk.Box(spacing=4)
+        bar.set_border_width(5)
+        bar.set_size_request(-1,int(lib.metric(18,64)))
+        bar.get_style_context().add_class("editorbar")
         self.pack_start(bar, False, False, 0)
-        for name, fn in [("Yeni", self.new), ("Aç", self.load), ("Kaydet", self.save),
-                         ("Farklı kaydet", lambda: self.save(True))]:
-            b = Gtk.Button(label=name)
+        for name, icon,fn in [("Yeni","document-new",self.new),("Aç","document-open",self.load),
+                              ("Kaydet","document-save",self.save),
+                              ("Farklı kaydet","document-save-as",lambda:self.save(True))]:
+            b = Gtk.Button.new_from_icon_name(icon+"-symbolic",Gtk.IconSize.MENU)
+            b.set_tooltip_text(name)
             b.connect("clicked", lambda _, action=fn: action())
             bar.add(b)
         self.status = Gtk.Label(label="Adsız")
-        bar.add(self.status)
+        self.status.set_ellipsize(Pango.EllipsizeMode.END)
+        bar.pack_start(self.status,True,True,6)
         view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        face = Gtk.ComboBoxText()
+        for family in ("Inter","Noto Sans","Monospace"):
+            face.append_text(family)
+        face.set_active(0)
+        face.set_tooltip_text("Görüntüleme yazı tipi · dosya düz metin olarak kaydedilir")
+        bar.add(face)
+        size = Gtk.SpinButton.new_with_range(10,40,1)
+        size.set_value(15)
+        size.set_tooltip_text("Görüntüleme boyutu")
+        bar.add(size)
+        self.font = Gtk.CssProvider()
+        view.get_style_context().add_provider(self.font,Gtk.STYLE_PROVIDER_PRIORITY_USER+3)
+        def typography(*_):
+            self.font.load_from_data(f'textview {{font:{size.get_value_as_int()}px "{face.get_active_text()}";}}'.encode())
+        face.connect("changed",typography)
+        size.connect("value-changed",typography)
+        typography()
+        for icon,align in (("left",Gtk.Justification.LEFT),("center",Gtk.Justification.CENTER),
+                           ("right",Gtk.Justification.RIGHT)):
+            b = Gtk.Button.new_from_icon_name("format-justify-"+icon+"-symbolic",Gtk.IconSize.MENU)
+            b.set_tooltip_text("Görünümde hizala")
+            b.connect("clicked",lambda _,a=align:view.set_justification(a))
+            bar.add(b)
         view.set_left_margin(30)
+        view.set_right_margin(30)
         view.set_top_margin(22)
         pane = Gtk.ScrolledWindow()
         pane.set_size_request(620, 365)

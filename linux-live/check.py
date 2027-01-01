@@ -46,6 +46,9 @@ editor.path = Path.home()/"örnek.txt"
 editor.buf.set_text(text)
 assert editor.save()
 assert editor.path.read_text() == text and not editor.buf.get_modified()
+editor.new()
+editor.load(Path.home()/"örnek.txt")
+assert editor.buf.get_text(*editor.buf.get_bounds(),True)==text
 
 for mode in ("notes", "reminders"):
     note = App(mode)
@@ -54,10 +57,14 @@ for mode in ("notes", "reminders"):
     if mode == "reminders":
         note.toggle()
         assert note.current.path.read_text() == "✓ "+text
+        assert note.counts["done"][0].get_label().endswith("1")
         note.toggle()
         assert note.current.path.read_text() == text
 
 files = App("files")
+files.request(str(desk.folder))
+assert files.path==desk.folder
+files.request(str(Path.home()))
 files.visit(Path("/usr/share/biz"))
 files.back(-1)
 assert files.path == Path.home()

@@ -72,8 +72,9 @@ class App(Gtk.Window):
         self.mode = mode
         self.get_style_context().add_class("gate")
         screen = self.get_screen()
+        self.get_style_context().add_class("app-"+mode)
         w, h = {"photos": (1250,780), "settings": (840,690), "files": (1004,668),
-                "notes": (948,635), "reminders": (850,570)}.get(mode, (880,580))
+                "calendar": (1120,705), "notes": (842,635), "reminders": (940,570)}.get(mode, (880,580))
         self.set_default_size(min(w,screen.get_width()-58), min(h,screen.get_height()-190))
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("destroy", Gtk.main_quit)
@@ -93,7 +94,7 @@ class App(Gtk.Window):
         self.add(row)
         self.side = column()
         self.side.set_spacing(2)
-        sidebar = {"settings": 248, "files": 210, "notes": 202}.get(mode,162)
+        sidebar = {"settings":248,"files":210,"notes":282,"reminders":302,"calendar":218}.get(mode,162)
         self.side.set_size_request(sidebar, -1)
         self.side.get_style_context().add_class("side")
         row.pack_start(self.side, False, False, 0)
@@ -101,7 +102,9 @@ class App(Gtk.Window):
         self.main.set_border_width(0 if mode in ("files","settings","photos") else 9)
         row.pack_start(self.main, True, True, 0)
         self.tools = Gtk.Box(spacing=6)
-        self.tools.set_size_request(-1, LAYOUT["PHOTO_HEADER"] if mode=="photos" else S["BTN"]+12)
+        tool_h = {"photos":LAYOUT["PHOTO_HEADER"],"notes":int(menus.lib.metric(14,64)),
+                  "reminders":int(menus.lib.metric(14,64))}
+        self.tools.set_size_request(-1,tool_h.get(mode,S["BTN"]+12))
         decorate(self, self.tools, sidebar)
         self.heading = label(NAMES[mode])
         self.heading.get_style_context().add_class("heading")
@@ -324,17 +327,41 @@ class App(Gtk.Window):
             return False
         return self.quick_look()
 
-    def quick_look(self):
-        picked = self.chosen()
-        if not picked:
-            return False
-        path = picked[0]
-        dialog = Gtk.Dialog(title=path.name, transient_for=self, modal=True)
-        dialog.add_button("Kapat", Gtk.ResponseType.CLOSE)
+    def quick_look(self,path=None):
+        if path is None:
+            picked = self.chosen()
+            if not picked:
+                return False
+            path = picked[0]
+        dialog = Gtk.Window(title=path.name,transient_for=self,modal=True,destroy_with_parent=True)
+        dialog.get_style_context().add_class("gate")
+        dialog.mode = "preview"
+        tools = Gtk.Box(spacing=5)
+        caption = Gtk.Label(label=path.name)
+        caption.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        caption.set_max_width_chars(32)
+        tools.add(caption)
+        decorate(dialog,tools)
+        dialog.connect("key-press-event",lambda _,e:dialog.close() if e.keyval in (Gdk.KEY_Escape,Gdk.KEY_space) else False)
         try:
             if path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
-                widget = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                    str(path), min(960,self.get_screen().get_width()-100), min(630,self.get_screen().get_height()-160), True))
+                widget = Gtk.ScrolledWindow()
+                image = Gtk.Image()
+                widget.add(image)
+                dialog.jobs = set()
+                dialog.connect("destroy",viewers.cancel)
+                span = min(1040,self.get_screen().get_width()-80)
+                height = min(680,self.get_screen().get_height()-170)
+                dialog.set_default_size(span,height)
+                dialog.scale = span
+                def zoom(amount):
+                    dialog.scale = max(200,min(2400,dialog.scale+amount)) if amount else span
+                    viewers.cancel(dialog)
+                    viewers.decode(dialog,image,path,dialog.scale,round(height*dialog.scale/span))
+                button(tools,"−",lambda:zoom(-240))
+                button(tools,"Sığdır",lambda:zoom(0))
+                button(tools,"+",lambda:zoom(240))
+                zoom(0)
             elif path.is_file():
                 with path.open("rb") as f:
                     content = f.read(4096)
@@ -345,10 +372,8 @@ class App(Gtk.Window):
                 widget = label(str(path))
         except (OSError, GLib.Error) as err:
             widget = label(str(err))
-        dialog.get_content_area().add(widget)
+        dialog.add(widget)
         dialog.show_all()
-        dialog.run()
-        dialog.destroy()
         return True
 
     def fit_grid(self, *_):
@@ -379,7 +404,7 @@ class App(Gtk.Window):
         if path.is_dir():
             self.visit(path)
         elif self.mode == "photos" or path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
-            self.quick_look()
+            self.quick_look(path)
         else:
             try:
                 docs.open_item(path)
@@ -455,45 +480,138 @@ class App(Gtk.Window):
         self.store = DATA/self.mode
         self.store.mkdir(exist_ok=True)
         self.current = None
+        self.filter_mode = "all"
         self.list = Gtk.ListBox()
+        self.search = Gtk.SearchEntry(placeholder_text="Ara",width_chars=12)
+        self.tools.pack_end(self.search,False,False,0)
+        self.search.connect("search-changed",lambda *_:self.list.invalidate_filter())
+        self.list.set_filter_func(lambda row:self.search.get_text().casefold() in row.content.casefold()
+                and (self.filter_mode=="all" or
+                     (self.filter_mode=="done")==row.content.startswith("✓ ")))
+        self.counts = {}
+        if self.mode=="reminders":
+            cards = Gtk.Grid(column_homogeneous=True,column_spacing=6,row_spacing=6)
+            for i,(key,title) in enumerate([("open","Bekleyen"),("done","Tamamlanan"),("all","Tümü")]):
+                tab = Gtk.Button(label=title)
+                tab.set_name("filter-"+key)
+                tab.set_size_request(-1,int(menus.lib.metric(16,64)))
+                tab.connect("clicked",lambda _,k=key:self.filter_notes(k))
+                self.counts[key] = (tab,title)
+                cards.attach(tab,i%2,i//2,1,1)
+            self.side.add(cards)
+        self.section = label("")
+        self.section.get_style_context().add_class("section")
+        self.side.add(self.section)
         scroll(self.side, self.list)
+        self.stamp = Gtk.Label()
+        self.stamp.get_style_context().add_class("modified")
+        self.main.add(self.stamp)
         self.text = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        self.text.set_left_margin(12)
+        self.text.set_left_margin(int(menus.lib.metric(17,64)))
+        self.text.set_right_margin(20)
         self.text.set_top_margin(10)
         scroll(self.main, self.text)
         self.buffer = self.text.get_buffer()
         self.buffer.connect("changed", self.save)
         self.list.connect("row-activated", lambda _, row: self.select(row))
-        button(self.tools, "Yeni", self.new_note)
+        button(self.tools, "+", self.new_note).set_tooltip_text("Yeni")
         if self.mode == "reminders":
             button(self.tools, "Tamamlandı", self.toggle)
-        for path in sorted(self.store.glob("*.txt")):
+        for path in sorted(self.store.glob("*.txt"),reverse=True):
             self.add_row(path)
         if self.list.get_children():
             self.select(self.list.get_children()[0])
         else:
             self.new_note()
 
+    def filter_notes(self,key):
+        self.filter_mode = key
+        self.list.invalidate_filter()
+        first = next((r for r in self.list.get_children() if r.get_child_visible()),None)
+        if first:
+            self.select(first)
+        else:
+            self.current = None
+            self.buffer.set_text("")
+            self.stamp.set_text("Bu görünümde kayıt yok")
+            self.text.set_editable(False)
+
     def toggle(self):
+        if self.current is None:
+            return
         value = self.buffer.get_text(*self.buffer.get_bounds(), True)
         self.buffer.set_text(value[2:] if value.startswith("✓ ") else "✓ "+value)
+        if self.filter_mode!="all":
+            self.filter_notes(self.filter_mode)
+
+    def summary(self,row,text):
+        row.content = text
+        title,_,body = text.strip().partition("\n")
+        row.title.set_text(title[:80] or "Adsız")
+        when = datetime.fromtimestamp(row.path.stat().st_mtime)
+        row.detail.set_text(when.strftime("%d %b  %H:%M")+"   "+(body.strip().split("\n")[0][:60] or ""))
+        row.changed()
+        rows = self.list.get_children()
+        self.section.set_text(f"{len(rows)} kayıt")
+        if self.counts:
+            done = sum(r.content.startswith("✓ ") for r in rows)
+            for key,n in (("done",done),("open",len(rows)-done),("all",len(rows))):
+                tab,name = self.counts[key]
+                tab.set_label(f"{name}  {n}")
+
+    def note_menu(self,row,event):
+        if event.button!=3:
+            return False
+        self.select(row)
+        def duplicate():
+            text = row.content
+            self.new_note()
+            self.buffer.set_text(text)
+        def trash():
+            Gio.File.new_for_path(str(row.path)).trash(None)
+            row.destroy()
+            if self.list.get_children():
+                first = self.list.get_children()[0]
+                self.select(first)
+                self.summary(first,first.content)
+            else:
+                self.new_note()
+        return menus.popup(self,event,[("Yeni",self.new_note),("Çoğalt",duplicate),
+                         None,("Çöp Sepetine Taşı",lambda:docs.guard(self,trash))])
 
     def add_row(self, path):
         row = Gtk.ListBoxRow()
         row.path = path
-        row.add(label(path.read_text()[:15] or "Yeni"))
+        row.content = path.read_text()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
+        row.title = Gtk.Label(xalign=0)
+        row.detail = Gtk.Label(xalign=0)
+        for item,style in ((row.title,"subject"),(row.detail,"excerpt")):
+            item.set_max_width_chars(24)
+            item.set_ellipsize(Pango.EllipsizeMode.END)
+            item.get_style_context().add_class(style)
+            box.add(item)
+        row.set_size_request(-1,int(menus.lib.metric(13,64)))
+        row.add(box)
+        row.connect("button-press-event",self.note_menu)
         self.list.add(row)
+        self.summary(row,row.content)
         row.show_all()
         return row
 
     def new_note(self):
+        self.search.set_text("")
+        self.filter_mode = "all"
+        self.list.invalidate_filter()
         path = self.store/f"{time.time_ns()}.txt"
         path.touch(exist_ok=False)
         self.select(self.add_row(path))
 
     def select(self, row):
         self.current = None
+        self.text.set_editable(True)
         self.buffer.set_text(row.path.read_text())
+        self.stamp.set_text(datetime.fromtimestamp(row.path.stat().st_mtime).strftime("%d %B %Y  %H:%M"))
         self.current = row
         self.list.select_row(row)
         self.text.grab_focus()
@@ -505,7 +623,7 @@ class App(Gtk.Window):
                 tmp = self.current.path.with_suffix(".tmp")
                 tmp.write_text(value)
                 tmp.replace(self.current.path)
-                self.current.get_child().set_text(value[:15] or "Yeni")
+                self.summary(self.current,value)
                 self.status.set_text("Canlı oturuma kaydedildi")
             except OSError as exc:
                 self.status.set_text(str(exc))

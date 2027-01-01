@@ -11,10 +11,10 @@ Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca
 | shell/menubar | BAR yüksekliği. Dosya ve pencere menüleri, X11 kısayolları. Uygulamaların kendi tüm menülerini dışa aktarmıyor |
 | janelas | LIGHTS paletinden Openbox başlık düğmeleri ve maskeler. GTK istemci dekorasyonları ayrı stil kullanır. GTK4 ve özel başlık çubukları aynı olmayabilir |
 | fotos | PHOTO_GRID sütunları ve PHOTO_HEADER yüksekliği. Yerel dizin görünümü, küçük resimler ve Ristretto önizlemesi |
-| terminal, calculadora | TERM ve KEYS tabloları. Xfce Terminal (VTE) ile Bash ve dört işlem. Bilimsel hesaplama yok |
+| terminal, calculadora | TERM ve KEYS tabloları. GTK içinde VTE ile Bash ve dört işlem. Bilimsel hesaplama yok |
 | finder, ajustes | GTK gezinme, arama, klasörler ve ayarlar. Dosya yönetiminin kalan işlemleri PCManFM ile yapılır |
 | notas, lembretes, textedit | UTF-8 metin, oturumluk notlar ve işaretlenebilir liste. Zamanlanmış bildirim yok |
-| relogio, calendario, musica, quicktime | Saat, GTK takvimi ve yerel medya seçimi. Alarm ve takvim için GNOME, oynatma için mpv |
+| relogio, calendario, musica, quicktime | Saat, aylık takvim, etkinlik kaydı ve yerel medya seçimi. Alarm için GNOME, oynatma için mpv |
 | safari, preview, monitor, arquivador | Firefox ESR (canlı oturuma özel userChrome), Ristretto, Evince, /proc tabanlı Görevler ve File Roller |
 | contatos, mapas, clima, photobooth | GNOME ve Cheese uygulamaları. Çevrimiçi içerik ve kamera çevrimdışı, USB kapalı VM'de kullanılamaz |
 | appstore, timemachine | Synaptic ve Déjà Dup bağımsız araçlar. Paket kurulumu ve kalıcı yedekleme bu canlı ISO'nun test kapsamına girmez |
@@ -31,6 +31,18 @@ ve FADE tablolarıyla pencereyi küçültür. Geri yükleme anlıktır.
 Super + Tab, Mission Control düzen tablosuyla oturum pencerelerini gruplar.
 Önizlemeler tek karedir. Küçültülmüş pencereler simgeyle temsil edilir.
 Baker Beach ve strait mevcut Bız OS görselleridir. Klasördeki her varlığın yeniden dağıtım izni varsayılmadı.
+
+## Masaüstü ve menüler
+
+Masaüstü canlı oturumdaki XDG klasörünü izler. Ev, Uygulamalar ve Çöp Sepeti
+kısayolları dosyaların yanındadır. Ctrl ile tıklama veya sürükleme birden
+fazla öğe seçer. Sağ tık menüsü seçim ve klasöre göre değişir. Dosyalar
+ve Fotoğraflar liste ve simge görünümünde aynı menüleri kullanır. F2 ad
+değiştirir, Delete çöp sepetine taşır. Değişiklikler oturumla sınırlıdır.
+
+Notlar ve Hatırlatıcılar arama ve listeden seçim sunar. Takvim bir gün
+üzerinde sağ tıkla etkinlik girişi açar. Metin Düzenleyici düz metin kaydeder.
+Yazı tipi ve hizalama yalnızca ekrandaki görünümü değiştirir.
 
 ## Kontrol
 

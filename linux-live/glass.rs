@@ -12,6 +12,9 @@ mod mesa {
     fn tahoe()->bool { true }
     fn system1()->bool { false }
     fn sequoia()->bool { false }
+    fn mac26()->bool { true }
+    fn show_folder_line()->bool { false }
+    include!("../third_party/GoldenGate/app_geometry.inc");
     #[derive(Default)]
     struct Medidas { icon:f32, texto:f32, label_h:f32, cell_w:f32, cell_h:f32 }
     include!("../third_party/GoldenGate/mesa_menu.inc");
@@ -20,7 +23,8 @@ mod mesa {
         let mut m=Medidas::default();
         measure(&mut m,icon.clamp(16.,128.),12.,0.);
         [m.cell_w,m.cell_h,m.texto,m.label_h,item_h(),sep_h(),pad_y(),inset(),
-            hot_r(),card_r(),MIN_W,FONT_SZ,icon_cx()].get(index).copied().unwrap_or(0.)
+            hot_r(),card_r(),MIN_W,FONT_SZ,icon_cx(),row_h(),TOOLBAR_H,WEEKHEAD,ROW2,PADX,G_TITLE]
+            .get(index).copied().unwrap_or(0.)
     }
     #[test]
     fn golden_defaults(){

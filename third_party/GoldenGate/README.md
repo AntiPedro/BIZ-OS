@@ -53,3 +53,9 @@ and the cell measurement body of shell/src/mesa.rs (302–306). The Linux
 desktop reads GRID exported by the original cell_rect. XDG and Gio back
 the desktop items. GTK menus, selection events and app routing replace
 the Windows-specific window procedure and shell commands.
+
+app_geometry.inc includes the supplied apps/notas/src/main.rs list row
+calculation and constants from notas, calendario, lembretes and textedit.
+The GTK calendar, notes list, reminders cards and plain text editor consume
+these metrics through libglass. The editor's font and alignment are view
+preferences only. Documents stay UTF-8 plain text.

@@ -5,6 +5,8 @@ from collections import deque
 from datetime import date
 from pathlib import Path
 from gi.repository import Gtk, GLib
+from glass import lib
+import menus
 
 
 def agenda(app, data, button, label, clear, scroll):
@@ -18,7 +20,12 @@ def agenda(app, data, button, label, clear, scroll):
     app.side.add(entry)
     events = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
     scroll(app.side,events)
-    grid = Gtk.Grid(column_homogeneous=True,row_homogeneous=True,column_spacing=2,row_spacing=2)
+    month = Gtk.Box(spacing=6)
+    heading = label("")
+    heading.get_style_context().add_class("month")
+    month.pack_start(heading,True,True,8)
+    app.main.add(month)
+    grid = Gtk.Grid(column_homogeneous=True,row_homogeneous=False,column_spacing=1,row_spacing=1)
     app.main.pack_start(grid,True,True,0)
 
     def path(day):
@@ -42,7 +49,7 @@ def agenda(app, data, button, label, clear, scroll):
 
     def show(day):
         app.date = day
-        app.heading.set_text(day.strftime("%B %Y"))
+        heading.set_markup("<b>"+day.strftime("%B")+"</b> "+day.strftime("%Y"))
         selected.set_text(day.strftime("%d %B · %A"))
         clear(grid)
         clear(events)
@@ -55,18 +62,39 @@ def agenda(app, data, button, label, clear, scroll):
         app.status.set_text(f"{len(items)} etkinlik · Canlı oturum")
         for i,title in enumerate(("Pzt","Sal","Çar","Per","Cum","Cmt","Paz")):
             head = label(title)
-            head.set_size_request(-1,30)
+            head.set_xalign(.94)
+            head.set_size_request(-1,int(lib.metric(15,64)))
             grid.attach(head,i,0,1,1)
         for y,week in enumerate(calendar.Calendar().monthdatescalendar(day.year,day.month),1):
             for x,d in enumerate(week):
                 p = path(d)
-                cell = Gtk.Button(label=str(d.day)+("  •" if p.exists() and p.stat().st_size else ""))
+                cell = Gtk.Button()
+                cell.set_vexpand(True)
+                content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
+                number = Gtk.Label(label=str(d.day))
+                number.set_halign(Gtk.Align.END)
+                if d==date.today():
+                    number.get_style_context().add_class("today")
+                content.add(number)
+                if p.exists() and p.stat().st_size:
+                    note = Gtk.Label(label=p.read_text().splitlines()[0][:12],xalign=0)
+                    note.get_style_context().add_class("event")
+                    content.add(note)
+                cell.add(content)
                 cell.get_style_context().add_class("day")
                 if d == day:
                     cell.get_style_context().add_class("chosen")
                 elif d.month != day.month:
                     cell.set_opacity(.45)
                 cell.connect("clicked",lambda _,v=d: show(v))
+                def context(widget,event,v=d):
+                    if event.button!=3:
+                        return False
+                    def create():
+                        show(v)
+                        entry.grab_focus()
+                    return menus.popup(app,event,[("Etkinlik Ekle…",create),("Bugün",lambda:show(date.today()))])
+                cell.connect("button-press-event",context)
                 grid.attach(cell,x,y,1,1)
         events.show_all()
         grid.show_all()
@@ -81,9 +109,10 @@ def agenda(app, data, button, label, clear, scroll):
             save(lines()+[entry.get_text().strip()])
 
     entry.connect("activate",add)
-    button(app.tools,"‹",lambda:move(-1))
-    button(app.tools,"Bugün",lambda:show(date.today()))
-    button(app.tools,"›",lambda:move(1))
+    button(app.tools,"+",entry.grab_focus)
+    button(month,"‹",lambda:move(-1))
+    button(month,"Bugün",lambda:show(date.today()))
+    button(month,"›",lambda:move(1))
     app.entry = entry
     show(app.date)
 
