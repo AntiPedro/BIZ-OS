@@ -52,6 +52,15 @@ for _ in range(100):
         break
     Gtk.main_iteration_do(False)
 assert len(photos.grid.get_children()) >= 2
+deadline = time.monotonic()+8
+while photos.jobs and time.monotonic()<deadline:
+    Gtk.main_iteration_do(False)
+    time.sleep(.005)
+assert not photos.jobs
+for child in photos.grid.get_children():
+    picture = child.get_child().get_children()[0]
+    assert picture.get_storage_type()==Gtk.ImageType.PIXBUF
+assert len(App("settings").side.get_children())>=5
 # Exercise the installed entry point, not just the embedded widget.
 for mode in ("calc", "editor", "clock", "calendar", "monitor", "media", "terminal"):
     process = subprocess.Popen([sys.executable, str(ROOT/"apps.py"), mode])
@@ -64,6 +73,12 @@ for mode in ("calc", "editor", "clock", "calendar", "monitor", "media", "termina
             if any(subprocess.check_output(["xdotool", "getwindowname", xid], text=True).strip()
                    == "Bız OS · "+NAMES[mode] for xid in result.stdout.split()):
                 print("Mapped:", mode, flush=True)
+                if mode=="calc":
+                    repeat = subprocess.Popen([sys.executable,str(ROOT/"apps.py"),mode])
+                    assert repeat.wait(timeout=5)==0 and process.poll() is None
+                    assert len(subprocess.check_output(["xdotool","search","--onlyvisible","--name",
+                        "^Bız OS · "+NAMES[mode]+"$"],text=True).splitlines())==1
+                    print("Repeated activation kept one calculator",flush=True)
                 break
             time.sleep(.1)
         else:

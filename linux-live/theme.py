@@ -5,6 +5,17 @@ import xml.etree.ElementTree as ET
 
 root = Path("/usr/share/biz")
 layout = json.loads((root / "layout.json").read_text())
+# Decode the bundled wallpapers once in CI. Avoid blocking the first window
+# paint on multi-megapixel PNG / JPEG decompression in a software guest.
+from PIL import Image, ImageOps
+cache = root/"previews"
+cache.mkdir(exist_ok=True)
+for name in ("strait.png","baker-beach.jpg"):
+    with Image.open(root/name) as src:
+        rgb = src.convert("RGB")
+        ImageOps.fit(rgb,(1920,1080),method=Image.Resampling.LANCZOS).save(cache/(name+".ppm"))
+        rgb.thumbnail((420,420),Image.Resampling.LANCZOS)
+        rgb.save(cache/(name+".png"))
 base = Path("/etc/skel/.config")
 launcher = Path("/usr/local/bin/biz-terminal")
 launcher.parent.mkdir(exist_ok=True, parents=True)

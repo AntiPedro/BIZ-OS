@@ -15,6 +15,9 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk
 import shell
 from glass import Strip, lib
+import activation
+
+endpoint = activation.claim(next((k for k in ("--apps","--stats","--about") if k in sys.argv),"dock"))
 
 ROOT = Path("/usr/share/biz")
 layout = json.loads((ROOT / "layout.json").read_text())
@@ -40,6 +43,11 @@ images = [GdkPixbuf.Pixbuf.new_from_file(str(ROOT / "tahoe" / (a[0]+".png"))) fo
 @lru_cache(maxsize=192)
 def icon(i, size):
     return images[i].scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+
+
+@lru_cache(maxsize=384)
+def sprite(i,size):
+    return Gdk.cairo_surface_create_from_pixbuf(icon(i,size),1,None)
 
 
 class Dock(Gtk.Window):
@@ -71,7 +79,13 @@ class Dock(Gtk.Window):
         self.hover = None
         self.boxes = []
         self.sizes = [float(self.tile)] * len(apps)
+        self.centers = [self.width/2+(i-(len(apps)-1)/2)*self.step for i in range(len(apps))]
+        self.positions = self.centers.copy()
+        self.span = len(apps)*self.step+2*self.pad
+        self.shape = None
         self.bounce = {}
+        self.pending = {}
+        self.last_click = {}
         self.connect("realize", lambda win: shell.reserve(win, bottom=self.tile+self.top+self.bottom+self.margin))
         for signal in ("window-opened", "window-closed", "active-window-changed"):
             shell.screen.connect(signal, self.refresh_windows)
@@ -88,6 +102,8 @@ class Dock(Gtk.Window):
         self.texture.invalidate()
         current = shell.windows()
         self.indicators = {i for i in range(len(apps)) if self.running(i, current)}
+        for i in self.indicators:
+            self.pending.pop(i,None)
         self.queue_draw()
 
     def animate(self):
@@ -119,15 +135,32 @@ class Dock(Gtk.Window):
             return []
         return [w for w in current if args[0].split("-esr")[0] in (w.get_class_group_name() or "").lower()]
 
+    def activate_icon(self, i):
+        now = time.monotonic()
+        if now-self.last_click.get(i,-10)<.45:
+            return
+        self.last_click[i] = now
+        matches = self.running(i)
+        if matches:
+            shell.show(matches[-1])
+            return
+        if i in self.pending:
+            process, started = self.pending[i]
+            if process.poll() is None and now-started < 12:
+                return
+        self.pending[i] = subprocess.Popen(apps[i][2]),now
+        self.bounce[i] = now
+        self.animate()
+
     def click(self, _, event):
-        if event.button not in (1, 3):
+        if event.type != Gdk.EventType.BUTTON_PRESS or event.button not in (1, 3):
             return
         for i, (x, y, size) in enumerate(self.boxes):
             if x <= event.x < x+size and y <= event.y < y+size:
                 matches = self.running(i)
                 if event.button == 3:
                     self.menu = Gtk.Menu()
-                    actions = [(apps[i][1]+" aç", lambda: subprocess.Popen(apps[i][2]))]
+                    actions = [(apps[i][1]+" aç", lambda index=i: self.activate_icon(index))]
                     for w in matches:
                         actions += [(w.get_name(), lambda target=w: shell.show(target)),
                                     ("Kapat", lambda target=w: target.close(Gtk.get_current_event_time()))]
@@ -138,13 +171,8 @@ class Dock(Gtk.Window):
                     self.menu.show_all()
                     self.menu.popup_at_pointer(event)
                     break
-                if matches:
-                    shell.show(matches[-1])
-                else:
-                    subprocess.Popen(apps[i][2])
-                self.bounce[i] = time.monotonic()
-                self.animate()
-                break
+                self.activate_icon(i)
+                return True
 
     def frame(self, _, clock):
         now = clock.get_frame_time()
@@ -154,8 +182,12 @@ class Dock(Gtk.Window):
         self.last_frame = now
         moving = lib.advance(-1 if self.hover is None else self.hover, self.pointer_y, elapsed)
         gain = min(self.gain, (self.width-len(apps)*self.step-2*self.pad-4)/(4*self.tile))
-        for i, size in enumerate(self.sizes):
-            center = self.width/2 + (i-(len(apps)-1)/2)*self.step
+        gain = max(0,gain)
+        rest = len(apps)*self.step
+        sl,sr = [gain*lib.shift((self.width+sign*rest)/2,self.tile) for sign in (-1,1)]
+        self.span = rest+2*self.pad+sr-sl
+        for i, center in enumerate(self.centers):
+            self.positions[i] = center+gain*lib.shift(center,self.tile)-(sl+sr)/2
             self.sizes[i] = self.tile*(1 + max(0, gain)*lib.zoom(center, self.tile))
         span = min(self.width, (len(apps)+3)*self.step+2*self.pad+12)
         self.queue_draw_area((self.width-span)//2, 0, span, self.height)
@@ -175,8 +207,7 @@ class Dock(Gtk.Window):
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
-        gap = self.step-self.tile
-        width = sum(self.sizes)+gap*len(apps)+2*self.pad
+        width = self.span
         left = (self.width-width)/2
         base = self.height-self.margin
         top = base-self.tile-self.top-self.bottom
@@ -202,27 +233,32 @@ class Dock(Gtk.Window):
                 highlight.add_color_stop_rgba(t/100,1,1,1,.75*layout["FALLOFF"][t]/255)
             cr.set_source(highlight)
         cr.stroke()
-        x = left+self.pad+gap/2
         self.boxes = []
-        region = cairo.Region(cairo.RectangleInt(int(left), int(top), math.ceil(width), base-top))
+        stamp = time.monotonic()
         for i, value in enumerate(self.sizes):
             size = round(value)
-            t = int((time.monotonic()-self.bounce.get(i, -1))*100)
+            x = round(self.positions[i]-size/2)
+            t = int((stamp-self.bounce.get(i, -1))*100)
             if t >= 62:
                 self.bounce.pop(i, None)
                 t = 0
             y = base-self.bottom-size-round(self.tile*.38*layout["HOP"][t]/256)
             self.boxes.append((round(x), y, size))
-            region.union(cairo.RectangleInt(round(x), y, size, size))
-            Gdk.cairo_set_source_pixbuf(cr, icon(i, size), round(x), y)
+            cr.set_source_surface(sprite(i,size),x,y)
             cr.rectangle(round(x), y, size, size)
             cr.fill()
             if i in self.indicators:
                 cr.set_source_rgba(1, 1, 1, .95)
                 cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)
                 cr.fill()
-            x += value+gap
-        self.get_window().input_shape_combine_region(region, 0, 0)
+        # Keep the hit area still while the icons animate beneath the pointer.
+        expanded = self.hover is not None
+        if expanded != self.shape:
+            self.shape = expanded
+            extent = min(self.width,len(apps)*self.step+2*self.pad+(2*self.tile if expanded else 0))
+            start = max(0,top-(self.tile*2//3 if expanded else 0))
+            region = cairo.Region(cairo.RectangleInt((self.width-extent)//2,start,extent,base-start))
+            self.get_window().input_shape_combine_region(region,0,0)
         return True
 
 
@@ -301,6 +337,7 @@ def launcher():
 if "--stats" in sys.argv:
     path = Path.home()/".cache/biz-frames"
     dialog = Gtk.MessageDialog(text="Bız OS · Dock", buttons=Gtk.ButtonsType.CLOSE)
+    activation.listen(endpoint,dialog)
     dialog.format_secondary_text(path.read_text() if path.is_file() else "Önce imleci Dock üzerinde hareket ettirin.")
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.run()
@@ -309,6 +346,7 @@ if "--stats" in sys.argv:
 
 if "--about" in sys.argv:
     about = Gtk.AboutDialog()
+    activation.listen(endpoint,about)
     about.set_program_name("Bız OS")
     about.set_version("Linux Live")
     about.set_comments("Debian 13 tabanlı canlı masaüstü\nOpenbox · GTK · Golden Gate")
@@ -318,5 +356,7 @@ if "--about" in sys.argv:
     sys.exit(0)
 
 surface = launcher() if "--apps" in sys.argv else Dock()
+if "--apps" in sys.argv:
+    activation.listen(endpoint,surface)
 surface.show_all()
 Gtk.main()

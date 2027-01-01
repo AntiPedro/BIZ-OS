@@ -8,6 +8,11 @@ from gi.repository import GdkX11
 
 @lru_cache(maxsize=1)
 def wallpaper(path, size):
+    raw = path.parent/"previews"/(path.name+".ppm")
+    if size==(1920,1080) and raw.is_file():
+        with Image.open(raw) as cached:
+            cached.load()
+            return cached
     with Image.open(path) as image:
         image.draft("RGB", size)
         return ImageOps.fit(image.convert("RGB"), size, method=Image.Resampling.BILINEAR)

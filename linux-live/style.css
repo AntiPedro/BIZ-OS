@@ -64,3 +64,29 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .gate .side .section {color:#dadade;}
 .gate button.day {background:#28282b;border-radius:8px;}
 .gate button.day:hover {background:#49494d;}
+/* Continuous Golden Gate rail. Only interactive groups carry a bright rim. */
+#gate-title.liquid {min-height:40px;padding:2px 12px;box-shadow:none;color:#f5f5f7;}
+#gate-title .heading {font:600 10pt "Noto Sans";color:#fafafb;}
+#gate-title .capsule, #gate-title entry {
+  min-height:28px;border:1px solid rgba(255,255,255,.11);border-radius:20px;
+  background:rgba(255,255,255,.055);box-shadow:0 2px 4px rgba(0,0,0,.23);padding:2px 4px;
+}
+#gate-title .capsule button {
+  margin:0;padding:0 7px;min-width:16px;min-height:26px;color:#ccc;
+  border-radius:16px;background:transparent;box-shadow:none;
+}
+#gate-title .capsule button.selected, #gate-title .capsule button:hover {
+  background:rgba(255,255,255,.16);color:white;
+}
+.gate .side.liquid {padding:6px 8px;}
+.gate .side.liquid button {padding:2px 8px;min-height:23px;border-radius:6px;}
+.gate .side.liquid button label {font-size:10pt;}
+.gate .side.liquid .section {padding:6px 8px 2px;color:#98989e;font-size:8pt;}
+.gate treeview {font-size:9pt;}
+.gate treeview header button {padding:1px 8px;min-height:21px;background:#202021;}
+.gate .card button {border-radius:9px;}
+.gate .card scale trough {min-height:5px;background:#55555b;border-radius:4px;}
+.gate .card scale slider {min-width:19px;min-height:19px;background:#efeff1;border-radius:50%;}
+#bar {background:rgba(20,22,26,.06);}
+#bar button {font:500 10pt "Noto Sans";padding:0 8px;}
+#bar button:first-child {font-weight:bold;}

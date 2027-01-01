@@ -1,9 +1,14 @@
 """Read only the generated numeric arrays, never execute source text."""
 import json
+import re
 import sys
 from pathlib import Path
 
 tables = {}
+source = (Path(__file__).resolve().parents[1]/"third_party/GoldenGate/shell_geometry.inc").read_text()
+tables["SHELL"] = {k:int(v) for k,v in re.findall(r"const (\w+): f32 = (\d+)\.0;",source)}
+tables["COLORS"] = re.findall(r"0x([0-9A-F]{6})",source)
+assert len(tables["COLORS"])==9 and tables["SHELL"]["ROW_H"]==24
 for line in Path(sys.argv[1]).read_text().splitlines():
     name = line.split(":")[0].split()[-1:]
     if name in (["PHOTO_GRID"], ["KEYS"], ["TERM"], ["STRIPS"], ["FADE"], ["OVERVIEW"]):

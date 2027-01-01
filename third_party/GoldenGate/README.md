@@ -36,3 +36,9 @@ rust-teste/comum/src/liquido.rs lines 1018–1115 in a separate impl. The CPU
 adapter uses the lensf, side and pinch formulas in liquido_gpu.rs with a
 three-channel approximation for dispersion. REGULAR, THICK and CLEAR are
 used in the shell. LENS and BLOB variants are exposed for interactive controls.
+
+shell_geometry.inc carries the supplied shell/src/dock.rs mag_integral and
+mag_falloff functions, apps/finder/src/main.rs accent palette, finder/src/base.rs
+list metrics and ajustes/src/main.rs spacing. The Linux adapter applies the
+integrated displacement around the center of a fixed set of launchers. The
+layout exporter reads the numeric constants without executing scripts.

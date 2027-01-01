@@ -13,7 +13,7 @@ F, I, U, P = c.c_float, c.c_int, c.c_size_t, c.c_void_p
 for name, result, args in [
     ("render", I, [P,U,P,U,U,U,F,I]), ("blur_radius", F, [I]),
     ("advance", I, [F,F,F]), ("light", F, [I]),
-    ("zoom", F, [F,F]), ("transition", F, [F])
+    ("zoom", F, [F,F]), ("shift", F, [F,F]), ("transition", F, [F])
 ]:
     fn = getattr(lib, name)
     fn.argtypes, fn.restype = args, result
@@ -78,17 +78,31 @@ class Panels:
                 continue
             x,y = ox+xy[0],oy+xy[1]
             band = behind(self.window,frame,(x,y,x+w,y+h))
-            self.images[widget] = texture(band.filter(ImageFilter.GaussianBlur(lib.blur_radius(kind))),radius,kind)
+            pixels = texture(band.filter(ImageFilter.GaussianBlur(lib.blur_radius(kind))),radius,kind)
+            if pixels:
+                self.images[widget] = Gdk.cairo_surface_create_from_pixbuf(pixels,1,None)
             widget.queue_draw()
         return False
 
     def paint(self, widget, cr):
         img = self.images.get(widget)
+        cr.save()
+        width,height = widget.get_allocated_width(),widget.get_allocated_height()
+        cr.rectangle(0,0,width,height)
+        cr.clip()
+        side = getattr(self.window,"side",None)
+        if widget is side or widget is self.window.get_titlebar():
+            cr.set_source_rgb(.122,.122,.127)
+            cr.paint()
+            if side:
+                cr.set_source_rgb(.153,.15,.155)
+                cr.rectangle(0,0,side.get_allocated_width(),height)
+                cr.fill()
         if img:
-            cr.save()
-            Gdk.cairo_set_source_pixbuf(cr,img,0,0)
-            cr.paint_with_alpha(.84)
-            cr.restore()
+            cr.set_source_surface(img,0,0)
+            amount = self.window.theme.opacity
+            cr.paint_with_alpha(amount*(.42 if widget is self.window.get_titlebar() else .69))
+        cr.restore()
         return False
 
 
@@ -127,18 +141,31 @@ class Strip:
         w, h = round(width), round(height)
         if w < 8 or w > min(self.width,8192) or not 4 <= h <= 256:
             return
-        key = (w, h, radius, round(left), round(top))
+        # A continuously varying Dock must not run the whole lens shader every
+        # frame. Keep the caps at 1:1 scale and stretch only the middle band.
+        key = (h,radius,round(top))
         if key not in self.cache:
             x = round(left)
             y = round(top)
             img = texture(self.band.crop((x,y,x+w,y+h)),radius,0)
             if not img:
                 return
-            if len(self.cache) >= 24:
-                self.cache.pop(next(iter(self.cache)))
-            self.cache[key] = img
+            self.cache[key] = Gdk.cairo_surface_create_from_pixbuf(img,1,None),w
         cr.save()
         cr.set_operator(cairo.OPERATOR_OVER)
-        Gdk.cairo_set_source_pixbuf(cr, self.cache[key], round(left), round(top))
-        cr.paint_with_alpha(.89)
+        cr.translate(round(left),round(top))
+        surface,base = self.cache[key]
+        edge = min(round(radius*2),base//3,w//3) if w!=base else 0
+        for dest,source,dw,sw in ((0,0,edge,edge),(edge,edge,w-2*edge,base-2*edge),
+                                  (w-edge,base-edge,edge,edge)):
+            if dw:
+                cr.save()
+                cr.rectangle(dest,0,dw,h)
+                cr.clip()
+                cr.translate(dest,0)
+                cr.scale(dw/sw,1)
+                cr.set_source_surface(surface,-source,0)
+                cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+                cr.paint_with_alpha(.89)
+                cr.restore()
         cr.restore()

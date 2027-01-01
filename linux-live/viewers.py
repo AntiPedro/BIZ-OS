@@ -11,6 +11,8 @@ pool = ThreadPoolExecutor(max_workers=2)
 
 @lru_cache(maxsize=64)
 def thumbnail(path, size, mtime):
+    if path.parent==Path("/usr/share/biz") and path.name in ("strait.png","baker-beach.jpg") and size<=420:
+        path = path.parent/"previews"/(path.name+".png")
     return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), size, size, True)
 
 

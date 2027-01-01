@@ -4,6 +4,17 @@ use std::{cell::RefCell, collections::HashMap};
 fn velocidade() -> f32 { 1.0 }
 include!("../third_party/GoldenGate/liquid_native.inc");
 include!("../third_party/GoldenGate/materials.inc");
+include!("../third_party/GoldenGate/shell_geometry.inc");
+
+// shell/src/dock.rs layout(): shift_of(rx), with the rest origin at screen center.
+#[no_mangle]
+pub extern "C" fn shift(center:f32,tile:f32)->f32 {
+    STATE.with(|s| {
+        let s=s.borrow();
+        let range=(3.0*tile).max(1.0);
+        range*s.amount.value*mag_integral((center-s.pointer.value)/range)
+    })
+}
 
 fn profile(kind:u32)->Material {
     match kind {
@@ -152,6 +163,9 @@ fn verify() {
     for _ in 0..100 {advance(50.0,12.0,0.016);}
     assert!((zoom(50.0,48.0)-1.0).abs()<0.01);
     assert_eq!(zoom(200.0,48.0),0.0);
+    assert!((shift(50.0,48.0)).abs()<0.01);
+    assert!((shift(200.0,48.0)-72.0).abs()<0.01);
+    assert!((shift(-100.0,48.0)+72.0).abs()<0.01);
     let input=vec![91;320*60*3];
     let mut output=vec![0;320*60*4];
     // SAFETY: these independent allocations remain live throughout both calls.

@@ -96,6 +96,8 @@ def shrink(app):
 
 
 def decorate(app, tools=None, sidebar=100):
+    from appearance import Theme
+    app.theme = Theme(app)
     screen = app.get_screen()
     if screen.is_composited() and screen.get_rgba_visual():
         app.set_visual(screen.get_rgba_visual())
@@ -124,15 +126,16 @@ def decorate(app, tools=None, sidebar=100):
         lights.pack_start(button,False,False,0)
     header.pack_start(lights)
     if tools is not None:
+        tools.set_hexpand(True)
         header.pack_start(tools)
     elif app.mode not in ("calc","clock"):
         header.set_title(app.get_title().split(" · ")[-1])
     name = app.get_title()
     app.set_titlebar(header)
     from glass import Panels
-    layers = [(header, 2 if app.mode=="photos" else 1, 12)]
+    layers = [(header, 1, 0)]
     if hasattr(app,"side"):
-        layers.append((app.side,1,14))
+        layers.append((app.side,1,0))
     app.panels = Panels(app,*layers)
     app.set_title(name)
     header.show_all()

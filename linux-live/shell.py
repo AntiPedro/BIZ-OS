@@ -226,6 +226,10 @@ class Bar(Gtk.Window):
 
 
 if __name__ == "__main__":
+    import activation
+    endpoint = activation.claim("overview" if "--overview" in sys.argv else "menubar")
     window = overview() if "--overview" in sys.argv else Bar()
+    if "--overview" in sys.argv:
+        activation.listen(endpoint,window)
     window.show_all()
     Gtk.main()

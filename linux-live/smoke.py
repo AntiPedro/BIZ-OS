@@ -128,6 +128,32 @@ try:
         time.sleep(1)
 
     key("alt-f4")
+    # Two fast clicks while the app is cold must yield one calendar. Closing it
+    # once must restore the previous desktop, not reveal a duplicate window.
+    time.sleep(2)
+    pointer(w//2-step//2,y+size//2)
+    time.sleep(2)
+    for _ in range(2):
+        for down in (True,False):
+            command("input-send-event",events=[{"type":"btn","data":{"button":"left","down":down}}])
+            time.sleep(.06)
+    pointer(w//2,h//2)
+    center = (w//2-135,h//2-100,w//2+135,h//2+100)
+    for _ in range(25):
+        time.sleep(1)
+        if difference(still,capture("double-click"),center)>22:
+            break
+    else:
+        raise RuntimeError("No application opened from Dock")
+    time.sleep(3)
+    key("alt-f4")
+    for _ in range(15):
+        time.sleep(1)
+        if difference(still,capture("single-close"),center)<10:
+            break
+    else:
+        raise RuntimeError("Duplicate window after double click")
+    print("Two Dock clicks, one close restored desktop",flush=True)
     for shortcut, title in [("meta_l-e", "files"), ("meta_l-p", "photos"),
                             ("meta_l-n", "notes"), ("meta_l-a", "settings"),
                             ("meta_l-spc", "launcher"), ("meta_l-t", "vte"),

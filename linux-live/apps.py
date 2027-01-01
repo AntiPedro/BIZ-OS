@@ -11,6 +11,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk, GObject
 from windows import decorate
 import viewers
+from appearance import S, controls
 
 ROOT = Path("/usr/share/biz")
 HOME = Path.home()
@@ -85,23 +86,26 @@ class App(Gtk.Window):
             decorate(self)
             self.add({"calc": Calculator, "editor": lambda: Editor(self), "clock": clock}[mode]())
             return
-        row = Gtk.Box(spacing=10)
+        row = Gtk.Box(spacing=0)
         self.add(row)
         self.side = column()
-        sidebar = {"settings": 226, "files": 210, "notes": 202}.get(mode,162)
+        self.side.set_spacing(2)
+        sidebar = {"settings": 248, "files": 210, "notes": 202}.get(mode,162)
         self.side.set_size_request(sidebar, -1)
         self.side.get_style_context().add_class("side")
         row.pack_start(self.side, False, False, 0)
         self.main = column()
-        self.main.set_border_width(9)
+        self.main.set_border_width(0 if mode in ("files","settings","photos") else 9)
         row.pack_start(self.main, True, True, 0)
         self.tools = Gtk.Box(spacing=6)
-        self.tools.set_size_request(-1, LAYOUT["PHOTO_HEADER"])
+        self.tools.set_size_request(-1, LAYOUT["PHOTO_HEADER"] if mode=="photos" else S["BTN"]+12)
         decorate(self, self.tools, sidebar)
         self.heading = label(NAMES[mode])
         self.heading.get_style_context().add_class("heading")
         self.tools.add(self.heading)
         self.status = label("")
+        self.status.set_size_request(-1,S["PATH_H"])
+        self.status.set_halign(Gtk.Align.CENTER)
         self.main.pack_end(self.status, False, False, 0)
         if mode == "calendar":
             from organizer import agenda
@@ -152,14 +156,34 @@ class App(Gtk.Window):
                 item.get_style_context().add_class("chosen")
         button(self.side, "Çöp Kutusu", lambda: run("pcmanfm", "trash:///"))
         button(self.side, "Dosya işlemleri", lambda: run("pcmanfm", self.path))
-        button(self.tools, "‹", lambda: self.back(-1))
-        button(self.tools, "›", lambda: self.back(1))
-        button(self.tools, "↑", lambda: self.visit(self.path.parent))
-        button(self.tools, "−", lambda: self.zoom(True))
-        button(self.tools, "+", lambda: self.zoom(False))
+        nav = Gtk.Box()
+        nav.get_style_context().add_class("capsule")
+        self.tools.pack_start(nav,False,False,0)
+        self.tools.reorder_child(nav,0)
+        button(nav, "‹", lambda: self.back(-1))
+        button(nav, "›", lambda: self.back(1))
+        self.heading.set_max_width_chars(15)
+        self.heading.set_wrap(False)
+        self.heading.set_ellipsize(3)
+        self.tools.pack_start(Gtk.Box(),True,True,0)
+        views = Gtk.Box()
+        views.get_style_context().add_class("capsule")
+        self.tools.pack_start(views,False,False,0)
+        def tool(icon,tip,action):
+            item = button(views,"",action)
+            item.set_image(Gtk.Image.new_from_icon_name(icon+"-symbolic",Gtk.IconSize.MENU))
+            item.set_always_show_image(True)
+            item.set_tooltip_text(tip)
+            return item
+        self.tiles = tool("view-grid","Simgeler",lambda:self.zoom(False))
+        self.rows = tool("view-list","Liste",lambda:self.switch_view(True))
+        tool("go-up","Üst klasör",lambda:self.visit(self.path.parent))
+        tool("zoom-out","Küçük resimler",lambda:self.zoom(True))
+        tool("zoom-in","Büyük resimler",lambda:self.zoom(False))
         self.query = Gtk.SearchEntry()
         self.query.set_placeholder_text("Ara")
-        self.query.set_width_chars(12)
+        self.query.set_width_chars(10)
+        self.query.set_size_request(S["SEARCH_W"],-1)
         self.query.connect("search-changed", lambda _: self.refresh())
         self.tools.pack_end(self.query, False, False, 0)
         self.grid = Gtk.FlowBox()
@@ -180,13 +204,23 @@ class App(Gtk.Window):
         self.model = Gtk.ListStore(str, str, str, str, str, str, GObject.TYPE_INT64, float)
         self.table = Gtk.TreeView(model=self.model)
         for i, name in enumerate(("Ad", "Boyut", "Tür", "Değiştirilme")):
-            renderer = Gtk.CellRendererText(ypad=8)
+            renderer = Gtk.CellRendererText(ypad=2,height=S["ROW_H"])
+            renderer.set_property("ellipsize",3)
             col = Gtk.TreeViewColumn(name)
             if i == 0:
                 image = Gtk.CellRendererPixbuf(xpad=8)
                 col.pack_start(image,False)
                 col.add_attribute(image,"icon-name",5)
             col.pack_start(renderer,True)
+            def stripe(column,cell,model,it,*_):
+                odd = model.get_path(it).get_indices()[0]%2
+                cell.set_property("cell-background","#28282a" if odd else "#1f1f20")
+            col.set_cell_data_func(renderer,stripe)
+            if i==0:
+                col.set_cell_data_func(image,stripe)
+            else:
+                col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+                col.set_fixed_width(S[("","SIZE_W","KIND_W","DATE_W")[i]])
             col.add_attribute(renderer,"text",i)
             col.set_expand(i == 0)
             col.set_resizable(True)
@@ -198,12 +232,11 @@ class App(Gtk.Window):
         self.views.add_named(pane, "list")
         self.views.show_all()
         self.listing = self.mode == "files"
-        button(self.tools, "☷", self.switch_view)
         self.connect("key-press-event", self.preview)
         self.visit(ROOT if self.mode=="photos" else HOME)
 
-    def switch_view(self):
-        self.listing = not self.listing
+    def switch_view(self, listing):
+        self.listing = listing
         self.refresh()
 
     def preview(self, _, event):
@@ -278,6 +311,10 @@ class App(Gtk.Window):
 
     def refresh(self):
         viewers.cancel(self)
+        self.heading.set_text("Ev" if self.path==HOME else "Arşiv" if self.path==ROOT else self.path.name or "/")
+        for item,active in ((self.rows,self.listing),(self.tiles,not self.listing)):
+            ctx = item.get_style_context()
+            (ctx.add_class if active else ctx.remove_class)("selected")
         self.generation += 1
         clear(self.grid)
         self.model.clear()
@@ -398,7 +435,8 @@ class App(Gtk.Window):
 
     def settings(self):
         panel = column()
-        panel.set_border_width(14)
+        panel.set_border_width(S["PAD"])
+        panel.set_spacing(S["GROUP_GAP"])
         scroll(self.main, panel)
         search = Gtk.SearchEntry()
         search.set_placeholder_text("Ayarlarda ara")
@@ -425,12 +463,7 @@ class App(Gtk.Window):
                     b.set_image(pic)
                     b.set_always_show_image(True)
             elif name == "Görünüm":
-                panel.add(label("Liquid Glass"))
-                preview = button(panel, "Golden Gate", lambda: page("Duvar kâğıdı"))
-                preview.set_image_position(Gtk.PositionType.TOP)
-                preview.set_image(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                    str(ROOT/"strait.png"), 345, 175, True)))
-                preview.set_always_show_image(True)
+                controls(panel,lambda:page("Duvar kâğıdı"))
                 button(panel, "Tema ve yazı tipi", lambda: run("lxappearance"))
                 button(panel, "Ekran çözünürlüğü", lambda: run("arandr"))
             elif name == "Masaüstü ve Dock":
@@ -467,6 +500,9 @@ class App(Gtk.Window):
 
 
 if __name__ == "__main__":
+    import activation
+    endpoint = activation.claim(sys.argv[1])
     app = App(sys.argv[1])
+    activation.listen(endpoint,app)
     app.show_all()
     Gtk.main()
