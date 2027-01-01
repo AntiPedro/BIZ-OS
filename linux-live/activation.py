@@ -30,7 +30,18 @@ def claim(name, message=b"present"):
     return endpoint
 
 
-def listen(endpoint, window, handler=None):
+def notify(name,message):
+    address = f"\0biz.live.{os.getuid()}.{os.getenv('DISPLAY')}.{name}"
+    with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as channel:
+        channel.settimeout(.04)
+        try:
+            channel.sendto(b"open:"+message.encode(),address)
+        except OSError:
+            return False
+    return True
+
+
+def listen(endpoint, window, handler=None,raise_window=True):
     def present(*_):
         requested = False
         for _ in range(32):
@@ -44,7 +55,7 @@ def listen(endpoint, window, handler=None):
                 requested = True
             except BlockingIOError:
                 break
-        if requested:
+        if requested and raise_window:
             window.deiconify()
             window.present_with_time(Gdk.CURRENT_TIME)
         return True

@@ -15,7 +15,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk, Gio, GLib
 import shell
 from glass import Strip, lib, Motion
-from pins import Pins, preview, TARGET
+from pins import Pins, preview
 import activation
 
 endpoint = activation.claim(next((k for k in ("--apps","--stats","--about") if k in sys.argv),"dock"))
@@ -51,7 +51,6 @@ apps += [
     ("audio-volume-high","Ses",["pavucontrol"]),
 ]
 pins = Pins(apps,defaults)
-target = Gtk.TargetEntry.new(TARGET,0,1)
 
 
 def artwork(key):
@@ -168,10 +167,7 @@ class Dock(Gtk.Window):
         self.connect("button-release-event", self.release)
         self.connect("grab-broken-event", self.cancel_press)
         self.connect("draw", self.paint)
-        self.drag_dest_set(Gtk.DestDefaults.ALL,[target],Gdk.DragAction.COPY)
-        self.connect("drag-motion",self.incoming)
-        self.connect("drag-leave",self.abandon)
-        self.connect("drag-data-received",self.accept)
+        self.reset_drag = None
 
     def relayout(self,ids):
         self.step = min(self.width//(len(ids)+3),64,max(layout["STEP"],self.width//40))
@@ -212,26 +208,44 @@ class Dock(Gtk.Window):
         self.animate()
         return False
 
-    def incoming(self,widget,context,x,y,stamp):
-        if not any(a.name()==TARGET for a in context.list_targets()):
-            return False
+    def launcher_drag(self,message):
+        # Use the actual Dock's geometry, even when its input region is
+        # reduced to a few pixels. Only known app indices can be pinned.
+        if self.reset_drag:
+            GLib.source_remove(self.reset_drag)
+            self.reset_drag = None
+        if message=="cancel":
+            self.abandon()
+            return
+        try:
+            kind,i,x,y = map(int,message.split())
+        except ValueError:
+            return
+        if not 0<=i<app_count or i in pins.fixed or kind not in (0,1):
+            return
+        h = self.get_screen().get_height()
+        inside = (h-self.tile-self.margin-self.top-self.bottom-12<=y<h and
+                  abs(x-self.width/2)<(len(self.order)+1)*self.step/2+self.pad)
+        if not inside:
+            if self.external:
+                self.abandon()
+            return
         self.hover = None
-        self.external = preview(self.order,-1,x,self.width,self.step,False)
+        order = preview(self.order,i,x,self.width,self.step,False)
+        if kind:
+            pins.change(i,True,order.index(i))
+            self.abandon()
+            return
+        self.reset_drag = GLib.timeout_add(4000,self.abandon)
+        self.external = [-1 if v==i else v for v in order]
         self.relayout(self.external)
         self.animate()
-        return False
 
     def abandon(self,*_):
+        self.reset_drag = None
         self.external = None
         self.changed()
-
-    def accept(self,widget,context,x,y,data,info,stamp):
-        key = bytes(data.get_data() or b"").decode("utf-8","replace")
-        if key in pins.keys:
-            i = pins.keys.index(key)
-            order = preview(self.order,i,x,self.width,self.step,False)
-            pins.change(i,True,order.index(i))
-        self.abandon()
+        return False
 
     def refresh_windows(self, *_):
         self.texture.invalidate()
@@ -614,8 +628,68 @@ def launcher():
             return menus.popup(window,event,rows)
         return False
 
-    def send_id(widget,context,data,info,stamp,key):
-        data.set(data.get_target(),8,key.encode())
+    # One implicit button grab owns the press through release, including
+    # motion over the desktop URI drop target and the transparent Dock.
+    origin = ghost = None
+    def cancel(*_):
+        nonlocal origin,ghost
+        if ghost is not None:
+            ghost.destroy()
+            activation.notify("dock","cancel")
+        origin = ghost = None
+        return False
+
+    def press(widget,event,i):
+        nonlocal origin
+        if event.button==3:
+            return options(widget,event,apps[i][1],apps[i][2],i)
+        if event.button==1:
+            origin = (event.x_root,event.y_root)
+            return True
+        return False
+
+    def move(widget,event,i):
+        nonlocal ghost
+        if origin is None:
+            return False
+        x,y = round(event.x_root),round(event.y_root)
+        if ghost is None:
+            if abs(x-origin[0])+abs(y-origin[1])<=6:
+                return True
+            ghost = Gtk.Window(type=Gtk.WindowType.POPUP)
+            ghost.set_visual(window.get_screen().get_rgba_visual())
+            ghost.set_app_paintable(True)
+            ghost.set_accept_focus(False)
+            ghost.set_default_size(56,56)
+            def paint(_,cr):
+                cr.set_operator(cairo.OPERATOR_SOURCE)
+                cr.set_source_surface(sprite(i,56),0,0)
+                cr.paint()
+                return True
+            ghost.connect("draw",paint)
+            ghost.realize()
+            ghost.get_window().input_shape_combine_region(cairo.Region(),0,0)
+        ghost.move(x-28,y-28)
+        ghost.show()
+        activation.notify("dock",f"0 {i} {x} {y}")
+        return True
+
+    def release(widget,event,i):
+        nonlocal origin,ghost
+        if event.button!=1 or origin is None:
+            return False
+        x,y = round(event.x_root),round(event.y_root)
+        ox,oy = origin
+        origin = None
+        if ghost is not None or abs(x-ox)+abs(y-oy)>6:
+            if ghost is not None:
+                ghost.destroy()
+                ghost = None
+            activation.notify("dock",f"1 {i} {x} {y}")
+        else:
+            launch(widget,apps[i][2])
+        return True
+    window.connect("destroy",cancel)
 
     for i, (key, label, args) in enumerate(apps[:app_count]):
         button = Gtk.Button(label=label)
@@ -624,13 +698,20 @@ def launcher():
         button.set_always_show_image(True)
         button.set_relief(Gtk.ReliefStyle.NONE)
         button.connect("clicked", launch, args)
-        button.connect("button-press-event",options,label,args,i)
         if i not in pins.fixed:
-            button.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,[target],Gdk.DragAction.COPY)
-            button.drag_source_set_icon_pixbuf(icon(i,56))
-            button.connect("drag-data-get",send_id,key)
-            button.set_tooltip_text("Dock’a sürükle veya sağ tıkla")
-        grid.add(button)
+            tile = Gtk.EventBox()
+            tile.set_visible_window(False)
+            tile.set_above_child(True)
+            tile.add(button)
+            tile.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|Gdk.EventMask.BUTTON1_MOTION_MASK)
+            tile.connect("button-press-event",press,i)
+            tile.connect("motion-notify-event",move,i)
+            tile.connect("button-release-event",release,i)
+            tile.connect("grab-broken-event",cancel)
+            grid.add(tile)
+        else:
+            button.connect("button-press-event",options,label,args,i)
+            grid.add(button)
 
     for label, cmd in [
         ("Pencereler", ["python3", str(ROOT/"shell.py"), "--overview"]),
@@ -644,14 +725,18 @@ def launcher():
         button.connect("button-press-event",options,label,cmd)
         grid.add(button)
 
+    def control(child):
+        widget = child.get_child()
+        return widget.get_child() if isinstance(widget,Gtk.EventBox) else widget
+
     def matches(child):
-        text = child.get_child().get_label().casefold()
+        text = control(child).get_label().casefold()
         return search.get_text().casefold() in text
 
     def first(_):
         for child in grid.get_children():
             if matches(child):
-                child.get_child().clicked()
+                control(child).clicked()
                 break
 
     grid.set_filter_func(matches)
@@ -685,5 +770,7 @@ if "--about" in sys.argv:
 surface = launcher() if "--apps" in sys.argv else Dock()
 if "--apps" in sys.argv:
     activation.listen(endpoint,surface)
+else:
+    activation.listen(endpoint,surface,surface.launcher_drag,raise_window=False)
 surface.show_all()
 Gtk.main()

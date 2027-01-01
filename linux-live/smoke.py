@@ -376,24 +376,31 @@ try:
         time.sleep(1)
     else:
         raise RuntimeError("Launchpad Calendar not found")
+    print(f"Calendar at {cx},{cy} (error {score:.1f}), dragging to {pos}",flush=True)
     pointer(cx,cy)
-    time.sleep(.5)
+    time.sleep(1)
+    capture("calendar-hover")
     mouse(True)
+    time.sleep(.25)
     for k in range(1,17):
         pointer(round(cx+(pos[0]-cx)*k/16),round(cy+(pos[1]-cy)*k/16))
         time.sleep(.14)
+        if k==8:
+            capture("calendar-drag")
     time.sleep(1)
     capture("dock-insert")
     mouse(False)
     time.sleep(2)
     pointer(w//2,h//2)
-    time.sleep(2)
-    restored = capture("dock-pinned")
-    if min(difference(slot(still,pos[0]),slot(restored,pos[0]+k*step),region)
-           for k in range(-5,7))>18:
+    for _ in range(10):
+        time.sleep(1)
+        restored = capture("dock-pinned")
+        if min(difference(slot(still,pos[0]),slot(restored,pos[0]+k*step),region)
+               for k in range(-5,7))<=18 and difference(slot(still,round(w/2-6.5*step)),
+                                                        slot(restored,round(w/2-6.5*step)),region)<=18:
+            break
+    else:
         raise RuntimeError("Launchpad drag did not re-pin the Calendar")
-    if difference(slot(still,round(w/2-6.5*step)),slot(restored,round(w/2-6.5*step)),region)>18:
-        raise RuntimeError("Re-pinning did not restore Dock width")
     print("Launchpad to Dock drag passed",flush=True)
 finally:
     if vm.poll() is None:

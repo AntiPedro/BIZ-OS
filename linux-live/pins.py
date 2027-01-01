@@ -6,7 +6,6 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 PATH = Path.home()/".config/biz-dock.json"
-TARGET = "application/x-biz-launcher-id"
 
 
 def files():
