@@ -74,3 +74,13 @@ calculation and constants from notas, calendario, lembretes and textedit.
 The GTK calendar, notes list, reminders cards and plain text editor consume
 these metrics through libglass. The editor's font and alignment are view
 preferences only. Documents stay UTF-8 plain text.
+
+## Linux Live Desktop 3.0
+
+`live.inc` dosyasına yerel shell/src/genio.rs 34–35, mesa.rs 1749–1778,
+central.rs 54–62, notificacoes.rs 49–70, spotlight.rs 54–61 ve
+apps/ajustes/src/main.rs 83–113 içindeki ölçüler ve sınıflandırma alındı.
+dock.rs 2004 kenar denetimi, X11 değerlerini parametre olarak alır.
+motion_source.inc içindeki strip işlevi gerçek pencere koordinatlarıyla
+çağrılır. GTK ve Cairo panelleri Linux için yazıldı. Kaynak ekranları,
+kişisel bildirimler ve Windows uygulama verileri aktarılmadı.

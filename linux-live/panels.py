@@ -1,0 +1,418 @@
+"""Golden Gate flyouts for the guest. Never send Spotlight queries to the network."""
+from datetime import datetime
+import math
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import cairo
+from gi.repository import Gtk,Gdk,GLib,Pango
+from glass import lib, background, texture, blur
+from backdrop import behind
+from viewers import pool
+from services import output
+import documents as docs
+
+
+def px(i):
+    return round(lib.gate_metric(i)*1.25)
+
+
+def clock_face(widget,cr):
+    w,h = widget.get_allocated_width(),widget.get_allocated_height()
+    r = min(w,h)/2-4
+    cr.translate(w/2,h/2)
+    cr.scale(r/90,r/90)
+    cr.set_source_rgb(.068,.068,.079)
+    cr.arc(0,0,90,0,math.tau)
+    cr.fill()
+    cr.set_source_rgb(.97,.97,1)
+    cr.select_font_face("Inter",cairo.FONT_SLANT_NORMAL,cairo.FONT_WEIGHT_BOLD)
+    cr.set_font_size(20)
+    for i in range(12):
+        a = i*math.pi/6
+        s = str(i or 12)
+        x,y,b,c,*_ = cr.text_extents(s)
+        cr.move_to(73*math.sin(a)-x-b/2,-73*math.cos(a)-y-c/2)
+        cr.show_text(s)
+    now = datetime.now()
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    for val,length,weight in ((now.hour*5+now.minute/12,42,6),(now.minute+now.second/60,61,4),(now.second,82,1.6)):
+        if weight<2:
+            cr.set_source_rgb(1,.67,.04)
+        cr.save()
+        cr.rotate(math.tau*val/60)
+        cr.set_line_width(weight)
+        cr.move_to(0,9)
+        cr.line_to(0,-length)
+        cr.stroke()
+        cr.restore()
+    return True
+
+
+def history():
+    data = json.loads(output("dunstctl","history")).get("data",[])
+    return [(str(i.get("appname",{}).get("data","")),str(i["summary"]["data"]),
+             str(i.get("body",{}).get("data",""))) for i in (data[0] if data else [])[:30]]
+
+
+def matches(query):
+    from apps import NAMES
+    def fold(s):
+        return s.casefold().replace("i\u0307","i")
+    q = fold(query.strip())
+    if not q:
+        return []
+    results = [(title,"Uygulama",lambda m=mode:docs.launch(m)) for mode,title in NAMES.items() if q in fold(title)]
+    for page in ("Genel","Görünüm","Masaüstü ve Dock","Ağ","Bildirimler","Klavye","Duvar kâğıdı","Ses"):
+        if q in fold(page):
+            results.append((page,"Sistem Ayarları",lambda n=page:docs.launch("settings",n)))
+    count = 0
+    for root,dirs,files in os.walk(docs.HOME):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(root)/d).is_symlink()]
+        for name in dirs+files:
+            count += 1
+            if count>10000 or len(results)>=50:
+                return results
+            if name.startswith(".") or q not in fold(name):
+                continue
+            p = Path(root)/name
+            if not p.is_symlink() and (p.is_dir() or p.is_file()):
+                results.append((name,str(p.parent.relative_to(docs.HOME)) or "Ev",lambda path=p:docs.open_item(path)))
+    return results
+
+
+def box(gap=10):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=gap)
+
+
+def label(value,style=""):
+    t = Gtk.Label(label=value,xalign=0)
+    t.set_ellipsize(Pango.EllipsizeMode.END)
+    t.set_max_width_chars(32)
+    if style:
+        t.get_style_context().add_class(style)
+    return t
+
+
+def card():
+    b = box(5)
+    b.get_style_context().add_class("tile")
+    return b
+
+
+def run(*args):
+    subprocess.Popen(list(map(str,args)))
+
+
+class Flyout(Gtk.Window):
+    def __init__(self,mode):
+        super().__init__(title="Bız OS · "+mode)
+        self.mode = mode
+        self.live = True
+        self.version = 0
+        self.surface = None
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_above(True)
+        self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        s = self.get_screen()
+        self.width = min(s.get_width()-36,{"search":900,"center":px(2),"notes":px(5)+20}[mode])
+        self.move((s.get_width()-self.width)//2 if mode=="search" else s.get_width()-self.width-16,
+                  max(48,s.get_height()//6) if mode=="search" else 40)
+        self.set_size_request(self.width,-1)
+        self.set_app_paintable(True)
+        if s.get_rgba_visual():
+            self.set_visual(s.get_rgba_visual())
+        self.get_style_context().add_class("fly")
+        self.inner = box(12)
+        self.inner.set_border_width(12)
+        self.add(self.inner)
+        self.connect("focus-out-event",lambda *_:self.destroy())
+        self.connect("destroy",self.closed)
+        self.connect("key-press-event",self.key)
+        self.connect("draw",self.paint)
+        self.connect("configure-event",self.capture)
+        self.connect("map",self.capture)
+        self.pending = None
+        self.timer = None
+        getattr(self,mode)()
+
+    def key(self,_,event):
+        if event.keyval==Gdk.KEY_Escape:
+            self.destroy()
+            return True
+        return False
+
+    def closed(self,*_):
+        self.live = False
+        if self.timer:
+            GLib.source_remove(self.timer)
+
+    def capture(self,*_):
+        if not self.pending:
+            self.pending = GLib.timeout_add(65,self.snapshot)
+        return False
+
+    def snapshot(self):
+        self.pending = None
+        if not self.live or not self.get_mapped():
+            return False
+        _,x,y = self.get_window().get_origin()
+        w,h = self.get_size()
+        image = behind(self,background(self),(x,y,x+w,y+h))
+        def finish(pix):
+            if pix and self.get_size()==(w,h):
+                self.surface = Gdk.cairo_surface_create_from_pixbuf(pix,1,None)
+                self.queue_draw()
+        self.work(lambda:texture(blur(image,18),px(8 if self.mode=="search" else 4),1),finish)
+        return False
+
+    def paint(self,_,cr):
+        from desktop import rounded
+        cr.save()
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0,0,0,0)
+        cr.paint()
+        w,h = self.get_size()
+        rounded(cr,.5,.5,w-1,h-1,px(8 if self.mode=="search" else 4))
+        cr.set_source_rgba(.10,.10,.12,.93)
+        cr.fill_preserve()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        if self.surface:
+            cr.save()
+            cr.clip_preserve()
+            cr.set_source_surface(self.surface,0,0)
+            cr.paint_with_alpha(.62)
+            cr.restore()
+        cr.set_source_rgba(1,1,1,.17)
+        cr.set_line_width(1)
+        cr.stroke()
+        cr.restore()
+        return False
+
+    def work(self,task,done):
+        def finish(job):
+            if self.live:
+                done(None if job.exception() else job.result())
+            return False
+        pool.submit(task).add_done_callback(lambda j:GLib.idle_add(finish,j))
+
+    def action(self,title,icon,fn):
+        b = Gtk.Button(label=title)
+        if icon:
+            b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR))
+            b.set_always_show_image(True)
+        def go(*_):
+            self.destroy()
+            fn()
+        b.connect("clicked",go)
+        return b
+
+    def notes(self):
+        pane = Gtk.ScrolledWindow()
+        pane.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+        pane.set_min_content_height(68)
+        pane.set_max_content_height(max(70,min(402,self.get_screen().get_height()-410)))
+        pane.set_propagate_natural_height(True)
+        entries = box()
+        pane.add(entries)
+        self.inner.add(pane)
+        remove = Gtk.Button(label="Temizle")
+        remove.set_halign(Gtk.Align.CENTER)
+        remove.set_sensitive(False)
+        self.inner.add(remove)
+        def show(items):
+            for child in entries.get_children():
+                child.destroy()
+            if not items:
+                entries.add(label("Yeni bildirim yok" if items==[] else "Bildirim geçmişi kullanılamıyor"))
+            for name,title,body in items or []:
+                row = card()
+                row.add(label(title or name,"strong"))
+                if body:
+                    row.add(label(body.replace("\n"," ")))
+                row.add(label(name,"sub"))
+                entries.add(row)
+            remove.set_sensitive(bool(items))
+            entries.show_all()
+        def clear(*_):
+            remove.set_sensitive(False)
+            self.work(lambda:(output("dunstctl","history-clear"),history())[1],show)
+        remove.connect("clicked",clear)
+        self.work(history,show)
+        widgets = Gtk.Box(spacing=px(7),homogeneous=True)
+        date = card()
+        day = label("","red")
+        digit = label("","digit")
+        event = label("","sub")
+        event.set_max_width_chars(15)
+        for w in (day,digit,event):
+            date.add(w)
+        clock = Gtk.DrawingArea()
+        clock.set_size_request(-1,px(6)-26)
+        clock.connect("draw",clock_face)
+        face = card()
+        face.add(clock)
+        widgets.add(date)
+        widgets.add(face)
+        self.inner.add(widgets)
+        def tick():
+            now = datetime.now()
+            day.set_text(now.strftime("%A").upper())
+            digit.set_text(str(now.day))
+            path = docs.HOME/".local/share/biz/agenda"/(now.date().isoformat()+".txt")
+            try:
+                with path.open() as f:
+                    text = f.read(120).strip()
+            except (OSError,UnicodeError):
+                text = ""
+            event.set_text(text or "Bugün etkinlik yok")
+            clock.queue_draw()
+            return True
+        tick()
+        self.timer = GLib.timeout_add_seconds(1,tick)
+        tools = Gtk.Box(spacing=6)
+        tools.set_halign(Gtk.Align.CENTER)
+        tools.add(self.action("Takvim",None,lambda:docs.launch("calendar")))
+        tools.add(self.action("Widget’ları Düzenle…",None,lambda:docs.launch("settings","Widget’lar")))
+        tools.add(self.action("","preferences-system-symbolic",lambda:docs.launch("settings","Bildirimler")))
+        self.inner.add(tools)
+
+    def center(self):
+        def settings(name):
+            return lambda:docs.launch("settings",name)
+        grid = Gtk.Box(spacing=12,homogeneous=True)
+        left = card()
+        left.set_size_request(-1,px(13))
+        for name,icon,page in (("Ağ","network-wired-symbolic","Ağ"),("Klavye","input-keyboard-symbolic","Klavye"),("Bildirimler","preferences-system-notifications-symbolic","Bildirimler")):
+            left.add(self.action(name,icon,settings(page)))
+        grid.add(left)
+        right = box(12)
+        focus = Gtk.ToggleButton(label="Odak")
+        focus.set_sensitive(False)
+        focus.set_size_request(-1,px(3))
+        def init(value):
+            if value in ("true","false"):
+                focus.set_active(value=="true")
+                focus.connect("toggled",lambda b:run("dunstctl","set-paused",str(b.get_active()).lower()))
+                focus.set_sensitive(True)
+        self.work(lambda:output("dunstctl","is-paused"),init)
+        right.add(focus)
+        right.add(self.action("Pencereler","view-grid-symbolic",lambda:run("python3",docs.ROOT/"shell.py","--overview")))
+        right.add(self.action("Ekranlar","video-display-symbolic",lambda:run("arandr")))
+        grid.add(right)
+        self.inner.add(grid)
+        def slider(title,lo,hi,read,write):
+            tile = card()
+            name = label(title,"strong")
+            tile.add(name)
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,lo,hi,1)
+            scale.set_draw_value(False)
+            scale.set_sensitive(False)
+            def update(value):
+                if value is None:
+                    name.set_text(title+" · Kullanılamıyor")
+                    return
+                scale.set_value(value)
+                scale.set_sensitive(True)
+                pending = [None]
+                def commit():
+                    pending[0] = None
+                    write(round(scale.get_value()))
+                    return False
+                def changed(_):
+                    if pending[0]:
+                        GLib.source_remove(pending[0])
+                    pending[0] = GLib.timeout_add(90,commit)
+                scale.connect("value-changed",changed)
+            self.work(read,update)
+            tile.add(scale)
+            self.inner.add(tile)
+        display = []
+        def brightness():
+            reply = output("xrandr","--verbose")
+            found = re.search(r"^(\S+) connected (?:primary )?\d+x\d+",reply,re.M)
+            if found:
+                display.append(found[1])
+                return round(float(reply[found.end():].split("Brightness:")[1].split()[0])*100)
+        slider("Ekran",35,100,brightness,lambda v:run("xrandr","--output",display[0],"--brightness",str(v/100)))
+        def volume():
+            if output("pactl","get-default-sink")!="auto_null":
+                return int(re.search(r"(\d+)%",output("pactl","get-sink-volume","@DEFAULT_SINK@"))[1])
+        slider("Ses",0,100,volume,lambda v:run("pactl","set-sink-volume","@DEFAULT_SINK@",str(v)+"%"))
+        self.inner.add(self.action("Medya","audio-x-generic-symbolic",lambda:docs.launch("media")))
+        tools = Gtk.Box(spacing=10)
+        tools.add(self.action("Ayarlar","preferences-system-symbolic",settings("Genel")))
+        tools.add(self.action("Ekran görüntüsü","camera-photo-symbolic",lambda:run("scrot","-d","1",docs.HOME/"Bız-%Y%m%d-%H%M%S.png")))
+        self.inner.add(tools)
+
+    def search(self):
+        import apps  # initialise GTK types on the UI thread
+        entry = Gtk.Entry()
+        entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY,"system-search-symbolic")
+        entry.set_placeholder_text("Spotlight Araması")
+        entry.set_size_request(-1,52)
+        self.inner.add(entry)
+        pane = Gtk.ScrolledWindow()
+        pane.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+        pane.set_propagate_natural_height(True)
+        pane.set_max_content_height(min(535,self.get_screen().get_height()//2))
+        pane.set_no_show_all(True)
+        results = Gtk.ListBox()
+        results.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        pane.add(results)
+        self.inner.add(pane)
+        self.actions = []
+        def choose(*_):
+            row = results.get_selected_row()
+            if row and 0<=row.get_index()<len(self.actions):
+                action = self.actions[row.get_index()]
+                self.destroy()
+                action()
+        def changed(_):
+            self.version += 1
+            current = self.version
+            query = entry.get_text().strip()
+            self.actions.clear()
+            pane.hide()
+            if not query:
+                return
+            def show(rows):
+                if current!=self.version:
+                    return
+                for row in results.get_children():
+                    row.destroy()
+                for title,kind,action in rows or []:
+                    line = Gtk.Box(spacing=15)
+                    line.set_size_request(-1,px(9))
+                    line.pack_start(label(title,"strong"),True,True,8)
+                    line.pack_end(label(kind,"sub"),False,False,8)
+                    results.add(line)
+                    self.actions.append(action)
+                if not rows:
+                    results.add(label("Sonuç bulunamadı"))
+                results.select_row(results.get_row_at_index(0))
+                pane.get_child().show_all()
+                pane.show()
+            def submit():
+                if self.live and self.version==current:
+                    self.work(lambda:matches(query),show)
+                return False
+            GLib.timeout_add(150,submit)
+        def arrows(_,event):
+            if event.keyval not in (Gdk.KEY_Down,Gdk.KEY_Up) or not self.actions:
+                return False
+            i = results.get_selected_row().get_index()+(1 if event.keyval==Gdk.KEY_Down else -1)
+            row = results.get_row_at_index(i%len(self.actions))
+            results.select_row(row)
+            pane.get_vadjustment().clamp_page(row.get_allocation().y,row.get_allocation().y+row.get_allocated_height())
+            return True
+        entry.connect("changed",changed)
+        entry.connect("key-press-event",arrows)
+        entry.connect("activate",choose)
+        results.connect("row-activated",choose)
+        entry.grab_focus()

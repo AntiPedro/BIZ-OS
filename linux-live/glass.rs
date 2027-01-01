@@ -7,6 +7,54 @@ include!("../third_party/GoldenGate/materials.inc");
 include!("../third_party/GoldenGate/shell_geometry.inc");
 include!("../third_party/GoldenGate/dock_material.inc");
 
+mod live {
+    include!("../third_party/GoldenGate/live.inc");
+    #[derive(Copy,Clone)]
+    struct BoxY { left:i32,top:i32,right:i32,bottom:i32 }
+    include!("../third_party/GoldenGate/genie.inc");
+    struct Item { path:String,name:String,dir:bool,stack:bool }
+    fn ext_of(s:&str)->String { s.to_ascii_lowercase() }
+    fn lower(s:&str)->String { s.to_lowercase() }
+    #[no_mangle]
+    pub extern "C" fn stack_type(ext:u64,shot:i32)->i32 {
+        let bytes=ext.to_le_bytes();
+        let suffix=String::from_utf8_lossy(&bytes);
+        kind_of(&Item{path:suffix.trim_end_matches(char::from(0)).into(),
+            name:if shot!=0 {"screenshot".into()} else {String::new()},dir:false,stack:false})
+    }
+    #[no_mangle]
+    pub extern "C" fn gate_metric(i:usize)->f32 {
+        [DURATION,MAX_STRIPS as f32,center::PW,center::BLOCK,center::RADIUS,
+         notes::CARD_W,notes::WIDGET_S,notes::WIDGET_GAP,search::RADIUS,
+         search::ROW_H,prefs::PAD,prefs::GROUP_GAP,prefs::SEARCH_H,center::CONN_H]
+         .get(i).copied().unwrap_or(0.)
+    }
+    #[no_mangle]
+    pub extern "C" fn edge(dist:i32,reveal:f32,height:f32)->i32 {
+        near(true,dist,reveal,height,1.) as i32
+    }
+    #[no_mangle]
+    pub extern "C" fn conceal(value:f32)->f32 {1.-super::ease_in_out(value.clamp(0.,1.))}
+    #[repr(C)]
+    pub struct Band { left:f32, right:f32, top:f32, bottom:f32, alpha:f32 }
+    #[no_mangle]
+    pub extern "C" fn genie_band(p:f32,v0:f32,v1:f32,w:i32,h:i32,x:i32,y:i32,t:i32)->Band {
+        let (left,right,top,bottom)=strip(p,v0,v1,
+            BoxY{left:0,right:w,top:0,bottom:h},
+            BoxY{left:x,right:x.saturating_add(t),top:y,bottom:y.saturating_add(t)});
+        Band{left,right,top,bottom,alpha:genie_fade(p)}
+    }
+    #[test]
+    fn edge_and_funnel(){
+        assert_eq!((edge(1,0.,80.),edge(4,0.,80.),edge(85,1.,80.)),(1,0,1));
+        let frame=|p|genie_band(p,0.,1.,900,600,220,800,50);
+        assert_eq!(frame(0.).right,900.);
+        assert!(frame(0.33).right<900.);
+        assert_eq!(frame(1.).bottom,850.);
+        assert_eq!(frame(1.).alpha,0.);
+    }
+}
+
 mod indicator {
     use super::{Material,Spring,Tuning,lerp,RefCell};
     const POINTS:f32=0.01;

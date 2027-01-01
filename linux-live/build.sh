@@ -15,7 +15,7 @@ mkdir -p config/bootloaders
 cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv locales keyboard-configuration
-network-manager iproute2 ca-certificates
+network-manager x11-xserver-utils iproute2 ca-certificates
 dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol gnome-software packagekit mesa-utils
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
@@ -34,7 +34,7 @@ cp ../glass.so "$root/usr/share/biz/libglass.so"
 cp ../linux-live/{glass,windows,backdrop,organizer,viewers,activation,appearance}.py "$root/usr/share/biz/"
 cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"
-cp ../linux-live/{operations,browser,widgets,services}.py "$root/usr/share/biz/"
+cp ../linux-live/{operations,browser,widgets,services,panels}.py "$root/usr/share/biz/"
 mkdir -p "$root/etc/NetworkManager/conf.d" "$root/usr/local/bin"
 mkdir -p "$root/etc/udev/rules.d"
 echo 'SUBSYSTEM=="virtio-ports", ATTR{name}=="org.biz.dock-test", MODE="0222", SYMLINK+="biz-dock-test"' > "$root/etc/udev/rules.d/85-biz-dock-test.rules"

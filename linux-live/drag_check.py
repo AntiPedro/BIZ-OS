@@ -66,6 +66,21 @@ if __name__=="__main__":
         assert driver and driver.wait(timeout=3)==0
         assert sorted(json.loads(PATH.read_text()))==sorted(DEFAULTS),PATH.read_text()
         print("X11 Launchpad drag and Dock pin write passed")
+        from operations import save
+        from gi.repository import Gdk
+        def read_dock(y):
+            subprocess.run(["xdotool","mousemove","960",str(y)],check=True)
+            time.sleep(1.3)
+            img = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),650,1020,620,40)
+            return sum(img.get_pixels())/len(img.get_pixels())
+        before = read_dock(500)
+        save("dock-options",{"hide":1})
+        hidden = read_dock(500)
+        shown = read_dock(1079)
+        hidden_again = read_dock(460)
+        print("Edge reveal brightness",before,hidden,shown,hidden_again,flush=True)
+        assert min(before,shown)>max(hidden,hidden_again)+15
+        print("Dock auto-hide, bottom edge and dismissal passed")
     finally:
         for p in reversed(processes):
             p.terminate()

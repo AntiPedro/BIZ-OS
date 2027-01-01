@@ -158,9 +158,9 @@ class Bar(Gtk.Window):
         self.connect("realize", lambda win: reserve(win, top=HEIGHT))
         self.box = Gtk.Box()
         self.add(self.box)
-        self.left,self.right = Gtk.MenuBar(),Gtk.MenuBar()
-        for bar in (self.left,self.right):
-            bar.highlight = menus.Highlight(bar,True)
+        self.left,self.right = Gtk.MenuBar(),Gtk.Box(spacing=1)
+        self.left.highlight = menus.Highlight(self.left,True)
+        self.panel = None
         self.box.pack_start(self.left,False,False,6)
         self.box.pack_end(self.right,False,False,6)
         self.menu = None
@@ -179,28 +179,50 @@ class Bar(Gtk.Window):
         self.title.set_name("frontapp")
         self.item("Dosya",self.file_menu)
         self.item("Düzen",self.edit_menu)
-        self.item("Görünüm",self.view_menu)
-        self.item("Git",self.places)
+        self.view = self.item("Görüntü",self.view_menu)
+        self.places_item = self.item("Git",self.places)
+        self.view.set_no_show_all(True)
+        self.places_item.set_no_show_all(True)
         self.item("Pencere", self.window_menu)
         self.item("Yardım", lambda: [("Kısayollar", lambda: self.open_app("help"))])
-        self.item("Arama",lambda:[("Uygulama Ara…",self.launcher,"Super+Boşluk"),
-            ("Dosyalarda Ara…",lambda:docs.launch("files","find"))],True,"system-search-symbolic")
-        self.item("Denetim Merkezi",lambda:[
-            ("Ses",lambda:docs.launch("settings","Ses"),"","audio-volume-high-symbolic"),
-            ("Bildirimler",lambda:docs.launch("settings","Bildirimler")),
-            ("Görünüm",lambda:docs.launch("settings","Görünüm"),"","preferences-desktop-theme-symbolic"),
-            ("Masaüstü ve Dock",lambda:docs.launch("settings","Masaüstü ve Dock")),
-            ("Ağ Durumu…",lambda:docs.launch("settings","Ağ"),"","network-wired-symbolic"),
-            ("Klavye",lambda:docs.launch("settings","Klavye")),
-            ("Sistem Bilgileri",lambda:docs.launch("settings","Sistem"))],True,"preferences-system-symbolic")
-        self.clock = self.item("", lambda: [("Takvim", lambda: self.open_app("calendar")),
-                                             ("Saat", lambda: self.open_app("clock"))], True)
+        def control(title,mode,icon=None):
+            b = Gtk.Button()
+            b.set_can_focus(False)
+            b.set_tooltip_text(title)
+            if icon:
+                b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.MENU))
+                b.set_always_show_image(True)
+            b.connect("clicked",lambda *_:self.fly(mode))
+            self.right.add(b)
+            return b
+        self.focus = control("Odak","center")
+        self.focus.set_label("☾")
+        self.keyboard = control("Klavye düzeni","keyboard")
+        self.keyboard.set_name("language")
+        control("Spotlight","search","system-search-symbolic")
+        control("Denetim Merkezi","center","preferences-system-symbolic")
+        self.clock = control("Bildirim Merkezi","notes")
         screen.connect("active-window-changed", self.changed)
         self.changed()
         self.tick()
         GLib.timeout_add_seconds(5, self.tick)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("button-press-event",lambda _,e:menus.popup(self,e,self.view_menu()) if e.button==3 else False)
+
+    def fly(self,mode):
+        if mode=="keyboard":
+            docs.launch("settings","Klavye")
+            return
+        if self.panel:
+            old = self.panel
+            old.destroy()
+            if old.mode==mode:
+                return
+        from panels import Flyout
+        self.panel = Flyout(mode)
+        self.panel.connect("destroy",lambda *_:setattr(self,"panel",None))
+        self.panel.show_all()
+        self.panel.present()
 
     def glass(self, widget, cr):
         self.strip.draw(cr, 0, 0, self.strip.width, HEIGHT, 0)
@@ -296,9 +318,22 @@ class Bar(Gtk.Window):
             elif win.get_application():
                 title = win.get_application().get_name() or title
         self.title.set_label(title[:20])
+        self.view.set_visible(title in ("Masaüstü","Dosyalar","Fotoğraflar") and self.strip.width>=910)
+        self.places_item.set_visible(title in ("Masaüstü","Dosyalar") and self.strip.width>=1020)
 
     def tick(self):
-        self.clock.set_label(datetime.datetime.now().strftime("%a %d %b  %H:%M"))
+        now = datetime.datetime.now()
+        self.clock.set_label(f"{now.day} "+now.strftime("%b %a  %H:%M"))
+        from viewers import pool
+        from services import output
+        def layout():
+            for line in output("setxkbmap","-query").splitlines():
+                if line.startswith("layout:"):
+                    return line.split(":")[1].strip().split(",")[0].upper()[:3]
+        def update(job):
+            self.keyboard.set_label(job.result() if not job.exception() and job.result() else "⌨")
+            return False
+        pool.submit(layout).add_done_callback(lambda job:GLib.idle_add(update,job))
         return True
 
     def window_menu(self):
@@ -328,11 +363,15 @@ class Bar(Gtk.Window):
 
 if __name__ == "__main__":
     import activation
+    if len(sys.argv)>1 and sys.argv[1] in ("search","notes","center"):
+        activation.notify("menubar",sys.argv[1])
+        sys.exit()
     endpoint = activation.claim("overview" if "--overview" in sys.argv else "menubar")
     window = overview() if "--overview" in sys.argv else Bar()
     if "--overview" in sys.argv:
         activation.listen(endpoint,window)
     else:
+        activation.listen(endpoint,window,lambda mode:window.fly(mode) if mode in ("search","notes","center") else None,False)
         from desktop import Desktop
         window.desk = Desktop(window)
         window.desk.show_all()

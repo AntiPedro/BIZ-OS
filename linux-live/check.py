@@ -49,6 +49,14 @@ from browser import edit_photo
 from pins import pin_path,files as pinned_files
 source = desk.folder/"Yeni.txt"
 source.write_text("Bız OS")
+desk.option("stacks",True)
+assert "Belgeler" in desk.items and source not in desk.items
+desk.open("Belgeler")
+assert source in desk.items
+desk.option("stacks",False)
+from panels import matches
+assert any(name=="Takvim" for name,group,action in matches("takv"))
+print("Desktop stacks, expansion and local Spotlight passed",flush=True)
 dest = desk.folder/"Test klasörü"
 ops.transfer([source],dest)
 ops.transfer([source],dest)
@@ -168,7 +176,7 @@ for child in photos.grid.get_children():
     assert picture.get_storage_type()==Gtk.ImageType.PIXBUF
 settings = App("settings")
 assert len(settings.side.get_children())>=6
-for page in ("Masaüstü ve Dock","Ağ","Görünüm"):
+for page in ("Masaüstü ve Dock","Ağ","Görünüm","Widget’lar","Ekranlar","Genel"):
     settings.request(page)
     assert settings.heading.get_text()==page
 # Exercise the installed entry point, not just the embedded widget.

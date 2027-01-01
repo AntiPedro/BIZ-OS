@@ -29,6 +29,11 @@ def install():
       min-height:1px; margin:{(SEP-1)/2}px 7px; background:rgba(255,255,255,.16);
     }}
     menu.golden .hint {{opacity:.70;}}
+    menu.golden.desk {{ background:rgba(35,35,38,.32); border-radius:8px; padding:6px 9px; }}
+    menu.golden.desk menuitem {{ min-height:27px; padding:0 8px; }}
+    menu.golden.desk menuitem label {{ font:500 16px Inter; }}
+    menu.golden.desk .hint {{ opacity:.56; }}
+    menu.golden.desk separator {{ margin:6px 8px; }}
     """.encode())
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),_provider,
                                               Gtk.STYLE_PROVIDER_PRIORITY_USER+2)
@@ -231,8 +236,12 @@ def attach_glass(menu):
     menu.connect("map",lambda *_:GLib.idle_add(capture))
 
 
-def popup(owner, event, rows):
-    make(owner,rows).popup_at_pointer(event)
+def popup(owner, event, rows,desktop=False):
+    menu = make(owner,rows)
+    if desktop:
+        menu.get_style_context().add_class("desk")
+        menu.set_size_request(min(432,owner.get_screen().get_width()-24),-1)
+    menu.popup_at_pointer(event)
     return True
 
 

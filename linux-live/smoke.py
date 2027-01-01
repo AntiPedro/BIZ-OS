@@ -207,6 +207,27 @@ try:
     pointer(w//2,h//2)
     print("Desktop click, drag, multiple selection and menus passed",flush=True)
 
+    for combo,name,area in [
+        ("meta_l-b","notifications",(w-405,65,w-100,340)),
+        ("meta_l-x","control-center",(w-364,68,w-70,462)),
+        ("meta_l-s","spotlight",(w//2-300,205,w//2+300,240))]:
+        key(combo)
+        time.sleep(1)
+        expect_change(name,area,14)
+        if name=="spotlight":
+            key("t")
+            key("a")
+            key("k")
+            expect_change("spotlight-results",(w//2-280,279,w//2+240,307),12)
+        key("esc")
+        for _ in range(10):
+            if difference(still,capture("panel-dismissed"),area)<10:
+                break
+            time.sleep(.5)
+        else:
+            raise RuntimeError("Panel failed to dismiss: "+name)
+        print("Flyout passed",name,flush=True)
+
     # Exercise an actual menu command and its file monitor, not only popup paint.
     click(350,190,"right")
     key("home")
@@ -298,8 +319,10 @@ try:
             if sum(count for count,rgb in inset.getcolors(4800)
                    if max(abs(a-b) for a,b in zip(rgb,(45,51,62))) < 3) > 4200:
                 raise RuntimeError("Unexpected thick GTK frame")
-            key("ctrl-m")
-            time.sleep(1)
+            command("human-monitor-command", **{"command-line":"sendkey ctrl-m"})
+            time.sleep(.22)
+            capture("genie")
+            time.sleep(1.5)
             if difference(before, capture("minimized"), (w//4,h//4,3*w//4,3*h//4)) >= 10:
                 raise RuntimeError("Genie minimize did not return to desktop")
             key("alt-tab")

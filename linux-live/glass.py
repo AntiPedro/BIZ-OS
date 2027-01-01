@@ -31,7 +31,14 @@ class Popup(c.Structure):
     _fields_ = [(k,F) for k in ("x","y","w","h","alpha","show","r")]
 
 
+class Band(c.Structure):
+    _fields_ = [(k,F) for k in ("left","right","top","bottom","alpha")]
+
+
 for name, result, args in [
+    ("genie_band",Band,[F,F,F,I,I,I,I,I]),
+    ("gate_metric",F,[U]), ("stack_type",I,[c.c_uint64,I]),
+    ("edge",I,[I,F,F]), ("conceal",F,[F]),
     ("popup_frame",Popup,[F,F,F,F]),
     ("slide",Slide,[F,F,F,F,I]),
     ("light",F,[I]), ("glide",Motion,[F,F,F,F,I]),

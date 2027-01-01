@@ -13,12 +13,24 @@ class Cards:
     def __init__(self,desk):
         self.desk = desk
         self.enabled = ops.load("widgets")
+        ops.STATE.mkdir(exist_ok=True,parents=True)
+        from gi.repository import Gio
+        self.watch = Gio.File.new_for_path(str(ops.STATE)).monitor_directory(Gio.FileMonitorFlags.NONE,None)
+        self.watch.connect("changed",self.reload)
         self.timer = None
         self.images = {}
         desk.connect("destroy",self.dispose)
         self.schedule()
 
+    def reload(self,monitor,file,*_):
+        if file.get_basename()=="widgets":
+            self.enabled = ops.load("widgets")
+            self.schedule()
+            self.update()
+
     def dispose(self,*_):
+        if _:
+            self.watch.cancel()
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = None

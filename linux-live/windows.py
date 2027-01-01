@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import cairo
+from glass import lib
+from operations import load
 from gi.repository import Gdk, Gtk, GLib
 
 LAYOUT = json.loads(Path("/usr/share/biz/layout.json").read_text())
@@ -27,46 +29,49 @@ class Genie(Gtk.Window):
         self.source = Gdk.cairo_surface_create_from_pixbuf(pixel_map, 1, None)
         self.frame = (x-left,y-top,w,h)
         self.dest = (dx-left,dy-top)
-        self.index = 0
-        self.start = GLib.get_monotonic_time()
+        self.count = min(int(lib.gate_metric(1)),max(16,h//5))
+        self.start = None
+        self.progress = 0
         self.connect("draw", self.draw_frame)
-        self.connect("realize", lambda win: win.get_window().input_shape_combine_region(cairo.Region(),0,0))
+        self.connect("realize",lambda win:win.get_window().input_shape_combine_region(cairo.Region(),0,0))
         self.add_tick_callback(self.advance)
 
-    def advance(self, _, clock):
-        elapsed = (clock.get_frame_time()-self.start)/360000
-        if elapsed >= 1:
+    def advance(self,_,clock):
+        now = clock.get_frame_time()
+        if self.start is None:
+            self.start = now
+        self.progress = (now-self.start)/(1e6*lib.gate_metric(0))
+        if self.progress>=1:
             self.destroy()
             return False
-        self.index = max(0, int(32*elapsed))
         self.queue_draw()
         return True
 
-    def draw_frame(self, _, cr):
+    def draw_frame(self,_,cr):
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0,0,0,0)
         cr.paint()
         x,y,w,h = self.frame
         dx,dy = self.dest
-        for j in range(32):
-            k,a,b = LAYOUT["STRIPS"][32*self.index+j]
-            scale = k/1024
-            left = x+(dx-x)*scale
-            width = w+(self.tile-w)*scale
-            t = y+j*h/32
-            u = y+(j+1)*h/32
-            top = t+(dy+j*self.tile/32-t)*a/1024
-            bottom = u+(dy+(j+1)*self.tile/32-u)*b/1024
-            if bottom <= top:
+        count = self.count
+        cr.translate(x,y)
+        # Use actual window and Dock coordinates, including off-centre targets.
+        cr.set_antialias(cairo.ANTIALIAS_NONE)
+        for j in range(count):
+            row = lib.genie_band(self.progress,j/count,(j+1)/count,w,h,dx-x,dy-y,self.tile)
+            top,bottom = round(row.top),round(row.bottom)
+            width = row.right-row.left
+            if bottom<=top or width<=0:
                 continue
             cr.save()
-            cr.rectangle(left,top,width,bottom-top+0.65)
+            cr.rectangle(row.left,top,width,bottom-top)
             cr.clip()
-            cr.translate(left,top)
-            cr.scale(width/w, (bottom-top)*32/h)
-            cr.set_source_surface(self.source,0,-j*h/32)
+            cr.translate(row.left,top)
+            cr.scale(width/w,(bottom-top)*count/h)
+            cr.set_source_surface(self.source,0,-j*h/count)
             cr.get_source().set_filter(cairo.FILTER_BILINEAR)
-            cr.paint_with_alpha(LAYOUT["FADE"][self.index]/255)
+            cr.get_source().set_extend(cairo.EXTEND_PAD)
+            cr.paint_with_alpha(row.alpha)
             cr.restore()
         return True
 
@@ -74,7 +79,7 @@ class Genie(Gtk.Window):
 def shrink(app):
     screen = app.get_screen()
     surface = app.get_window()
-    if not screen.is_composited() or not screen.get_rgba_visual() or not surface:
+    if not load("dock-options").get("genie",True) or not screen.is_composited() or not screen.get_rgba_visual() or not surface:
         app.iconify()
         return
     w,h = surface.get_width(),surface.get_height()
@@ -99,6 +104,7 @@ def shrink(app):
     key = DEFAULTS[SLOTS[app.mode]]
     slot = order.index(key) if key in order else len(order)-2
     step = min(width//(len(order)+3),64,max(LAYOUT["STEP"],width//40))
+    step = min(width//(len(order)+3),load("dock-options").get("size",step))
     tile,_,pad,_,margin,_,_ = LAYOUT["METRICS"][step]
     tx = round(width/2+(slot-(len(order)-1)/2)*step-tile/2)
     target = (tx,screen.get_height()-margin-pad-tile,tile)
@@ -118,7 +124,7 @@ def decorate(app, tools=None, sidebar=100):
     header.set_custom_title(Gtk.Box())
     header.set_has_subtitle(False)
     header.set_name("gate-title")
-    lights = Gtk.Box(spacing=7)
+    lights = Gtk.Box(spacing=11)
     lights.set_valign(Gtk.Align.CENTER)
     lights.set_size_request(sidebar-13,-1)
     for i,(name, tip, mark, action) in enumerate([
@@ -127,6 +133,7 @@ def decorate(app, tools=None, sidebar=100):
         ("maximize","Büyüt","+",lambda:app.unmaximize() if app.is_maximized() else app.maximize())
     ]):
         button = Gtk.Button(label="")
+        button.set_valign(Gtk.Align.CENTER)
         button.set_name("light-"+name)
         button.set_tooltip_text(tip)
         button.set_can_focus(False)

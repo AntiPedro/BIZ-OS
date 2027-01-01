@@ -127,3 +127,43 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-editor .editorbar {background:#29292c;box-shadow:inset 0 -1px #37373a;}
 .app-editor .editorbar button {padding:2px 7px;min-height:23px;min-width:18px;border-radius:7px;}
 .app-editor .editorbar button:hover {background:#55555b;}
+
+/* Golden Gate Desktop 3.0 */
+#bar menubar > menuitem {font:500 16px Inter; padding:0 13px; margin:1px 0;}
+#bar menubar > menuitem#frontapp {font-weight:700;}
+#bar menubar > menuitem#bizmark {padding:0 13px; font:900 20px Inter;}
+#bar button {font:500 16px Inter; padding:0 10px; color:white; border-radius:6px;}
+#bar button#language {padding:0 5px; margin:5px 6px; font:700 12px Inter; background:#ededed;color:#29292b;border-radius:4px;}
+#gate-title button#light-close, #gate-title button#light-minimize, #gate-title button#light-maximize {
+ min-width:17px; min-height:17px; font:700 12px Inter;
+}
+.app-settings #gate-title.liquid {min-height:57px; padding:2px 15px;}
+.app-settings #gate-title .heading {font:700 19px Inter;}
+.app-settings #gate-title button:not(#light-close):not(#light-minimize):not(#light-maximize) {background:transparent; min-width:22px; padding:0 6px;}
+.app-settings .side.liquid button {min-height:29px;padding:2px 7px;}
+.app-settings .side.liquid button label,.app-settings label {font:500 16px Inter;}
+.app-settings .side.liquid entry {border-radius:8px;font:500 16px Inter;}
+.app-settings .side.liquid button image {margin-right:6px;}
+.app-settings .preferences {background:#262729; border:1px solid #37373a; border-radius:11px; padding:0 9px;}
+.app-settings .preferences button {background:transparent; border-radius:8px; padding:0 2px;}
+.app-settings .preferences button:hover {background:rgba(255,255,255,.07);}
+.app-settings .preferences separator {background:#37373a; min-height:1px;}
+.app-settings switch {min-height:18px;min-width:32px; border-radius:15px;background:#555558;border:none;}
+.app-settings switch:checked {background:#1269de;}
+.app-settings switch slider {background:white;border-radius:50%;min-width:16px;min-height:16px;}
+.app-settings .heading {font:650 17px Inter;}
+.fly, .fly viewport, .fly list, .fly scrolledwindow {background:transparent; color:white; border:0;}
+.fly label {color:#eeeef1;font:500 16px Inter;}
+.fly .tile,.fly button {background:rgba(68,68,72,.79); border-radius:16px; border:1px solid rgba(255,255,255,.08); padding:10px; color:white; box-shadow:none;}
+.fly .tile button {background:transparent;border:none;padding:4px;}
+.fly button:hover,.fly .tile button:hover,.fly row:selected {background:rgba(255,255,255,.17);}
+.fly button:checked {background:#1267d7;}
+.fly row {border-radius:14px;padding:5px 8px;}
+.fly entry {background:transparent;font:500 28px Inter;color:white;border:0;box-shadow:none;padding:0 14px;caret-color:#3783ff;}
+.fly label.strong {font-weight:700;}
+.fly label.red {font:700 15px Inter;color:#ff4e41;}
+.fly label.digit {font:400 50px Inter;}
+.fly label.sub {color:#bbbbbe;font:500 14px Inter;}
+.fly scale trough {min-height:20px;border-radius:14px;background:#68686b;}
+.fly scale highlight {background:white;border-radius:14px;}
+.fly scale slider {min-height:24px;min-width:24px;background:white;border-radius:50%;}

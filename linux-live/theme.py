@@ -90,6 +90,8 @@ for key, command in {
     "W-n": "apps.py notes", "W-a": "apps.py settings", "W-Tab": "shell.py --overview",
     "W-t": "/usr/local/bin/biz-terminal", "W-c": "apps.py calc",
     "W-d": "apps.py editor", "W-k": "apps.py clock",
+    "W-s": "shell.py search", "W-b": "shell.py notes", "W-x": "shell.py center",
+    "C-S-Escape": "apps.py monitor",
     "W-F8": "dock.py --stats",
     "W-l": "services.py lock",
     "W-F6": "apps.py calendar", "W-F7": "apps.py monitor",

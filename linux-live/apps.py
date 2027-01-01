@@ -78,7 +78,7 @@ class App(Gtk.Window):
         self.get_style_context().add_class("gate")
         screen = self.get_screen()
         self.get_style_context().add_class("app-"+mode)
-        w, h = {"photos": (1250,780), "settings": (840,690), "files": (1004,668),
+        w, h = {"photos": (1250,780), "settings": (1120,804), "files": (1004,668),
                 "calendar": (1120,705), "notes": (842,635), "reminders": (940,570)}.get(mode, (880,580))
         self.set_default_size(min(w,screen.get_width()-58), min(h,screen.get_height()-190))
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -99,10 +99,17 @@ class App(Gtk.Window):
         self.add(row)
         self.side = column()
         self.side.set_spacing(2)
-        sidebar = {"settings":248,"files":210,"notes":282,"reminders":302,"calendar":218}.get(mode,162)
+        sidebar = {"settings":266,"files":210,"notes":282,"reminders":302,"calendar":218}.get(mode,162)
         self.side.set_size_request(sidebar, -1)
         self.side.get_style_context().add_class("side")
-        row.pack_start(self.side, False, False, 0)
+        if mode=="settings":
+            wrap = Gtk.ScrolledWindow()
+            wrap.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+            wrap.set_size_request(sidebar,-1)
+            wrap.add(self.side)
+            row.pack_start(wrap,False,False,0)
+        else:
+            row.pack_start(self.side, False, False, 0)
         self.main = column()
         self.main.set_border_width(0 if mode in ("files","settings","photos") else 9)
         row.pack_start(self.main, True, True, 0)
@@ -666,13 +673,19 @@ class App(Gtk.Window):
     def settings(self):
         self.pages = {}
         panel = column()
-        panel.set_border_width(S["PAD"])
-        panel.set_spacing(S["GROUP_GAP"])
+        panel.set_border_width(round(menus.lib.gate_metric(10)*1.25))
+        panel.set_spacing(round(menus.lib.gate_metric(11)*1.25))
         scroll(self.main, panel)
         search = Gtk.SearchEntry()
-        search.set_placeholder_text("Ayarlarda ara")
+        search.set_placeholder_text("Ara")
+        search.set_size_request(-1,round(menus.lib.gate_metric(12)*1.25))
         search.set_width_chars(13)
         self.side.add(search)
+        user = Gtk.Box(spacing=10)
+        user.set_border_width(8)
+        user.add(Gtk.Image.new_from_icon_name("avatar-default-symbolic",Gtk.IconSize.DIALOG))
+        user.add(label(HOME.name+"\nBız OS · Canlı oturum"))
+        self.side.add(user)
         def search_items(entry):
             for child in self.side.get_children():
                 if isinstance(child, Gtk.Button):
@@ -683,10 +696,85 @@ class App(Gtk.Window):
             (HOME/".config/biz-wallpaper").write_text(file)
             run("feh", "--no-fehbg", "--bg-fill", ROOT/file)
 
+        history = []
+        cursor = -1
+        def travel(delta):
+            nonlocal cursor
+            if 0<=cursor+delta<len(history):
+                cursor += delta
+                self.pages[history[cursor]].clicked()
+        previous = button(self.tools,"",lambda:travel(-1))
+        following = button(self.tools,"",lambda:travel(1))
+        for index,b in enumerate((previous,following)):
+            b.set_image(Gtk.Image.new_from_icon_name(("go-previous-symbolic","go-next-symbolic")[index],Gtk.IconSize.LARGE_TOOLBAR))
+            b.set_always_show_image(True)
+            self.tools.reorder_child(b,index)
+        def section(title=""):
+            if title:
+                heading = label(title)
+                heading.get_style_context().add_class("heading")
+                panel.add(heading)
+            group = column()
+            group.set_spacing(0)
+            group.get_style_context().add_class("preferences")
+            panel.add(group)
+            return group
+        def line(group,text,control=None,action=None,icon=None):
+            if group.get_children():
+                group.add(Gtk.Separator())
+            row = Gtk.Box(spacing=10)
+            row.set_border_width(10)
+            if icon:
+                row.add(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR))
+            row.pack_start(label(text),True,True,0)
+            if action:
+                row.add(Gtk.Image.new_from_icon_name("go-next-symbolic",Gtk.IconSize.MENU))
+                b = button(group,"",action)
+                b.remove(b.get_child())
+                b.add(row)
+            else:
+                row.set_size_request(-1,29)
+                row.add(control)
+                group.add(row)
         def page(name):
+            nonlocal cursor
+            if cursor<0 or history[cursor]!=name:
+                del history[cursor+1:]
+                history.append(name)
+                cursor += 1
+            previous.set_sensitive(cursor>0)
+            following.set_sensitive(cursor<len(history)-1)
             clear(panel)
+            self.status.set_text("")
             self.heading.set_text(name)
-            if name == "Duvar kâğıdı":
+            if name=="Genel":
+                group = section()
+                line(group,"Hakkında",action=self.pages["Sistem"].clicked,icon="computer")
+                line(group,"Uygulama Mağazası",action=lambda:run("gnome-software"),icon="system-software-install")
+                line(group,"Klavye Kısayolları",action=lambda:docs.launch("help"),icon="input-keyboard")
+                group = section()
+                line(group,"Depolama",action=lambda:run("baobab"),icon="drive-harddisk")
+                line(group,"Uygulamalar",action=lambda:run("python3",ROOT/"dock.py","--apps"),icon="view-grid-symbolic")
+                group = section()
+                line(group,"Oturum ve Tercihler",action=self.pages["Oturum"].clicked,icon="system-lock-screen")
+                line(group,"Bildirimler",action=self.pages["Bildirimler"].clicked,icon="preferences-system-notifications")
+                line(group,"Klavye Düzeni",action=self.pages["Klavye"].clicked,icon="input-keyboard")
+            elif name=="Ekranlar":
+                group = section("Ekran")
+                line(group,"Çözünürlük ve yerleşim",action=lambda:run("arandr"),icon="video-display")
+            elif name=="Widget’lar":
+                from widgets import Cards
+                group = section("Masaüstü")
+                def toggle_widget(key):
+                    values = ops.load("widgets")
+                    values[key] = not values.get(key)
+                    ops.save("widgets",values)
+                for key in Cards.options:
+                    switch = Gtk.Switch()
+                    switch.set_active(bool(ops.load("widgets").get(key)))
+                    switch.connect("notify::active",lambda *_,k=key:toggle_widget(k))
+                    line(group,key,switch)
+            elif name == "Duvar kâğıdı":
                 for file in ("strait.png","baker-beach.jpg"):
                     pic = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
                         str(ROOT/file), 250, 140, True))
@@ -702,20 +790,44 @@ class App(Gtk.Window):
                 def reset():
                     PATH.unlink(missing_ok=True)
                     self.status.set_text("Varsayılan Dock düzeni geri yüklendi")
-                panel.add(label("Simgeleri sürükleyerek sırala. Yukarı çekip bırakarak kaldır."))
+                group = section("Dock")
+                options = ops.load("dock-options")
+                def save(k,v):
+                    options[k] = v
+                    ops.save("dock-options",options)
+                def toggle(text,k,default=True):
+                    sw = Gtk.Switch()
+                    sw.set_active(options.get(k,default))
+                    sw.connect("notify::active",lambda w,*_:save(k,w.get_active()))
+                    sw.set_valign(Gtk.Align.CENTER)
+                    line(group,text,sw)
+                def slider(title,start,end,v,fn):
+                    slide = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,start,end,1)
+                    slide.set_draw_value(False)
+                    slide.set_size_request(260,-1)
+                    slide.set_value(v)
+                    slide.connect("value-changed",lambda w:fn(round(w.get_value())))
+                    line(group,title,slide)
+                slider("Boyut",34,74,options.get("size",max(LAYOUT["STEP"],self.get_screen().get_width()//40)),lambda v:save("size",v))
+                toggle("Büyütme","magnify")
+                pref = HOME/".config/biz-zoom"
+                def zoom(v):
+                    pref.write_text(str(v))
+                    save("zoom",v)
+                slider("Büyütme boyutu",0,65,int(pref.read_text()) if pref.exists() and pref.read_text().isdigit() else 52,zoom)
+                hide = Gtk.ComboBoxText()
+                for title in ("Asla","Her zaman","Bir pencere ona değdiğinde","Dock’u kapat"):
+                    hide.append_text(title)
+                hide.set_active(options.get("hide",int((HOME/".config/biz-dock-hide").exists())))
+                hide.connect("changed",lambda b:save("hide",b.get_active()))
+                line(group,"Dock’u gizle",hide)
+                toggle("Dock gizliyken çubuk göster","handle")
+                toggle("Cin efektiyle küçült","genie")
+                toggle("Simgesine tıklayınca uygulamayı gizle","toggle",False)
+                toggle("Dock simgelerini kilitle","lock",False)
+                toggle("Uygulamaları açarken canlandır","bounce")
                 button(panel,"Uygulamalardan Ekle…",lambda:run("python3",ROOT/"dock.py","--apps"))
                 button(panel,"Varsayılan Dock Düzenini Geri Yükle",reset)
-                panel.add(label("Dock büyütmesi"))
-                scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 65, 1)
-                pref = HOME/".config/biz-zoom"
-                scale.set_value(int(pref.read_text()) if pref.exists() and pref.read_text().isdigit() else 52)
-                scale.connect("value-changed", lambda s: pref.write_text(str(round(s.get_value()))))
-                panel.add(scale)
-                auto = HOME/".config/biz-dock-hide"
-                toggle = Gtk.CheckButton(label="Dock’u otomatik gizle")
-                toggle.set_active(auto.exists())
-                toggle.connect("toggled",lambda b:auto.touch() if b.get_active() else auto.unlink(missing_ok=True))
-                panel.add(toggle)
                 def measure():
                     stats = HOME/".cache/biz-frames"
                     self.status.set_text(stats.read_text() if stats.is_file() else "Önce imleci Dock üzerinde hareket ettirin.")
@@ -735,7 +847,9 @@ class App(Gtk.Window):
                 for key, title in [("tr","Türkçe Q"), ("us","ABD")]:
                     button(panel, title, lambda k=key: run("setxkbmap", k))
             panel.show_all()
-        for name, icon in [("Görünüm","preferences-desktop-theme"),("Masaüstü ve Dock","preferences-desktop"),
+        for name, icon in [("Genel","preferences-system"),("Görünüm","preferences-desktop-theme"),
+                           ("Masaüstü ve Dock","preferences-desktop"),("Ekranlar","video-display"),
+                           ("Widget’lar","view-grid-symbolic"),
                            ("Duvar kâğıdı","preferences-desktop-wallpaper"),("Klavye","input-keyboard"),
                            ("Ağ","network-wired"),("Ses","audio-volume-high"),
                            ("Bildirimler","preferences-system-notifications"),("Oturum","system-lock-screen"),
@@ -745,9 +859,9 @@ class App(Gtk.Window):
             b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.BUTTON))
             b.set_always_show_image(True)
             b.set_alignment(0, .5)
-            if name == "Görünüm":
+            if name=="Genel":
                 b.get_style_context().add_class("chosen")
-        page("Görünüm")
+        page("Genel")
 
 
 

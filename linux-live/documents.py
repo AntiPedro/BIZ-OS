@@ -70,7 +70,7 @@ def editable(folder):
     return folder.resolve().is_relative_to(HOME) and folder.is_dir()
 
 
-def change(owner,folder,refresh,action,items=()):
+def change(owner,folder,refresh,action,items=(),suffix=".txt"):
     def perform():
         if not editable(folder) or any(p.parent!=folder for p in items):
             raise ValueError("Yalnızca canlı oturumun ev klasöründe değişiklik yapılabilir.")
@@ -95,8 +95,8 @@ def change(owner,folder,refresh,action,items=()):
             job.add_done_callback(lambda j:GLib.idle_add(done,j))
             return
         else:
-            title = {"folder":"Yeni klasör","file":"Yeni metin belgesi","rename":"Yeniden adlandır"}[action]
-            old = items[0].name if items else ("Adsız klasör" if action=="folder" else "Adsız.txt")
+            title = {"folder":"Yeni klasör","file":"Yeni dosya","rename":"Yeniden adlandır"}[action]
+            old = items[0].name if items else ("Adsız klasör" if action=="folder" else "Adsız"+suffix)
             name = prompt(owner,title,old)
             if not name or (action=="rename" and name==old):
                 return

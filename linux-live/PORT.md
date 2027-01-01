@@ -1,5 +1,16 @@
 # Bız OS Linux Live • Golden Gate
 
+## Desktop 3.0
+
+Saat düğmesi veya Super+B ile konuk bildirimleri ve takvim açılır.
+Super+X Denetim Merkezi’ni, Super+S yerel aramayı açar. Spotlight en
+fazla 10.000 giriş tarar ve sorguları internete göndermez. Denetim
+Merkezi’nde parlaklık XRandR ile yalnızca konuk görüntüsüne uygulanır.
+Sistem Ayarları → Masaüstü ve Dock → Dock’u gizle seçenekleri arasında
+pencereyle çakışınca gizleme bulunur. İmleci alt kenara götürmek Dock’u
+geri getirir. Masaüstü menüsündeki Temizle yalnızca simge konumlarını
+sıfırlar. Yığınlar dosyaları taşımadan türlerine göre gruplar.
+
 ## Desktop 2.0
 
 Masaüstü menüsündeki Araç Takımları, sıralama ve görünüm seçenekleri
@@ -12,7 +23,7 @@ Ctrl+Shift+W kullanılır. Fotoğraf düzenlemeleri ayrı PNG dosyasına yazıl�
 Ses, mağaza, bildirim ve kilit işlemleri konuktaki PulseAudio, GNOME
 Software, Dunst ve i3lock hizmetlerini kullanır. Kilit için konuk parolası
 gereklidir. Mağazanın çevrimiçi bölümleri ağsız oturumda çalışmaz.
-golden-gate-desktop-2 çıktısı aynı sürümün bağımlılıklarını ve görsellerini
+golden-gate-desktop-3 çıktısı aynı sürümün bağımlılıklarını ve görsellerini
 içeren bir konuk için uygulama dosyalarıdır. Tek başına başlatılamaz.
 
 Bu dal bağımsız çekirdekle aynı depoda kalır. Linux oturumunu Openbox, Picom ve GTK 3 yürütür.

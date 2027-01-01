@@ -87,7 +87,7 @@ def artwork(key):
 images = [artwork(a[0]) for a in apps]
 app_count = len(apps)
 from pins import files as pinned_files
-from operations import accessible
+from operations import accessible, load, STATE
 from documents import open_item,guard
 
 
@@ -134,6 +134,10 @@ class Dock(Gtk.Window):
         self.width = screen.get_width()
         self.height = 176
         self.gain = .52
+        self.mode = 0
+        self.opts = load("dock-options")
+        self.edge_task = None
+        self.covered = self.near = False
         self.texture = Strip(self, self.height, bottom=True)
         self.last_frame = None
         self.pointer_y = 0
@@ -166,6 +170,10 @@ class Dock(Gtk.Window):
         self.hide_timeout = None
         self.hide_watch = Gio.File.new_for_path(str(AUTO)).monitor_file(Gio.FileMonitorFlags.NONE,None)
         self.hide_watch.connect("changed",self.visibility)
+        STATE.mkdir(exist_ok=True,parents=True)
+        self.options_watch = Gio.File.new_for_path(str(STATE)).monitor_directory(Gio.FileMonitorFlags.NONE,None)
+        self.options_watch.connect("changed",lambda _,file,*args:
+            self.visibility() if file.get_basename()=="dock-options" else None)
         self.connect("map",self.visibility)
         self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
         self.connect("enter-notify-event",self.enter)
@@ -188,7 +196,8 @@ class Dock(Gtk.Window):
         self.reset_drag = None
 
     def relayout(self,ids):
-        self.step = min(self.width//(len(ids)+3),64,max(layout["STEP"],self.width//40))
+        default = min(64,max(layout["STEP"],self.width//40))
+        self.step = max(12,min(self.width//(len(ids)+3),self.opts.get("size",default)))
         self.tile,self.top,self.bottom,self.pad,self.margin,_,self.radius = layout["METRICS"][self.step]
         self.display = ids
         self.centers = {i:self.width/2+(k-(len(ids)-1)/2)*self.step for k,i in enumerate(ids)}
@@ -212,11 +221,38 @@ class Dock(Gtk.Window):
         return self.pinned[:-1]+transient+self.pinned[-1:]
 
     def visibility(self,*_):
-        self.autohide = AUTO.exists()
+        self.opts = load("dock-options")
+        self.relayout(self.display)
+        self.mode = self.opts.get("hide",1 if AUTO.exists() else 0)
+        self.autohide = bool(self.mode)
         if self.get_realized():
-            shell.reserve(self,bottom=3 if self.autohide else self.tile+self.top+self.bottom+self.margin)
+            shell.reserve(self,bottom=0 if self.mode else self.tile+self.top+self.bottom+self.margin)
+        if self.edge_task:
+            GLib.source_remove(self.edge_task)
+            self.edge_task = None
+        self.covered = self.near = False
+        if self.mode in (1,2):
+            self.edge_task = GLib.timeout_add(100,self.proximity)
+            self.proximity()
         self.animate()
+        self.queue_draw()
         return False
+
+    def proximity(self):
+        height = self.get_screen().get_height()
+        _,x,y = self.get_display().get_default_seat().get_pointer().get_position()
+        depth = self.tile+self.top+self.bottom+self.margin
+        near = bool(lib.edge(height-y-1,self.reveal.value,depth))
+        covered = self.mode==1
+        if self.mode==2:
+            win = shell.screen.get_active_window()
+            if win and not win.is_minimized() and not win.is_skip_tasklist():
+                l,t,w,h = win.get_geometry()
+                covered = t+h>=height-depth and t<height and l<(self.width+self.span)/2 and l+w>(self.width-self.span)/2
+        if (near,covered)!=(self.near,self.covered):
+            self.near,self.covered = near,covered
+            self.animate()
+        return True
 
     def enter(self,*_):
         if self.hide_timeout:
@@ -290,7 +326,7 @@ class Dock(Gtk.Window):
             self.add_tick_callback(self.frame)
 
     def motion(self, _, event):
-        if self.pressed is not None and self.pressed not in pins.fixed:
+        if self.pressed is not None and self.pressed not in pins.fixed and not self.opts.get("lock"):
             x,y = self.origin
             if self.drag is not None or abs(event.x_root-x)+abs(event.y_root-y)>6:
                 self.drag = self.pressed
@@ -383,6 +419,9 @@ class Dock(Gtk.Window):
         self.last_click[i] = now
         matches = self.running(i)
         if matches:
+            if self.opts.get("toggle") and matches[-1].is_active():
+                matches[-1].minimize()
+                return
             shell.show(matches[-1])
             return
         if i in self.pending:
@@ -390,7 +429,8 @@ class Dock(Gtk.Window):
             if process.poll() is None and now-started < 12:
                 return
         self.pending[i] = subprocess.Popen(apps[i][2]),now
-        self.bounce[i] = now
+        if self.opts.get("bounce",True):
+            self.bounce[i] = now
         self.animate()
 
     def click(self, _, event):
@@ -480,10 +520,11 @@ class Dock(Gtk.Window):
             self.frame_times.append(elapsed)
         self.last_frame = now
         moving = lib.advance(-1 if self.hover is None else self.hover, self.pointer_y, elapsed)
-        visible = not getattr(self,"autohide",False) or self.inside or self.pressed is not None or self.external is not None
+        visible = self.mode!=3 and (not self.covered or self.near or self.inside or
+                                self.pressed is not None or self.external is not None)
         moving |= self.reveal.step(int(visible),elapsed)
         gain = min(self.gain, (self.width-len(self.display)*self.step-2*self.pad-4)/(4*self.tile))
-        gain = max(0,gain)
+        gain = max(0,gain) if self.opts.get("magnify",True) else 0
         rest = len(self.display)*self.step
         sl,sr = [gain*lib.shift((self.width+sign*rest)/2,self.tile) for sign in (-1,1)]
         moving |= self.span_motion.step(rest+2*self.pad,elapsed)
@@ -524,7 +565,14 @@ class Dock(Gtk.Window):
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
         width = self.span
-        offset = round((1-min(1,max(0,self.reveal.value)))*(self.margin+self.tile+self.top+self.bottom+2))
+        offset = round(lib.conceal(self.reveal.value)*(self.margin+self.tile+self.top+self.bottom+2))
+        if self.mode in (1,2) and self.opts.get("handle",True) and self.reveal.value<.95:
+            cr.set_source_rgba(1,1,1,.52*(1-self.reveal.value))
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_width(5)
+            cr.move_to(self.width/3,self.height-7)
+            cr.line_to(self.width*2/3,self.height-7)
+            cr.stroke()
         cr.translate(0,offset)
         left = (self.width-width)/2
         base = self.height-self.margin
@@ -578,7 +626,7 @@ class Dock(Gtk.Window):
             start = max(0,top-(self.tile*2//3 if expanded else 0))
             start = min(self.height-3,start+offset)
             region = cairo.Region(cairo.RectangleInt((self.width-extent)//2,start,extent,self.height-start))
-            self.get_window().input_shape_combine_region(region,0,0)
+            self.get_window().input_shape_combine_region(cairo.Region() if self.mode==3 else region,0,0)
         return True
 
     def paint_tip(self,cr):
@@ -796,7 +844,7 @@ if "--about" in sys.argv:
     about = Gtk.AboutDialog()
     activation.listen(endpoint,about)
     about.set_program_name("Bız OS")
-    about.set_version("Golden Gate Desktop 2.0")
+    about.set_version("Golden Gate Desktop 3.0")
     about.set_comments("Debian 13 tabanlı canlı masaüstü\nOpenbox · GTK · Golden Gate")
     about.set_website("https://github.com/AntiPedro/BIZ-OS")
     about.run()

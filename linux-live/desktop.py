@@ -40,6 +40,8 @@ class Desktop(Gtk.Window):
         self.folder = docs.desktop_dir()
         self.options = ops.load("desktop")
         self.positions = self.options.setdefault("positions",{})
+        self.expanded = set()
+        self.stacks = {}
         self.drag = None
         self.cards = Cards(self)
         self.drag_dest_set(Gtk.DestDefaults.ALL,[],Gdk.DragAction.COPY)
@@ -102,9 +104,27 @@ class Desktop(Gtk.Window):
                 if order=="Değişiklik Tarihi":
                     return -p.lstat().st_mtime
             except OSError:
-                return 0
+                return 0 if order in ("Boyut","Değişiklik Tarihi") else (True,"",p.name.casefold())
             return (not p.is_dir(),p.suffix.lower() if order=="Tür" else "",p.name.casefold())
         actual = sorted((p for p in self.folder.iterdir() if self.options.get("hidden") or not p.name.startswith(".")),key=sort)
+        self.stacks = {}
+        if self.options.get("stacks"):
+            loose = []
+            for path in actual:
+                suffix = path.suffix.lower().encode()[:8]
+                shot = path.name.casefold().startswith(("screenshot","captura","ekran görüntüsü","ekran görüntü"))
+                kind = -1 if path.is_dir() or path.suffix==".desktop" else lib.stack_type(int.from_bytes(suffix,"little"),shot)
+                if kind<0:
+                    loose.append(path)
+                else:
+                    key = ("Ekran Görüntüleri","Belgeler","Filmler","Görseller","Müzikler","PDF’ler","Tablolar","Sunular","Diğer")[kind]
+                    self.stacks.setdefault(key,[]).append(path)
+            actual = []
+            for key,group in self.stacks.items():
+                actual.append(key)
+                if key in self.expanded:
+                    actual.extend(group)
+            actual.extend(loose)
         self.items = [] if self.options.get("hide_icons") else ["home","apps","trash"]+actual
         self.selected.intersection_update(self.items)
         self.queue_draw()
@@ -116,7 +136,8 @@ class Desktop(Gtk.Window):
         x = self.w+RIGHT-(col+1)*self.cw
         y = BAR+TOP+row*self.ch
         if i<len(self.items):
-            x,y = self.positions.get(str(self.items[i]),(x,y))
+            if not self.options.get("stacks"):
+                x,y = self.positions.get(str(self.items[i]),(x,y))
             x = min(self.w-self.cw,max(0,x))
             y = min(self.h-80-self.ch,max(BAR+4,y))
         return x,y,x+self.cw,y+self.ch
@@ -131,6 +152,8 @@ class Desktop(Gtk.Window):
         return None
 
     def image(self,item):
+        if item in self.stacks:
+            return self.image(self.stacks[item][0])
         if isinstance(item,str):
             name = {"home":"Finder","apps":"Launchpad","trash":"trashempty@2x"}[item]
         else:
@@ -178,6 +201,8 @@ class Desktop(Gtk.Window):
                 cr.arc(x+self.icon-6,t+self.icon-6,7,0,2*math.pi)
                 cr.fill()
             text = {"home":"Ev","apps":"Uygulamalar","trash":"Çöp Sepeti"}.get(item)
+            if item in self.stacks:
+                text = ("▾ " if item in self.expanded else "▸ ")+item+" · "+str(len(self.stacks[item]))
             layout = self.create_pango_layout(text or item.name)
             layout.set_font_description(Pango.FontDescription(f"Inter Semi-Bold {self.font}px"))
             layout.set_width((self.cw-10)*Pango.SCALE)
@@ -228,9 +253,13 @@ class Desktop(Gtk.Window):
         if event.button==3 and event.type==Gdk.EventType.BUTTON_PRESS:
             if target not in self.selected:
                 self.select({target} if target else set())
-            return menus.popup(self,event,self.context(target))
+            return menus.popup(self,event,self.context(target),desktop=not target or target in self.stacks)
         if event.button!=1:
             return False
+        if target in self.stacks:
+            if event.type==Gdk.EventType.BUTTON_PRESS:
+                self.open(target)
+            return True
         if event.type==Gdk.EventType.DOUBLE_BUTTON_PRESS:
             if target:
                 self.open(target)
@@ -292,7 +321,11 @@ class Desktop(Gtk.Window):
                 else:
                     for p in self.selected:
                         l,t,_,_ = self.cell(self.items.index(p))
-                        self.positions[str(p)] = [round(l+dx-x),round(t+dy-y)]
+                        u,v = l+dx-x,t+dy-y
+                        if self.options.get("grid"):
+                            u = self.w+RIGHT-round((self.w+RIGHT-u)/self.cw)*self.cw
+                            v = BAR+TOP+round((v-BAR-TOP)/self.ch)*self.ch
+                        self.positions[str(p)] = [round(u),round(v)]
                     ops.save("desktop",self.options)
             self.cancel()
         return True
@@ -317,6 +350,10 @@ class Desktop(Gtk.Window):
         App.quick_look(self,p)
 
     def open(self,item):
+        if item in self.stacks:
+            self.expanded.symmetric_difference_update({item})
+            self.refresh()
+            return
         if item=="home":
             docs.launch("files",docs.HOME)
         elif item=="apps":
@@ -327,6 +364,8 @@ class Desktop(Gtk.Window):
             docs.guard(self,lambda:docs.open_item(item))
 
     def context(self,item=None):
+        if item in self.stacks:
+            item = None
         if isinstance(item,str):
             rows = [("Aç",lambda:self.open(item),"Enter","document-open-symbolic")]
             if item=="home":
@@ -347,19 +386,33 @@ class Desktop(Gtk.Window):
         if len(files)==1:
             rows.insert(1,("Hızlı Bak",lambda:self.preview(item),"Boşluk"))
         if not item:
-            rows += [None,("Görünüm",self.view_menu()),
-                     ("Sırala ve Izgaraya Hizala",[(key,lambda k=key:self.option("sort",k))
-                        for key in ("Ad","Tür","Boyut","Değişiklik Tarihi")]),
-                     ("Araç Takımlarını Düzenle",self.cards.menu()),
-                     ("Simgeleri Göster" if self.options.get("hide_icons") else "Simgeleri Gizle",
-                        lambda:self.option("hide_icons",not self.options.get("hide_icons"))),
-                     ("Gizli Dosyaları "+("Gizle" if self.options.get("hidden") else "Göster"),
-                        lambda:self.option("hidden",not self.options.get("hidden")),"Ctrl+Shift+."),
-                     ("Masaüstünü Dosyalarda Aç",lambda:docs.launch("files",self.folder)),
-                     ("Ekran Ayarları…",lambda:subprocess.Popen(["arandr"])),
-                     ("Görevler",lambda:docs.launch("monitor"),"Super+F7"),
-                     None,("Duvar Kâğıdını Değiştir…",lambda:docs.launch("settings", "Duvar kâğıdı"),
-                           "","preferences-desktop-wallpaper-symbolic")]
+            def flip(key):
+                return lambda:self.option(key,not self.options.get(key))
+            def check(key):
+                return "✓  " if self.options.get(key) else ""
+            types = [(name,lambda ext=ext:docs.change(self,self.folder,self.refresh,"file",suffix=ext))
+                     for name,ext in (("Metin (.txt)",".txt"),("Markdown (.md)",".md"),("Tablo (.csv)",".csv"),("Python (.py)",".py"))]
+            rows = [("Yeni Klasör",lambda:docs.change(self,self.folder,self.refresh,"folder"),"Ctrl+Shift+N"),
+                    ("Yeni Dosya",types),None,
+                    ("Bilgi Al",lambda:ops.info(self,self.folder)),
+                    ("Yapıştır",(lambda:ops.paste(self,self.folder,self.refresh)) if ops.load("clipboard") else None,"Ctrl+V"),
+                    None,("Duvar Kâğıdını Değiştir…",lambda:docs.launch("settings","Duvar kâğıdı")),
+                    ("Widget’ları Düzenle…",self.cards.menu()),None,
+                    ("Masaüstü Simgelerini "+("Göster" if self.options.get("hide_icons") else "Gizle"),flip("hide_icons")),
+                    (check("hidden")+"Gizli dosyaları göster",flip("hidden"),"Ctrl+Shift+."),
+                    (check("stacks")+"Yığınları Kullan",flip("stacks"))]
+            if not self.options.get("stacks"):
+                rows += [("Sıralama Ölçütü",[("Serbest",lambda:self.option("grid",False)),
+                                          (check("grid")+"Izgaraya Hizala",lambda:self.option("grid",True))]),
+                         ("Temizle",lambda:self.option("sort",self.options.get("sort","Ad"))),
+                         ("Şuna Göre Temizle",[(key,lambda k=key:self.option("sort",k))
+                          for key in ("Ad","Tür","Değişiklik Tarihi","Boyut")])]
+            rows += [None,("Ekran Ayarları…",lambda:subprocess.Popen(["arandr"])),
+                     ("Etkinlik Monitörü",lambda:docs.launch("monitor"),"Ctrl+Shift+Esc"),
+                     ("Kişiselleştir…",lambda:docs.launch("settings","Görünüm")),
+                     None,("Diğer Masaüstü Seçenekleri",self.view_menu()+[None,("Yenile",self.refresh,"F5"),
+                     ("Burada Terminal Aç",lambda:subprocess.Popen(["xfce4-terminal","--working-directory="+str(self.folder)])),
+                     ("Dosyalarda Aç",lambda:docs.launch("files",self.folder))])]
         return rows
 
     def view_menu(self):
