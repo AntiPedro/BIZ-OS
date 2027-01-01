@@ -495,4 +495,9 @@ finally:
         vm.terminate()
         vm.wait(timeout=10)
     if Path("events.log").exists():
-        print(Path("events.log").read_text(errors="replace")[-1800:],flush=True)
+        events = Path("events.log").read_text(errors="replace").splitlines()
+        times = [s for s in events if s.startswith("clisse-frame ")]
+        if times:
+            print("GTK Dock timing (frame intervals, FPS, mean ms, p99 ms)",flush=True)
+            print(*times,sep="\n",flush=True)
+        print(*[s for s in events if not s.startswith("clisse-frame ")][-45:],sep="\n",flush=True)

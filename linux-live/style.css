@@ -103,7 +103,7 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-calendar button.day.chosen {background:#1c3148;}
 .app-calendar .today {background:#fa524d;padding:4px;border-radius:15px;min-width:18px;}
 .app-calendar .event {background:#215084;color:#bcdfff;padding:4px;border-radius:4px;}
-.app-editor .editorbar {background:#29292c;box-shadow:inset 0 -1px #37373a;}
+.app-editor .editorbar {background:rgba(41,41,44,.65);box-shadow:inset 0 -1px #37373a;}
 .app-editor .editorbar button {padding:2px 7px;min-height:23px;min-width:18px;border-radius:7px;}
 .app-editor .editorbar button:hover {background:#55555b;}
 
@@ -133,7 +133,7 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-settings .side.liquid button label,.app-settings label {font:500 16px Inter;}
 .app-settings .side.liquid entry {border-radius:8px;font:500 16px Inter;}
 .app-settings .side.liquid button image {margin-right:6px;}
-.app-settings .preferences {background:#262729; border:1px solid #37373a; border-radius:11px; padding:0 9px;}
+.app-settings .preferences {background:rgba(57,59,64,.47); border:1px solid rgba(255,255,255,.11); border-radius:11px; padding:0 9px;}
 .app-settings .preferences button {background:transparent; border-radius:8px; padding:0 2px;}
 .app-settings .preferences button:hover {background:rgba(255,255,255,.07);}
 .app-settings .preferences separator {background:#37373a; min-height:1px;}
@@ -143,7 +143,7 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-settings .heading {font:650 17px Inter;}
 .fly, .fly viewport, .fly list, .fly scrolledwindow {background:transparent; color:white; border:0;}
 .fly label {color:#eeeef1;font:500 16px Inter;}
-.fly .tile,.fly button {background:rgba(68,68,72,.79); border-radius:16px; border:1px solid rgba(255,255,255,.08); padding:10px; color:white; box-shadow:none;}
+.fly .tile,.fly button {background:rgba(68,68,72,.57); border-radius:16px; border:1px solid rgba(255,255,255,.08); padding:10px; color:white; box-shadow:none;}
 .fly .tile button {background:transparent;border:none;padding:4px;}
 .fly button:hover,.fly .tile button:hover,.fly row:selected {background:rgba(255,255,255,.17);}
 .fly button:checked {background:#1267d7;}
@@ -156,3 +156,14 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .fly scale trough {min-height:20px;border-radius:14px;background:#68686b;}
 .fly scale highlight {background:white;border-radius:14px;}
 .fly scale slider {min-height:24px;min-width:24px;background:white;border-radius:50%;}
+
+/* Keep document pixels and terminal text opaque. Frost only their chrome. */
+.gate .content-glass viewport, .gate .content-glass scrolledwindow,
+.gate .content-glass flowbox {background:transparent;}
+.gate .content-glass button:not(.day):not(.dot), .fly .tile {
+  box-shadow:inset 0 1px rgba(255,255,255,.12), inset 0 -1px rgba(0,0,0,.13);
+}
+.gate .liquid entry:focus {border-color:rgba(115,184,255,.8);}
+.gate .liquid scale slider, .gate .liquid switch slider {
+  box-shadow:0 1px 3px rgba(0,0,0,.32),inset 0 1px rgba(255,255,255,.6);
+}

@@ -31,6 +31,8 @@ home=$root/etc/skel
 mkdir -p "$root/usr/share/biz" "$home/.config/openbox" "$home/.config/gtk-3.0" "$root/etc/lightdm/lightdm.conf.d"
 cp ../baker-beach.jpg ../Baker-Beach.md ../strait.png "$root/usr/share/biz/"
 cp ../glass.so "$root/usr/share/biz/libglass.so"
+mkdir -p "$root/usr/share/doc/biz-clisse"
+cp ../Clisse/{LICENSE,README.md} "$root/usr/share/doc/biz-clisse/"
 cp ../linux-live/{glass,windows,backdrop,organizer,viewers,activation,appearance}.py "$root/usr/share/biz/"
 cp ../linux-live/{shell,apps,theme,utilities}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"

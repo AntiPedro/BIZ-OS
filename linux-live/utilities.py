@@ -151,6 +151,8 @@ class Editor(Gtk.Box):
             return True
         dialog = Gtk.MessageDialog(transient_for=self.win, modal=True, text="Değişiklikler kaydedilsin mi?")
         dialog.add_buttons("Vazgeç", 0, "Kaydetmeden devam et", 1, "Kaydet", 2)
+        from glass import dialog_surface
+        dialog_surface(dialog)
         answer = dialog.run()
         dialog.destroy()
         return answer == 1 or (answer == 2 and self.save())
@@ -160,6 +162,8 @@ class Editor(Gtk.Box):
         dialog = Gtk.FileChooserDialog(title="Metin", transient_for=self.win, action=mode)
         dialog.add_buttons("Vazgeç", 0, "Kaydet" if save else "Aç", 1)
         dialog.set_do_overwrite_confirmation(True)
+        from glass import dialog_surface
+        dialog_surface(dialog)
         path = Path(dialog.get_filename()) if dialog.run() == 1 else None
         dialog.destroy()
         return path

@@ -12,7 +12,17 @@ from desktop import Desktop, intersects
 import documents
 import menus
 from pins import Pins, preview
-from glass import Motion,lib
+from glass import Motion,lib,Contact
+touch = Contact()
+touch.down(12,8,52,30)
+assert touch.send(4,.016) and touch.frame.glow>.9 and touch.frame.sx>1
+touch.send(3)
+for _ in range(200):
+    if not touch.send(4,.016):
+        break
+assert not touch.frame.moving and touch.frame.glow<.001
+touch.cancel()
+print("Clisse press, jelly and release settled",flush=True)
 
 pins = Pins([("Finder",),("A",),("B",),("C",),("Trash",)],[0,1,2,4],Path.home()/"pins.json")
 assert pins.change(1,False)==[0,2,4]

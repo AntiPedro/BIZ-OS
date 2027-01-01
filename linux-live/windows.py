@@ -146,10 +146,16 @@ def decorate(app, tools=None, sidebar=100):
         header.set_title(app.get_title().split(" · ")[-1])
     name = app.get_title()
     app.set_titlebar(header)
-    from glass import Panels
-    layers = [(header, 1, 0)]
+    from glass import Panels, controls
+    controls(app)
+    layers = [(header,1,12)]
+    if hasattr(app,"main"):
+        app.main.get_style_context().add_class("content-glass")
+        layers.append((app.main,1,12))
+    elif app.mode in ("calc","clock","editor"):
+        app.connect("add",lambda _,child:setattr(app,"body_glass",Panels(app,(child,1,12))))
     if hasattr(app,"side"):
-        layers.append((app.side,1,0))
+        layers.append((app.side,1,10))
     app.panels = Panels(app,*layers)
     app.set_title(name)
     header.show_all()

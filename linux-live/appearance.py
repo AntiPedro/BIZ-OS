@@ -49,7 +49,7 @@ class Theme:
             .gate scale highlight, .gate button.segment.selected {
             background-color:#%s; color:white; }
             .gate .side button:not(.chosen) image {color:lighter(#%s);}
-            .gate .card {background:#303032; border-radius:%dpx; padding:12px;}
+            .gate .card {background:rgba(63,65,71,.48);box-shadow:inset 0 1px rgba(255,255,255,.13); border-radius:%dpx; padding:12px;}
             .gate button.dot {min-width:21px;min-height:21px;padding:0;border-radius:50%%;}
         """ % (color,color,S["GROUP_R"])
         for hexcode in COLORS:

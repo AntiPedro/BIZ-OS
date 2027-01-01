@@ -3,7 +3,7 @@ import ctypes as c
 from pathlib import Path
 from PIL import ImageFilter
 from backdrop import behind, wallpaper
-from gi.repository import GLib, GdkPixbuf, Gdk, Gio
+from gi.repository import GLib, GdkPixbuf, Gdk, Gio, Gtk
 import cairo
 
 ROOT = Path("/usr/share/biz")
@@ -23,6 +23,129 @@ class Motion(c.Structure):
         return bool(self.velocity or abs(self.value-target)>.05)
 
 
+class Response(c.Structure):
+    _fields_ = [(name,F) for name in ("sx","sy","dx","dy","glow","shine")]+[("moving",I)]
+
+
+class Contact:
+    """Drive Clisse from the GTK frame clock without taking pointer grabs."""
+    def __init__(self):
+        self.frame = None
+        self.x = self.y = 0
+        self.w = self.h = 1
+
+    def send(self,op,dt=0):
+        self.frame = lib.interaction(id(self),op,self.x,self.y,self.w,self.h,dt)
+        return self.frame.moving
+
+    def down(self,x,y,w,h):
+        self.x,self.y,self.w,self.h = x,y,w,h
+        self.send(1)
+
+    def cancel(self,*_):
+        self.send(0)
+        self.frame = None
+
+    def sheen(self,cr):
+        f = self.frame
+        if not f or f.glow<.002:
+            return
+        from desktop import rounded
+        w,h = self.w,self.h
+        cr.save()
+        rounded(cr,1,1,w-2,h-2,min(13,w/2-1,h/2-1))
+        cr.clip()
+        cr.translate(self.x+f.dx,self.y+f.dy)
+        cr.scale(f.sx,f.sy)
+        grad = cairo.RadialGradient(0,0,0,0,0,max(18,min(105,w*.75)))
+        grad.add_color_stop_rgba(0,1,1,1,.33*f.glow)
+        grad.add_color_stop_rgba(.55,.76,.9,1,.13*f.glow)
+        grad.add_color_stop_rgba(1,1,1,1,.035*f.shine)
+        cr.set_source(grad)
+        cr.paint()
+        cr.restore()
+
+
+class ButtonContact(Contact):
+    def __init__(self,button):
+        super().__init__()
+        self.tick = None
+        self.held = False
+        for signal in ("button-press-event","motion-notify-event","button-release-event"):
+            button.connect(signal,self.event)
+        button.connect_after("draw",self.draw)
+        button.connect("unmap",self.stop)
+        button.connect("grab-broken-event",self.stop)
+
+    def stop(self,button,*_):
+        if self.tick is not None:
+            button.remove_tick_callback(self.tick)
+        self.tick = None
+        self.held = False
+        self.cancel()
+        return False
+
+    def event(self,b,e):
+        if not b.get_mapped() or not b.get_settings().get_property("gtk-enable-animations"):
+            return
+        if e.type==Gdk.EventType.BUTTON_PRESS and e.button==1:
+            w,h = b.get_allocated_width(),b.get_allocated_height()
+            if min(w,h)<6:
+                return
+            self.down(e.x,e.y,w,h)
+            self.held = True
+        elif self.held and e.type==Gdk.EventType.MOTION_NOTIFY:
+            self.x,self.y = e.x,e.y
+            self.send(2)
+        elif self.held and e.type==Gdk.EventType.BUTTON_RELEASE and e.button==1:
+            self.held = False
+            self.send(3)
+        else:
+            return
+        if self.tick is None:
+            self.last = None
+            self.tick = b.add_tick_callback(self.advance)
+
+    def advance(self,b,clock):
+        now = clock.get_frame_time()
+        moving = self.send(4,(now-self.last)/1e6 if self.last else 1/60)
+        self.last = now
+        b.queue_draw()
+        if not moving:
+            self.tick = None
+        return bool(moving)
+
+    def draw(self,b,cr):
+        if self.frame:
+            self.sheen(cr)
+        return False
+
+
+def controls(root):
+    """Bind once, including controls inserted by an application page change."""
+    def visit(widget):
+        if isinstance(widget,(Gtk.Button,Gtk.Switch,Gtk.Scale)):
+            if not hasattr(widget,"_contact"):
+                widget._contact = ButtonContact(widget)
+        elif isinstance(widget,Gtk.Container):
+            for child in widget.get_children():
+                visit(child)
+    # Only scan when GTK reallocates content, never from the draw loop.
+    def bind(*_):
+        root._binding = None
+        if root.get_mapped():
+            visit(root)
+            if root.get_titlebar():
+                visit(root.get_titlebar())
+        return False
+    def changed(*_):
+        if root._binding is None:
+            root._binding = GLib.timeout_add(95,bind)
+    root._binding = None
+    root.connect("map",bind)
+    root.connect("size-allocate",changed)
+
+
 class Slide(c.Structure):
     _fields_ = [("center",F),("length",F),("width",F),("lift",F),("moving",I)]
 
@@ -36,6 +159,7 @@ class Band(c.Structure):
 
 
 for name, result, args in [
+    ("interaction",Response,[U,I,F,F,F,F,F]),
     ("genie_pixels",I,[P,U,P,U,U,U,U,I,I,I,F]),
     ("genie_band",Band,[F,F,F,I,I,I,I,I]),
     ("gate_metric",F,[U]), ("stack_type",I,[c.c_uint64,I]),
@@ -54,6 +178,8 @@ for name, result, args in [
 
 def texture(image, radius, kind):
     w,h = image.size
+    if not (8<=w<=8192 and 4<=h<=4320 and w*h<=4194304):
+        return None
     raw = image.tobytes()
     out = c.create_string_buffer(w*h*4)
     if not lib.render(raw,len(raw),out,len(out),w,h,radius,kind):
@@ -70,12 +196,23 @@ def background(widget):
     return wallpaper(ROOT/src, (screen.get_width(), screen.get_height()))
 
 
+def dialog_surface(dialog):
+    from appearance import Theme
+    dialog.get_style_context().add_class("gate")
+    dialog.theme = Theme(dialog)
+    dialog.mode = "dialog"
+    dialog.panels = Panels(dialog,(dialog.get_content_area(),1,14))
+    controls(dialog)
+
+
 class Panels:
     """One debounced backdrop pass per window, never during interactive resize."""
     def __init__(self, window, *layers):
         self.window, self.layers = window, layers
         self.images = {}
         self.geometry = {}
+        self.signatures = {}
+        self.render_count = 0
         self.busy = 0
         self.disposed = False
         self.slide = self.row = self.tick = None
@@ -96,6 +233,7 @@ class Panels:
         if self.pending:
             GLib.source_remove(self.pending)
         self.images.clear()
+        self.signatures.clear()
 
     def resized(self,widget,rect):
         geometry = rect.x,rect.y,rect.width,rect.height
@@ -104,8 +242,11 @@ class Panels:
             self.schedule()
 
     def schedule(self, *_):
-        if not self.pending and not self.disposed:
-            self.pending = GLib.timeout_add(75, self.update)
+        if self.disposed:
+            return False
+        if self.pending:
+            GLib.source_remove(self.pending)
+        self.pending = GLib.timeout_add(85, self.update)
         return False
 
     def update(self):
@@ -123,12 +264,18 @@ class Panels:
             if not xy or w<8 or h<4 or w*h>4194304:
                 continue
             x,y = ox+xy[0],oy+xy[1]
+            if not widget.get_mapped():
+                continue
             band = behind(self.window,frame,(x,y,x+w,y+h))
+            # Reject identical X11 captures before blurring or allocating RGBA.
+            key = (w,h,hash(band.tobytes()))
+            if self.signatures.get(widget)==key:
+                continue
             # Restrict X11 and Cairo calls to the GTK thread. Only a private
             # crop and the stateless CPU lens shader run on the worker.
             from viewers import pool
             self.busy += 1
-            def finish(job,target=widget,dimensions=(w,h)):
+            def finish(job,target=widget,dimensions=(w,h),signature=key):
                 self.busy -= 1
                 if self.disposed or not target.get_mapped():
                     return False
@@ -137,6 +284,8 @@ class Panels:
                     return False
                 pixels = job.result()
                 if pixels:
+                    self.render_count += 1
+                    self.signatures[target] = signature
                     self.images[target] = Gdk.cairo_surface_create_from_pixbuf(pixels,1,None)
                     target.queue_draw()
                 return False
@@ -215,7 +364,10 @@ class Panels:
         if img:
             cr.set_source_surface(img,0,0)
             amount = self.window.theme.opacity
-            cr.paint_with_alpha(amount*(.42 if widget is self.window.get_titlebar() else .69))
+            weight = .86 if widget is self.window.get_titlebar() else .94
+            if widget is getattr(self.window,"main",None):
+                weight = .48
+            cr.paint_with_alpha(amount*weight)
         if widget is side and side and self.window.mode in ("settings","files","photos"):
             self.selection(widget,cr)
         cr.restore()
@@ -261,16 +413,13 @@ class Strip:
         end = y+self.height if self.bottom else min(frame.height,self.height+32)
         raw = behind(self.widget,frame,(0,y,self.width,end),True)
         if self.bottom:
-            self.band = blur(raw,lib.blur_radius(6))
+            self.band = blur(raw,max(4,lib.blur_radius(6)))
         else:
             from PIL import Image, ImageEnhance
             band = blur(raw,max(16,lib.blur_radius(0))).crop((0,0,self.width,self.height))
             band = ImageEnhance.Color(band.convert("RGB")).enhance(.21)
             band = Image.blend(band,Image.new("RGB",band.size,(16,16,18)),.48)
-            rgb = GdkPixbuf.Pixbuf.new_from_bytes(
-                GLib.Bytes.new(band.tobytes()),GdkPixbuf.Colorspace.RGB,False,
-                8,self.width,self.height,self.width*3)
-            self.backplate = Gdk.cairo_surface_create_from_pixbuf(rgb,1,None)
+            self.backplate = Gdk.cairo_surface_create_from_pixbuf(texture(band,0,7),1,None)
         self.cache.clear()
         self.widget.queue_draw()
         return False

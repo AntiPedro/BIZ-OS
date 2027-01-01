@@ -172,6 +172,8 @@ def info(owner,p):
 def open_with(owner,p):
     file = Gio.File.new_for_path(str(p))
     chooser = Gtk.AppChooserDialog.new(owner,Gtk.DialogFlags.MODAL,file)
+    from glass import dialog_surface
+    dialog_surface(chooser)
     try:
         if chooser.run()==Gtk.ResponseType.OK:
             chooser.get_app_info().launch([file],None)

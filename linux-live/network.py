@@ -41,6 +41,8 @@ def page(panel,button,label):
     report.set_selectable(True)
     panel.add(report)
     panel.add(label("Sanal Ethernet · Otomatik IP ve DNS"))
+    if not any(name!="lo" for _,name in socket.if_nameindex()):
+        panel.add(label("Bağlantı için oturumu kapatıp İnternetli Başlat seçeneğiyle yeniden açın."))
     panel.add(label("İnternet denetimi yalnızca düğmeye basınca https://example.com adresine bağlanır."))
     result = label("")
     panel.add(result)

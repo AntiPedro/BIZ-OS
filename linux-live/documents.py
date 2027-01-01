@@ -42,6 +42,8 @@ def prompt(owner,title,value):
     area = win.get_content_area()
     area.set_border_width(18)
     area.add(entry)
+    from glass import dialog_surface
+    dialog_surface(win)
     win.show_all()
     entry.grab_focus()
     entry.select_region(0,len(Path(value).stem))
@@ -55,6 +57,8 @@ def prompt(owner,title,value):
 def notice(owner,title,text):
     dialog = Gtk.MessageDialog(transient_for=owner,modal=True,text=title,buttons=Gtk.ButtonsType.CLOSE)
     dialog.format_secondary_text(text)
+    from glass import dialog_surface
+    dialog_surface(dialog)
     dialog.run()
     dialog.destroy()
 

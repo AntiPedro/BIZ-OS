@@ -16,7 +16,7 @@ def install():
     _provider.load_from_data(f"""
     menu.golden {{
       padding:{PAD}px {INSET}px; border-radius:{RADIUS}px;
-      border:1px solid rgba(255,255,255,.26); background:rgba(30,30,33,.52);
+      border:1px solid rgba(255,255,255,.26); background:rgba(30,30,33,.39);
       color:white; font:{FONT}px "Noto Sans";
     }}
     menu.golden menuitem {{
@@ -46,7 +46,10 @@ class GlassMenu(Gtk.Menu):
 
     def start(self,*_):
         self.birth = GLib.get_monotonic_time()
-        self.progress = .02
+        self.progress = .02 if self.get_settings().get_property("gtk-enable-animations") else 1
+        if self.progress==1:
+            self.surface = None
+            return
         self.surface = None
         if self.clock_id is None:
             self.clock_id = self.add_tick_callback(self.advance)
@@ -228,10 +231,20 @@ def attach_glass(menu):
         w,h = menu.get_allocated_width(),menu.get_allocated_height()
         if 8<=w<=1024 and 4<=h<=2160:
             band = behind(menu,background(menu),(x,y,x+w,y+h),True)
-            pix = texture(blur(band,lib.blur_radius(1)),RADIUS,1)
-            if pix:
-                menu.surface = Gdk.cairo_surface_create_from_pixbuf(pix,1,None)
-                menu.queue_draw()
+            from viewers import pool
+            birth = menu.birth
+            radius = 8 if menu.get_style_context().has_class("desk") else RADIUS
+            def paint(job):
+                if menu.get_mapped() and menu.birth==birth and not job.exception():
+                    pix = job.result()
+                    if pix:
+                        menu.surface = Gdk.cairo_surface_create_from_pixbuf(pix,1,None)
+                        menu.queue_draw()
+                return False
+            # Avoid blocking the GTK menu grab. Never publish a stale capture
+            # to a later popup using the same menu.
+            pool.submit(lambda:texture(blur(band,lib.blur_radius(1)),radius,1)).add_done_callback(
+                lambda job:GLib.idle_add(paint,job))
         return False
     menu.connect("map",lambda *_:GLib.idle_add(capture))
 

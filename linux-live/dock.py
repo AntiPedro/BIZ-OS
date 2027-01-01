@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk, Gio, GLib
 import shell
-from glass import Strip, lib, Motion
+from glass import Strip, lib, Motion, Contact, dialog_surface
 from pins import Pins, preview
 import activation
 
@@ -156,6 +156,9 @@ class Dock(Gtk.Window):
         self.sizes = {}
         self.positions = {}
         self.span = len(self.order)*self.step+2*self.pad
+        self.touch = Contact()
+        self.touch_id = None
+        self.connect("unmap",self.touch.cancel)
         self.span_motion = Motion(self.span)
         self.relayout(self.order)
         self.watcher = Gio.File.new_for_path(str(pins.path)).monitor_file(Gio.FileMonitorFlags.NONE,None)
@@ -460,6 +463,10 @@ class Dock(Gtk.Window):
                                 ("Dock Ayarları…",lambda:subprocess.Popen(
                         ["python3",str(ROOT/"apps.py"),"settings","Masaüstü ve Dock"]))]
                     return menus.popup(self,event,actions)
+                self.touch.cancel()
+                self.touch_id = i
+                self.touch.down(event.x-x,event.y-y,size,size)
+                self.animate()
                 self.pressed = i
                 self.origin = event.x_root,event.y_root
                 self.queue_draw_area(x,y,size,size)
@@ -491,6 +498,8 @@ class Dock(Gtk.Window):
             self.changed()
         if self.pressed is not None:
             self.pressed = None
+            self.touch.send(3)
+            self.animate()
             self.queue_draw()
         return False
 
@@ -523,6 +532,11 @@ class Dock(Gtk.Window):
         visible = self.mode!=3 and (not self.covered or self.near or self.inside or
                                 self.pressed is not None or self.external is not None)
         moving |= self.reveal.step(int(visible),elapsed)
+        if self.touch_id is not None:
+            m = self.touch.send(4,elapsed)
+            moving |= m
+            if not m and self.pressed is None:
+                self.touch_id = None
         gain = min(self.gain, (self.width-len(self.display)*self.step-2*self.pad-4)/(4*self.tile))
         gain = max(0,gain) if self.opts.get("magnify",True) else 0
         rest = len(self.display)*self.step
@@ -556,6 +570,7 @@ class Dock(Gtk.Window):
             (Path.home()/".cache").mkdir(exist_ok=True)
             (Path.home()/".cache/biz-frames").write_text(
                 f"Dock · {len(samples)} kare · {1/mean:.1f} FPS · {1000*mean:.1f} ms · p99 {1000*p99:.1f} ms")
+            trace("clisse-frame",len(samples),round(1/mean,1),round(mean*1000,1),round(p99*1000,1))
             self.frame_times.clear()
         return self.ticking
 
@@ -606,12 +621,23 @@ class Dock(Gtk.Window):
                 t = 0
             y = base-self.bottom-size-round(self.tile*.38*layout["HOP"][t]/256)
             self.boxes[i] = (round(x), y, size)
-            cr.set_source_surface(sprite(i,size),x,y)
-            if self.pressed == i:
-                cr.paint_with_alpha(.62)
+            cr.save()
+            cr.translate(x,y)
+            response = self.touch.frame if self.touch_id==i else None
+            if response and response.sx>0:
+                cr.translate(size/2,size/2)
+                cr.scale(response.sx,response.sy)
+                cr.translate(-size/2,-size/2)
+            cr.set_source_surface(sprite(i,size),0,0)
+            cr.rectangle(0,0,size,size)
+            cr.clip()
+            if self.pressed==i:
+                cr.paint_with_alpha(.82)
             else:
-                cr.rectangle(x,y,size,size)
-                cr.fill()
+                cr.paint()
+            if response:
+                self.touch.sheen(cr)
+            cr.restore()
             if i in self.indicators:
                 cr.set_source_rgba(1, 1, 1, .95)
                 cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)
@@ -858,6 +884,7 @@ if "--stats" in sys.argv:
     activation.listen(endpoint,dialog)
     dialog.format_secondary_text(path.read_text() if path.is_file() else "Önce imleci Dock üzerinde hareket ettirin.")
     dialog.set_position(Gtk.WindowPosition.CENTER)
+    dialog_surface(dialog)
     dialog.run()
     dialog.destroy()
     sys.exit(0)
@@ -866,9 +893,10 @@ if "--about" in sys.argv:
     about = Gtk.AboutDialog()
     activation.listen(endpoint,about)
     about.set_program_name("Bız OS")
-    about.set_version("Golden Gate Desktop 3.0")
+    about.set_version("Golden Gate Desktop 3.0 · Clisse")
     about.set_comments("Debian 13 tabanlı canlı masaüstü\nOpenbox · GTK · Golden Gate")
     about.set_website("https://github.com/AntiPedro/BIZ-OS")
+    dialog_surface(about)
     about.run()
     about.destroy()
     sys.exit(0)

@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import cairo
 from gi.repository import Gtk,Gdk,GLib,Pango
-from glass import lib, background, texture, blur
+from glass import controls, lib, background, texture, blur
 from backdrop import behind
 from viewers import pool
 from services import output
@@ -140,6 +140,7 @@ class Flyout(Gtk.Window):
         self.pending = None
         self.timer = None
         getattr(self,mode)()
+        controls(self)
 
     def key(self,_,event):
         if event.keyval==Gdk.KEY_Escape:
@@ -186,7 +187,7 @@ class Flyout(Gtk.Window):
             cr.save()
             cr.clip_preserve()
             cr.set_source_surface(self.surface,0,0)
-            cr.paint_with_alpha(.62)
+            cr.paint_with_alpha(.78)
             cr.restore()
         cr.set_source_rgba(1,1,1,.17)
         cr.set_line_width(1)

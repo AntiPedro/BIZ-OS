@@ -1,0 +1,41 @@
+# Run with pwsh. No host shares, passthrough or physical storage.
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{7,40}$')][string]$Revision,
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$Sha256,
+    [switch]$Internet,
+    [switch]$ShowOptions
+)
+$ErrorActionPreference = 'Stop'
+$vm = Join-Path $PSScriptRoot '../build/vm'
+$iso = "../Golden-Gate-3.0-$Revision/biz-linux.iso"
+$vars = [guid]::NewGuid().ToString('N')+'.fd'
+$net = if ($Internet) {'user,model=virtio-net-pci'} else {'none'}
+$options = @(
+    '-name Bız-OS-Golden-Gate -display sdl -full-screen -L app/share',
+    '-machine q35,accel=whpx,usb=off -smp 2 -m 2048M -nodefaults',
+    "-nic $net -monitor none -boot order=d",
+    '-device VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080 -device virtio-tablet-pci',
+    '-drive if=pflash,format=raw,unit=0,readonly=on,file=app/share/edk2-x86_64-code.fd',
+    "-drive if=pflash,format=raw,unit=1,file=$vars",
+    "-drive media=cdrom,format=raw,readonly=on,file=$iso"
+)
+if ($ShowOptions) { return $options -join ' ' }
+if ((Get-FileHash -LiteralPath (Join-Path $vm $iso) -Algorithm SHA256).Hash -ne $Sha256) {
+    throw 'ISO SHA-256 mismatch'
+}
+$copy = Join-Path $vm $vars
+Copy-Item -LiteralPath (Join-Path $vm 'template.fd') -Destination $copy
+try {
+    $info = [System.Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = [IO.Path]::GetFullPath((Join-Path $vm 'app/qemu-system-x86_64.exe'))
+    $info.WorkingDirectory = [IO.Path]::GetFullPath($vm)
+    $info.UseShellExecute = $false
+    $info.Environment['SDL_WINDOWS_DPI_AWARENESS'] = 'permonitorv2'
+    $info.Environment['SDL_WINDOWS_DPI_SCALING'] = '0'
+    $info.Arguments = $options -join ' '
+    $qemu = [System.Diagnostics.Process]::Start($info)
+    $qemu.WaitForExit()
+    if ($qemu.ExitCode -ne 0) { throw "QEMU exited with code $($qemu.ExitCode)" }
+} finally {
+    Remove-Item -LiteralPath $copy
+}

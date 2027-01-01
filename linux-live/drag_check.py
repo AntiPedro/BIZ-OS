@@ -151,6 +151,15 @@ Gtk.main()
         prefs.request("Masaüstü ve Dock")
         pump(.7)
         assert prefs.heading.get_text()=="Masaüstü ve Dock"
+        pump(.5)
+        assert all(w in prefs.panels.images for w in (prefs.side,prefs.main,prefs.get_titlebar()))
+        # Frozen geometry and repeated repaints reuse the same background.
+        surfaces = dict(prefs.panels.images)
+        for _ in range(8):
+            prefs.queue_draw()
+            pump(.025)
+        assert all(prefs.panels.images[w] is surface for w,surface in surfaces.items())
+        print("Clisse header, sidebar and content cached across repaints",flush=True)
         print("Flyouts, local search and Dock preferences mapped",flush=True)
         prefs.maximize()
         pump(1.2)

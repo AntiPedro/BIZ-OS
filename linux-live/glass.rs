@@ -1,6 +1,11 @@
 //! Linux ABI for Golden Gate. Original portable sections are included unchanged.
 #![allow(dead_code)]
 use std::{cell::RefCell, collections::HashMap};
+#[path="../third_party/Clisse/optics.rs"] mod optics;
+#[path="../third_party/Clisse/spring.rs"] mod spring;
+#[path="../third_party/Clisse/jelly.rs"] mod jelly;
+#[path="../third_party/Clisse/press.rs"] mod press;
+mod clisse;
 fn velocidade() -> f32 { 1.0 }
 include!("../third_party/GoldenGate/liquid_native.inc");
 include!("../third_party/GoldenGate/materials.inc");
@@ -266,11 +271,15 @@ pub extern "C" fn light(axis:i32)->f32 {
 pub struct Motion { value:f32, velocity:f32 }
 #[no_mangle]
 pub extern "C" fn glide(value:f32,velocity:f32,target:f32,dt:f32,mode:i32)->Motion {
-    let mut sp=Spring::new(value);
-    sp.velocity=velocity;
-    let tuning=match mode {1=>Tuning::SNAP,2=>Tuning::PRESS,_=>Tuning::SMOOTH};
-    sp.step_within(target,tuning,dt.clamp(0.001,0.1),0.05);
-    Motion{value:sp.value,velocity:sp.velocity}
+    let tune=match mode {1=>(1560.,72.),2=>press::POINTER.press,_=>(880.,51.)};
+    let mut sp=spring::Spring::new(value as f64,tune);
+    sp.throw(target as f64,velocity as f64);
+    sp.step(dt as f64);
+    // Snap below visible precision, or f32 rounding can keep GTK awake forever.
+    if (sp.value()-target as f64).abs()<0.005 && sp.velocity().abs()<0.06 {
+        return Motion{value:target,velocity:0.};
+    }
+    Motion{value:sp.value() as f32,velocity:sp.velocity() as f32}
 }
 
 #[test]
@@ -295,46 +304,6 @@ pub extern "C" fn zoom(center: f32, tile: f32) -> f32 {
 #[no_mangle]
 pub extern "C" fn transition(t:f32)->f32 { ease_out(t) }
 
-// Adapted from comum/src/liquido_gpu.rs, HLSL bevel, lensf and shade.
-fn bevel(t:f32)->f32 {
-    let u = 1.0-t.clamp(0.0,1.0);
-    1.0-(1.0-u*u).max(0.0).sqrt()
-}
-#[derive(Default,Clone,Copy)]
-struct Lens { dx:f32, dy:f32, dispersion:f32, alpha:f32, gain:f32, white:f32 }
-fn optics(m:&Material, depth:f32, nx:f32, ny:f32, half:f32)->Lens {
-    let d=depth.max(0.0);
-    let side=nx.powi(4);
-    let corner=m.dispersion*2.0*nx*ny*m.corner_dispersion;
-    let lensf=|w:f32| {
-        let wide=(1.0+1.5*w).clamp(0.4,3.0);
-        let mut k=m.outer_refraction*bevel(d/m.outer_depth.max(0.5))
-            -m.refraction*lerp(1.0,side,m.sideways)*bevel(d/(m.depth*wide).max(0.5));
-        if m.pinch>0.0 && d<m.pinch_width {
-            let h=(std::f32::consts::PI*d/m.pinch_width.max(1.0)).sin();
-            k+=m.pinch*(1.0+0.3*w)*lerp(1.0,1.0-side,m.sideways)*h*h;
-        }
-        k
-    };
-    let shift=lensf(0.0);
-    let facing= -0.6*nx-0.8*ny;
-    let near=facing.max(0.0);
-    let far=(-facing).max(0.0);
-    let dispersion=m.dispersion*lerp(1.0,-0.55,smoothstep(0.0,0.5,far))*(1.0-m.corner_dispersion)
-        +if corner!=0.0 && shift.abs()>0.01 {(lensf(corner)-lensf(-corner))/(2.0*shift)} else {0.0};
-    let e=1.0-smoothstep(0.0,(half*0.95).clamp(1.0,34.0),d);
-    let rw=m.rim_width.max(0.9);
-    let line=(-((d-rw*0.55)/(rw*0.68)).powi(2)).exp();
-    let profile=0.55*line+0.225*(-d/(rw*3.2)).exp();
-    let halo=(-d/2.0).exp()*(m.inner_glow*2.4).min(0.6)*smoothstep(0.0,0.5,far);
-    let dir=(1.0-0.9*m.dark_edge)*near.powf(1.6)+far.powf(1.2);
-    let key=lerp(m.rim_base,1.0,dir.min(1.0));
-    let rim=(m.rim*(key*profile+dir*halo)).clamp(0.0,1.0);
-    let white=lerp(m.inner_glow*e*e*far,1.0,rim);
-    Lens{dx:nx*shift,dy:ny*shift,dispersion,alpha:(depth+0.5).clamp(0.0,1.0),
-         gain:(1.0-m.inner_shadow*e*e*near)*(1.0-white),white}
-}
-
 #[no_mangle]
 pub extern "C" fn blur_radius(kind:u32)->f32 { profile(kind).blur }
 
@@ -345,49 +314,13 @@ pub extern "C" fn blur_radius(kind:u32)->f32 { profile(kind).blur }
 pub unsafe extern "C" fn render(src:*const u8, n:usize, dst:*mut u8, count:usize,
                                width:usize, height:usize, radius:f32, kind:u32)->i32 {
     if !(8..=8192).contains(&width) || !(4..=4320).contains(&height)
-        || width*height>4_194_304 || kind>6
+        || width*height>4_194_304 || kind>7
         || src.is_null() || dst.is_null() || !radius.is_finite()
         || n!=width*height*3 || count!=width*height*4 {return 0}
     // SAFETY: fixed lengths checked above and allocations owned by caller.
     let input=unsafe{std::slice::from_raw_parts(src,n)};
     let output=unsafe{std::slice::from_raw_parts_mut(dst,count)};
-    let half=height.min(width) as f32/2.0;
-    let shape=perfil_sq(sq_raio(radius,width as f32/2.0,half));
-    let m=profile(kind);
-    let sides:Vec<_>=(0..width.min(height).div_ceil(2)).map(|i| {
-        [-1.0,1.0].map(|sx|optics(&m,i as f32+0.5,sx,0.0,half))
-    }).collect();
-    for y in 0..height {
-        let ey=(height-1-y).min(y) as f32+0.5;
-        let sy=if y<height/2 {-1.0} else {1.0};
-        let middle=optics(&m,ey,0.0,sy,half);
-        for x in 0..width {
-            let ex=(width-1-x).min(x) as f32+0.5;
-            let sx=if x<width/2 {-1.0} else {1.0};
-            let lens=if ex<shape.p && ey<shape.p {
-                let sign=if ey<shape.y_at(ex) {-1.0} else {1.0};
-                let nx=(shape.p-ex).max(0.0);
-                let ny=(shape.p-ey).max(0.0);
-                let scale=nx.hypot(ny).max(0.001);
-                optics(&m,sign*shape.dist(ex,ey),sx*nx/scale,sy*ny/scale,half)
-            } else if ex<ey {sides[ex as usize][(sx>0.0) as usize]} else {middle};
-            let sample=|c:usize| {
-                let k=1.0+(1.0-c as f32)*lens.dispersion;
-                let a=(x as f32+k*lens.dx).round().clamp(0.0,(width-1) as f32) as usize;
-                let b=(y as f32+k*lens.dy).round().clamp(0.0,(height-1) as f32) as usize;
-                input[3*(b*width+a)+c] as f32/255.0
-            };
-            let rgb=[sample(0),sample(1),sample(2)];
-            let lum=rgb[0]*0.299+rgb[1]*0.587+rgb[2]*0.114;
-            let pos=(y*width+x)*4;
-            for c in 0..3 {
-                let value=lerp(lum,rgb[c],m.saturation);
-                let tone=lerp(m.dark_range.0,m.dark_range.1,value);
-                output[pos+c]=(255.0*(lens.white+lens.gain*tone)) as u8;
-            }
-            output[pos+3]=(255.0*lens.alpha) as u8;
-        }
-    }
+    clisse::paint(input,output,width,height,radius,kind);
     1
 }
 

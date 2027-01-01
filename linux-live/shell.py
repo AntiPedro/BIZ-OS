@@ -12,7 +12,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Wnck", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Wnck, GdkPixbuf, Pango
 from Xlib import display, Xatom
-from glass import Strip, lib
+from glass import Strip, lib, controls, Panels
 import documents as docs
 import menus
 
@@ -68,6 +68,11 @@ def overview():
     panel.connect("key-press-event", lambda _, e: panel.destroy() if e.keyval==Gdk.KEY_Escape else False)
     box = Gtk.Fixed()
     panel.add(box)
+    from appearance import Theme
+    panel.theme = Theme(panel)
+    panel.mode = "overview"
+    panel.surface = Panels(panel,(box,1,16))
+    controls(panel)
     spaces = Gtk.Box(spacing=10)
     box.put(spaces,24,25)
     close = Gtk.Button(label="Pencereler   ×")
@@ -250,6 +255,7 @@ class Bar(Gtk.Window):
         control("Denetim Merkezi","center","switches")
         self.clock = control("Bildirim Merkezi","notes")
         screen.connect("active-window-changed", self.changed)
+        controls(self)
         self.changed()
         self.tick()
         GLib.timeout_add_seconds(5, self.tick)

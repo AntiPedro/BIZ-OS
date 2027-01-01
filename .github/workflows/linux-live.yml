@@ -17,14 +17,23 @@ jobs:
         run: |
           mkdir -p build/live
           rustc --edition 2021 --test linux-live/glass.rs -O -o build/glass-test
-          build/glass-test
+          build/glass-test --nocapture
           rustc --edition 2021 --crate-type cdylib -O linux-live/glass.rs -o build/live/glass.so
           cp -r linux-live assets/baker-beach.jpg assets/Baker-Beach.md assets/strait.png build/live/
-          cp -r assets/tahoe LICENSE third_party/GoldenGate build/live/
+          cp -r assets/tahoe LICENSE third_party/{GoldenGate,Clisse} build/live/
           rustc --edition 2021 ci/golden.rs -o build/golden
           build/golden > build/live/layout.rs
           python3 linux-live/layout.py build/live/layout.rs > build/live/layout.json
           python3 -m compileall -q linux-live
+      - name: Check online and offline WHPX launch options
+        shell: pwsh
+        run: |
+          foreach ($internet in $false,$true) {
+            $cmd = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Internet:$internet -ShowOptions
+            $net = if ($internet) { 'user,model=virtio-net-pci' } else { 'none' }
+            if (!$cmd.Contains("-nic $net ") -or $cmd -match 'hostfwd|guestfwd|usb-host|virtfs' -or
+                !$cmd.Contains('usb=off') -or !$cmd.Contains('media=cdrom,format=raw,readonly=on')) { throw $cmd }
+          }
       - name: Check real Launcher and Dock input before building the ISO
         run: |
           mkdir -p build/frames
@@ -54,7 +63,7 @@ jobs:
           sha256sum biz-linux.iso > SHA256SUMS
           mkdir -p ui
           cp glass.so ui/libglass.so
-          cp -r layout.json GoldenGate ui/
+          cp -r layout.json GoldenGate Clisse ui/
           cp linux-live/{activation,appearance,apps,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,services,panels,shell,utilities,viewers,widgets,windows}.py linux-live/style.css ui/
           tar -czf desktop-3.0.tar.gz -C ui .
       - name: Verify DNS and HTTPS in a separate QEMU user-network guest
