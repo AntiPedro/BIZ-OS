@@ -671,6 +671,9 @@ def launcher():
     grid.set_max_children_per_line(4)
     grid.set_selection_mode(Gtk.SelectionMode.NONE)
     pane = Gtk.ScrolledWindow()
+    # This is a pointer-driven grid. A kinetic scroll gesture must not
+    # defer the first left press after dismissing a tile popup.
+    pane.set_kinetic_scrolling(False)
     pane.set_size_request(min(760, window.get_screen().get_width()-60),
                           min(580, window.get_screen().get_height()-220))
     # Use a single input window above the entire flow box. Child button
@@ -732,6 +735,25 @@ def launcher():
             origin = (event.x_root,event.y_root)
             return True
         return False
+
+    # Capture left-down before the scrolling ancestor or a button can
+    # claim it. The existing release handler is the only activation path.
+    window.tile_press = Gtk.GestureMultiPress.new(input_layer)
+    window.tile_press.set_button(1)
+    window.tile_press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+    def capture_press(gesture,count,x,y):
+        nonlocal selected,origin
+        if origin is not None:
+            return
+        pt = input_layer.translate_coordinates(grid,int(x),int(y))
+        child = grid.get_child_at_pos(*pt) if pt else None
+        if child is not None:
+            _,args,i = targets[child.get_child()]
+            _,ox,oy = input_layer.get_window().get_origin()
+            selected = args,i
+            origin = ox+x,oy+y
+            trace("launcher-capture",i)
+    window.tile_press.connect("pressed",capture_press)
 
     def move(widget,event):
         nonlocal ghost

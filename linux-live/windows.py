@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import cairo
+import ctypes
 from glass import lib
 from operations import load
 from gi.repository import Gdk, Gtk, GLib
@@ -26,7 +27,15 @@ class Genie(Gtk.Window):
         left, top = min(x,dx), min(y,dy)
         self.move(left, top)
         self.set_default_size(max(x+w, dx+self.tile)-left, max(y+h,dy+self.tile)-top)
-        self.source = Gdk.cairo_surface_create_from_pixbuf(pixel_map, 1, None)
+        self.source = cairo.ImageSurface(cairo.FORMAT_ARGB32,w,h)
+        context = cairo.Context(self.source)
+        Gdk.cairo_set_source_pixbuf(context,pixel_map,0,0)
+        context.paint()
+        self.source.flush()
+        # Separate image buffers stay alive until the animation ends.
+        self.output = cairo.ImageSurface(cairo.FORMAT_ARGB32,max(x+w,dx+self.tile)-left,max(h,dy-y+self.tile))
+        self.pixels = (ctypes.c_uint32*(w*h)).from_buffer(self.source.get_data())
+        self.canvas = (ctypes.c_uint32*(self.output.get_width()*self.output.get_height())).from_buffer(self.output.get_data())
         self.frame = (x-left,y-top,w,h)
         self.dest = (dx-left,dy-top)
         self.count = min(int(lib.gate_metric(1)),max(16,h//5))
@@ -53,26 +62,12 @@ class Genie(Gtk.Window):
         cr.paint()
         x,y,w,h = self.frame
         dx,dy = self.dest
-        count = self.count
-        cr.translate(x,y)
-        # Use actual window and Dock coordinates, including off-centre targets.
-        cr.set_antialias(cairo.ANTIALIAS_NONE)
-        for j in range(count):
-            row = lib.genie_band(self.progress,j/count,(j+1)/count,w,h,dx-x,dy-y,self.tile)
-            top,bottom = round(row.top),round(row.bottom)
-            width = row.right-row.left
-            if bottom<=top or width<=0:
-                continue
-            cr.save()
-            cr.rectangle(row.left,top,width,bottom-top)
-            cr.clip()
-            cr.translate(row.left,top)
-            cr.scale(width/w,(bottom-top)*count/h)
-            cr.set_source_surface(self.source,0,-j*h/count)
-            cr.get_source().set_filter(cairo.FILTER_BILINEAR)
-            cr.get_source().set_extend(cairo.EXTEND_PAD)
-            cr.paint_with_alpha(row.alpha)
-            cr.restore()
+        self.output.flush()
+        if lib.genie_pixels(self.pixels,len(self.pixels),self.canvas,len(self.canvas),
+                            w,h,self.output.get_width(),dx-x,dy-y,self.tile,self.progress):
+            self.output.mark_dirty()
+            cr.set_source_surface(self.output,0,y)
+            cr.paint_with_alpha(lib.genie_band(self.progress,0,1,w,h,dx-x,dy-y,self.tile).alpha)
         return True
 
 

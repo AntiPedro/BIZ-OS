@@ -44,6 +44,83 @@ mod live {
             BoxY{left:x,right:x.saturating_add(t),top:y,bottom:y.saturating_add(t)});
         Band{left,right,top,bottom,alpha:genie_fade(p)}
     }
+    // Interpolate the imported curve at each destination scanline. Each
+    // boundary is evaluated just once per frame, independent of pixel count.
+    fn blend(a:u32,b:u32,t:u32)->u32 {
+        let mix = |x:u32,y:u32| {
+            let mask = 0x00ff00ff;
+            (((x & mask)*(256-t)+(y & mask)*t)>>8)&mask
+        };
+        mix(a,b)|(mix(a>>8,b>>8)<<8)
+    }
+
+    fn raster(src:&[u32],dst:&mut [u32],w:usize,h:usize,stride:usize,
+              x:i32,y:i32,tile:i32,progress:f32) {
+        let height=dst.len()/stride;
+        let offset=(-x.clamp(-8192,8192)).max(0) as f32;
+        dst.fill(0);
+        let count=MAX_STRIPS.min((h/5).max(16) as i32);
+        let edge = |j:i32| {
+            let f=j as f32/count as f32;
+            genie_band(progress,f,f,w as i32,h as i32,x,y,tile)
+        };
+        let mut a=edge(0);
+        let coord=|v:f32| ((v-0.5).ceil() as usize).min(height);
+        for j in 1..=count {
+            let b=edge(j);
+            for row in coord(a.top)..coord(b.top) {
+                let f=((row as f32+0.5-a.top)/(b.top-a.top)).clamp(0.,1.);
+                let l=offset+a.left+(b.left-a.left)*f;
+                let r=offset+a.right+(b.right-a.right)*f;
+                if r<=l {continue;}
+                let sy=(((j-1) as f32+f)*h as f32/count as f32-0.5).clamp(0.,(h-1) as f32);
+                let iy=sy as usize;
+                let fy=((sy-iy as f32)*256.) as u32;
+                let s0=&src[iy*w..][..w];
+                let s1=&src[(iy+1).min(h-1)*w..][..w];
+                let target=&mut dst[row*stride..][..stride];
+                let start=(l.floor() as usize).min(stride);
+                let end=(r.ceil() as usize).min(stride);
+                let step=w as f32/(r-l);
+                for col in start..end {
+                    let sx=((col as f32+0.5-l)*step-0.5).clamp(0.,(w-1) as f32);
+                    let ix=sx as usize;
+                    let next=(ix+1).min(w-1);
+                    let fx=((sx-ix as f32)*256.) as u32;
+                    let color=blend(blend(s0[ix],s0[next],fx),blend(s1[ix],s1[next],fx),fy);
+                    let coverage=(r.min(col as f32+1.)-l.max(col as f32)).clamp(0.,1.);
+                    target[col]=blend(0,color,(coverage*256.) as u32);
+                }
+            }
+            a=b;
+        }
+    }
+
+    // SAFETY: the caller owns two distinct, aligned, contiguous ARGB32
+    // images for this synchronous call. No borrow survives the return.
+    #[no_mangle]
+    pub unsafe extern "C" fn genie_pixels(src:*const u32,n:usize,dst:*mut u32,m:usize,
+            w:usize,h:usize,stride:usize,x:i32,y:i32,tile:i32,p:f32)->i32 {
+        if src.is_null() || dst.is_null() || !src.is_aligned() || !dst.is_aligned()
+            || !(1..=8192).contains(&w) || !(1..=4320).contains(&h)
+            || !(1..=8192).contains(&stride) || n!=w*h || m>stride*4320 || m%stride!=0
+            || !(0.0..=1.0).contains(&p) {return 0;}
+        // SAFETY: lengths checked above, storage guaranteed by caller.
+        let (input,output)=unsafe{(std::slice::from_raw_parts(src,n),std::slice::from_raw_parts_mut(dst,m))};
+        raster(input,output,w,h,stride,x,y,tile,p);
+        1
+    }
+
+    #[test]
+    fn continuous_edges(){
+        let src=vec![0xffffffff;120*80];
+        let mut dst=vec![0;120*120];
+        raster(&src,&mut dst,120,80,120,45,95,20,0.);
+        assert_eq!(&dst[..120*80],src.as_slice());
+        raster(&src,&mut dst,120,80,120,45,95,20,0.42);
+        assert!(dst.iter().any(|p| *p>0 && *p<0xffffffff));
+        assert!(dst.iter().any(|p| *p==0));
+    }
     #[test]
     fn edge_and_funnel(){
         assert_eq!((edge(1,0.,80.),edge(4,0.,80.),edge(85,1.,80.)),(1,0,1));

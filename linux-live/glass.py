@@ -36,6 +36,7 @@ class Band(c.Structure):
 
 
 for name, result, args in [
+    ("genie_pixels",I,[P,U,P,U,U,U,U,I,I,I,F]),
     ("genie_band",Band,[F,F,F,I,I,I,I,I]),
     ("gate_metric",F,[U]), ("stack_type",I,[c.c_uint64,I]),
     ("edge",I,[I,F,F]), ("conceal",F,[F]),

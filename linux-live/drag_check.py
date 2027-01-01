@@ -33,6 +33,7 @@ def drag():
         dx,dy = button.translate_coordinates(window,button.get_allocated_width()//2,40)
         print("Launcher test at",x+dx,y+dy,flush=True)
         driver = subprocess.Popen(["xdotool","mousemove",str(x+dx),str(y+dy),"sleep","0.3",
+            "click","3","sleep","0.6","key","Escape","sleep","0.5",
             "mousedown","1","sleep","0.15","mousemove","1000","690","sleep","0.3",
             "mousemove","936","1044","sleep","0.4","mouseup","1"])
         return False
