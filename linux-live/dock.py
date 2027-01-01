@@ -62,8 +62,12 @@ def artwork(key):
     if file.is_file():
         return GdkPixbuf.Pixbuf.new_from_file(str(file))
     theme = Gtk.IconTheme.get_default()
-    return theme.load_icon(key if theme.has_icon(key) else "application-x-executable",128,
-                           Gtk.IconLookupFlags.FORCE_SIZE)
+    for name in (key,"application-x-executable","image-missing"):
+        try:
+            return theme.load_icon(name,128,Gtk.IconLookupFlags.FORCE_SIZE)
+        except GLib.Error:
+            continue
+    return GdkPixbuf.Pixbuf.new_from_file(str(ROOT/"tahoe"/"Launchpad.png"))
 
 
 images = [artwork(a[0]) for a in apps]
