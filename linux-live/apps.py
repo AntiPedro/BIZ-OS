@@ -8,7 +8,7 @@ import time
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk, GObject
+from gi.repository import Gtk, GdkPixbuf, GLib, Gio, Gdk, GObject, Pango
 from windows import decorate
 import viewers
 from appearance import S, controls
@@ -163,8 +163,8 @@ class App(Gtk.Window):
         button(nav, "‹", lambda: self.back(-1))
         button(nav, "›", lambda: self.back(1))
         self.heading.set_max_width_chars(15)
-        self.heading.set_wrap(False)
-        self.heading.set_ellipsize(3)
+        self.heading.set_line_wrap(False)
+        self.heading.set_ellipsize(Pango.EllipsizeMode.END)
         self.tools.pack_start(Gtk.Box(),True,True,0)
         views = Gtk.Box()
         views.get_style_context().add_class("capsule")
@@ -205,7 +205,7 @@ class App(Gtk.Window):
         self.table = Gtk.TreeView(model=self.model)
         for i, name in enumerate(("Ad", "Boyut", "Tür", "Değiştirilme")):
             renderer = Gtk.CellRendererText(ypad=2,height=S["ROW_H"])
-            renderer.set_property("ellipsize",3)
+            renderer.set_property("ellipsize",Pango.EllipsizeMode.END)
             col = Gtk.TreeViewColumn(name)
             if i == 0:
                 image = Gtk.CellRendererPixbuf(xpad=8)
