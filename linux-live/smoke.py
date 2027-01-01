@@ -338,6 +338,40 @@ try:
     if difference(slot(still,round(w/2-6.5*step)),slot(removed,w//2-6*step),region)>18:
         raise RuntimeError("Dock did not close the gap after removal")
     print("Dock drag reorder and drag-out passed",flush=True)
+    key("meta_l-spc")
+    calendar = Image.open("tahoe/Calendar.png").convert("RGBA").resize((72,72))
+    opaque = calendar.getchannel("A").point(lambda a:255 if a>245 else 0)
+    for _ in range(15):
+        app_grid = capture("launchpad-pin")
+        # Locate the calendar art in the third column, second line. Use
+        # the guest pixels instead of assuming a specific GTK theme height.
+        score,cx,cy = min((sum(ImageStat.Stat(ImageChops.difference(
+            app_grid.crop((px-36,py-36,px+36,py+36)),calendar.convert("RGB")),opaque).mean)/3,px,py)
+            for px in range(w//2+56,w//2+124,4) for py in range(h//2-152,h//2-42,4))
+        if score<25:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Launchpad Calendar not found")
+    pointer(cx,cy)
+    time.sleep(.5)
+    mouse(True)
+    for k in range(1,17):
+        pointer(round(cx+(pos[0]-cx)*k/16),round(cy+(pos[1]-cy)*k/16))
+        time.sleep(.14)
+    time.sleep(1)
+    capture("dock-insert")
+    mouse(False)
+    time.sleep(2)
+    pointer(w//2,h//2)
+    time.sleep(2)
+    restored = capture("dock-pinned")
+    if min(difference(slot(still,pos[0]),slot(restored,pos[0]+k*step),region)
+           for k in range(-5,7))>18:
+        raise RuntimeError("Launchpad drag did not re-pin the Calendar")
+    if difference(slot(still,round(w/2-6.5*step)),slot(restored,round(w/2-6.5*step)),region)>18:
+        raise RuntimeError("Re-pinning did not restore Dock width")
+    print("Launchpad to Dock drag passed",flush=True)
 finally:
     if vm.poll() is None:
         vm.terminate()

@@ -89,7 +89,7 @@ class Dock(Gtk.Window):
             raise RuntimeError("No alpha compositor")
         self.set_visual(screen.get_rgba_visual())
         self.width = screen.get_width()
-        self.height = 146
+        self.height = 176
         self.gain = .52
         self.texture = Strip(self, self.height, bottom=True)
         self.last_frame = None
@@ -98,7 +98,7 @@ class Dock(Gtk.Window):
         self.frame_times = []
         self.set_default_size(self.width, self.height)
         self.move((screen.get_width()-self.width)//2, screen.get_height()-self.height)
-        self.order = pins.read()
+        self.pinned = self.order = pins.read()
         self.drag = self.external = self.ghost = None
         self.out = False
         self.step = min(self.width//(len(self.order)+3), 64, max(layout["STEP"], self.width//40))
@@ -114,6 +114,10 @@ class Dock(Gtk.Window):
         self.watcher = Gio.File.new_for_path(str(pins.path)).monitor_file(Gio.FileMonitorFlags.NONE,None)
         self.watcher.connect("changed",self.changed)
         self.shape = None
+        self.tip = Motion(0)
+        self.tip_id = None
+        self.tip_x = None
+        self.ticking = False
         self.bounce = {}
         self.pending = {}
         self.last_click = {}
@@ -122,7 +126,6 @@ class Dock(Gtk.Window):
         for signal in ("window-opened", "window-closed", "active-window-changed"):
             shell.screen.connect(signal, self.refresh_windows)
         self.refresh_windows()
-        self.ticking = False
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK |
                         Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
         self.connect("motion-notify-event", self.motion)
@@ -150,9 +153,14 @@ class Dock(Gtk.Window):
 
     def changed(self,*_):
         if self.drag is None and self.external is None:
-            self.order = pins.read()
+            self.pinned = pins.read()
+            self.order = self.visible()
             self.relayout(self.order)
             self.animate()
+
+    def visible(self):
+        transient = sorted(self.indicators.difference(self.pinned))
+        return self.pinned[:-1]+transient+self.pinned[-1:]
 
     def incoming(self,widget,context,x,y,stamp):
         if not any(a.name()==TARGET for a in context.list_targets()):
@@ -181,6 +189,10 @@ class Dock(Gtk.Window):
         self.indicators = {i for i in range(len(apps)) if self.running(i, current)}
         for i in self.indicators:
             self.pending.pop(i,None)
+        if self.drag is None and self.external is None and self.visible()!=self.order:
+            self.order = self.visible()
+            self.relayout(self.order)
+            self.animate()
         self.queue_draw()
 
     def animate(self):
@@ -293,7 +305,9 @@ class Dock(Gtk.Window):
                     for w in matches:
                         actions += [(w.get_name(), lambda target=w: shell.show(target)),
                                     ("Kapat", lambda target=w: target.close(Gtk.get_current_event_time()))]
-                    if i not in pins.fixed:
+                    if i not in self.pinned:
+                        actions += [None,("Dock’ta Tut",lambda index=i:pins.change(index,True))]
+                    elif i not in pins.fixed:
                         actions += [None,("Dock’tan Kaldır",lambda index=i:pins.change(index,False))]
                     actions += [None,("Dock’a Ekle",self.available()),
                                 ("Dock Ayarları…",lambda:subprocess.Popen(
@@ -310,7 +324,7 @@ class Dock(Gtk.Window):
 
     def available(self):
         return [(a[1],lambda index=i:pins.change(index,True)) for i,a in enumerate(apps)
-                if i not in self.order] or [("Tüm uygulamalar sabitlenmiş",None)]
+                if i not in self.pinned] or [("Tüm uygulamalar sabitlenmiş",None)]
 
     def cancel_press(self, *_):
         if self.ghost:
@@ -359,6 +373,19 @@ class Dock(Gtk.Window):
             moving |= self.slots[i].step(center,elapsed)
             self.positions[i] = self.slots[i].value+gain*lib.shift(center,self.tile)-(sl+sr)/2
             self.sizes[i] = self.tile*(1 + max(0, gain)*lib.zoom(center, self.tile))
+        hot = None
+        if self.hover is not None and self.pressed is None:
+            hot = min(self.display,key=lambda i:abs(self.positions[i]-self.hover))
+            if hot<0 or abs(self.positions[hot]-self.hover)>self.sizes[hot]*.6:
+                hot = None
+        if hot is not None:
+            self.tip_id = hot
+            if self.tip_x is None:
+                self.tip_x = Motion(self.positions[hot])
+            moving |= self.tip_x.step(self.positions[hot],elapsed,1)
+        moving |= self.tip.step(1 if hot is not None else 0,elapsed,1)
+        if not self.tip.value:
+            self.tip_x = self.tip_id = None
         span = min(self.width, round(max(rest,self.span)+4*self.step+2*self.pad+12))
         self.queue_draw_area((self.width-span)//2, 0, span, self.height)
         self.ticking = bool(moving or self.bounce)
@@ -420,6 +447,8 @@ class Dock(Gtk.Window):
                 cr.set_source_rgba(1, 1, 1, .95)
                 cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)
                 cr.fill()
+        if self.tip_id in self.boxes and self.tip_x is not None and self.pressed is None:
+            self.paint_tip(cr)
         # Keep the hit area still while the icons animate beneath the pointer.
         expanded = self.hover is not None or self.external is not None
         if expanded != self.shape:
@@ -429,6 +458,26 @@ class Dock(Gtk.Window):
             region = cairo.Region(cairo.RectangleInt((self.width-extent)//2,start,extent,base-start))
             self.get_window().input_shape_combine_region(region,0,0)
         return True
+
+    def paint_tip(self,cr):
+        from desktop import rounded
+        from gi.repository import PangoCairo
+        text = self.create_pango_layout(apps[self.tip_id][1])
+        tw,th = text.get_pixel_size()
+        width,height = tw+24,th+10
+        x = round(max(2,min(self.width-2-width,self.tip_x.value-width/2)))
+        y = max(2,round(self.boxes[self.tip_id][1]-height-10+5*(1-self.tip.value)))
+        cr.save()
+        rounded(cr,x+.5,y+.5,width,height,9)
+        cr.set_source_rgba(.115,.12,.14,.89*self.tip.value)
+        cr.fill_preserve()
+        cr.set_line_width(1)
+        cr.set_source_rgba(1,1,1,.26*self.tip.value)
+        cr.stroke()
+        cr.move_to(x+12,y+5)
+        cr.set_source_rgba(1,1,1,self.tip.value)
+        PangoCairo.show_layout(cr,text)
+        cr.restore()
 
 
 def launcher():

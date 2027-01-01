@@ -1,7 +1,8 @@
 """Shared Golden Gate popup lists for the shell, Dock and GTK clients."""
 from gi.repository import Gtk, Gdk, GLib, Pango
 from PIL import ImageFilter
-from glass import lib, texture, background
+import cairo
+from glass import lib, texture, background, Motion
 from backdrop import behind
 
 ROW, SEP, PAD, INSET, HOT, RADIUS, WIDTH, FONT, CX = [lib.metric(i,64) for i in range(4,13)]
@@ -23,7 +24,7 @@ def install():
       min-height:{ROW}px; border-radius:{HOT}px; padding:0 8px;
       color:#fafafa; background:transparent;
     }}
-    menu.golden menuitem:hover {{background:#087bfa;color:white;}}
+    menu.golden menuitem:hover {{background:transparent;color:white;}}
     menu.golden menuitem:disabled {{color:#999;}}
     menu.golden separator {{
       min-height:1px; margin:{(SEP-1)/2}px 7px; background:rgba(255,255,255,.16);
@@ -37,6 +38,7 @@ def install():
 def make(owner, rows):
     install()
     menu = Gtk.Menu()
+    menu.highlight = Highlight(menu)
     owner.menu = menu
     menu.get_style_context().add_class("golden")
     menu.set_reserve_toggle_size(False)
@@ -58,6 +60,7 @@ def populate(menu,rows):
             continue
         name,action,*detail = row
         item = Gtk.MenuItem()
+        menu.highlight.bind(item)
         box = Gtk.Box(spacing=9)
         if len(detail)>1:
             image = Gtk.Image.new_from_icon_name(detail[1],Gtk.IconSize.MENU)
@@ -82,6 +85,92 @@ def populate(menu,rows):
 
     for child in menu.get_children():
         child.show_all()
+
+
+class Highlight:
+    """A selection follows keyboard and mouse focus across adjacent items.
+
+    Draw below GTK labels, retaining GTK's real hit boxes and submenu grabs.
+    Each popup has its own spring so child menus cannot move their parent.
+    """
+    def __init__(self,menu,bar=False):
+        self.bar = bar
+        self.menu = menu
+        self.center = self.tick = None
+        self.alpha = Motion(0)
+        self.size = Motion(0)
+        menu.connect("unmap",self.reset)
+
+    def reset(self,*_):
+        if self.tick is not None:
+            self.menu.remove_tick_callback(self.tick)
+        self.tick = self.center = None
+        self.alpha = Motion(0)
+
+    def bind(self,item):
+        item.connect("select",self.start)
+        item.connect("deselect",self.start)
+        item.connect("draw",self.paint)
+
+    def bounds(self,item):
+        rect = item.get_allocation()
+        return (rect.x,rect.width) if self.bar else (rect.y,rect.height)
+
+    def start(self,*_):
+        if self.tick is None:
+            self.last = None
+            self.tick = self.menu.add_tick_callback(self.frame)
+
+    def frame(self,menu,clock):
+        now = clock.get_frame_time()
+        dt = (now-self.last)/1e6 if self.last else 1/60
+        self.last = now
+        item = menu.get_selected_item()
+        on = item is not None and item.get_sensitive()
+        moving = self.alpha.step(1 if on else 0,dt,1)
+        if on:
+            pos,length = self.bounds(item)
+            center = pos+length/2
+            if self.center is None:
+                self.center,self.size = Motion(center),Motion(length)
+            moving |= self.center.step(center,dt,1)
+            moving |= self.size.step(length,dt)
+        menu.queue_draw()
+        if not moving:
+            self.tick = None
+            if not on:
+                self.center = None
+        return moving
+
+    def paint(self,item,cr):
+        if self.center is None or self.alpha.value<=0:
+            return False
+        pos,length = self.bounds(item)
+        stretch = min(9,abs(self.center.velocity)*.006)
+        width = self.size.value+stretch
+        start = self.center.value-pos-width/2
+        if start>length or start+width<0:
+            return False
+        from desktop import rounded
+        w,h = item.get_allocated_width(),item.get_allocated_height()
+        cr.save()
+        cr.rectangle(0,0,w,h)
+        cr.clip()
+        if self.bar:
+            rounded(cr,start,0,width,h,6)
+            cr.set_source_rgba(1,1,1,.22*self.alpha.value)
+        else:
+            rounded(cr,0,start,w,width,HOT)
+            cr.set_source_rgba(.03,.46,.98,.95*self.alpha.value)
+        cr.fill_preserve()
+        sheen = cairo.LinearGradient(0,0,0,h)
+        sheen.add_color_stop_rgba(0,1,1,1,(.10+.025*stretch)*self.alpha.value)
+        sheen.add_color_stop_rgba(.65,1,1,1,0)
+        sheen.add_color_stop_rgba(1,1,1,1,.09*self.alpha.value)
+        cr.set_source(sheen)
+        cr.fill()
+        cr.restore()
+        return False
 
 
 def attach_glass(menu):

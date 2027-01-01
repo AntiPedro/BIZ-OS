@@ -24,7 +24,8 @@ Kaynak masaüstünün fotoğrafı, Windows servisleri, DWM önizlemeleri, WebVie
 yükleyici ve Windows kancaları taşınmadı.
 Linux cam efekti, arka plandaki duvar kâğıdının bir şeridini bulanıklaştırıp
 libglass.so ile kenarlarda renk kanallarını farklı mesafelerde örnekler.
-Canlı pencerelerin görüntüsü cam dokusuna dahil edilmez. Super + F8 son Dock
+X11 Composite kullanılabiliyorsa alttaki pencereler de örneklenir. Pencere
+hareketinde cam dokusu gecikmeli yenilenir. Super + F8 son Dock
 animasyonunun GTK kare aralıklarını gösterir. Monitör FPS ölçümü değildir.
 Ctrl + M veya sarı düğme, Bız uygulamalarında genio.rs kaynaklı STRIPS
 ve FADE tablolarıyla pencereyi küçültür. Geri yükleme anlıktır.
@@ -47,7 +48,8 @@ Yazı tipi ve hizalama yalnızca ekrandaki görünümü değiştirir.
 ## Kontrol
 
 Dock’ta simgeyi yatay taşıyarak sırala, yukarı sürükleyip Kaldır göründüğünde
-bırak. Bu işlem uygulamayı silmez. Dosyalar ve Çöp Kutusu sabittir.
+bırak. Bu işlem uygulamayı silmez. Açık bir uygulama simgesi kapanana kadar
+Dock’ta kalabilir. Dosyalar ve Çöp Kutusu sabittir.
 Super + Boşluk ile Uygulamalar’ı açıp bir simgeyi Dock’a sürükle veya sağ
 tıkla. Simge sırası canlı oturumun ev dizinine kaydedilir. Ayarlar içindeki
 Masaüstü ve Dock bölümünden düzeni sıfırlayabilirsin.

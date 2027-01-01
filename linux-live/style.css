@@ -99,7 +99,7 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
   font:500 13px Inter;text-shadow:0 1px 2px rgba(0,0,0,.4);
 }
 #bar menubar > menuitem:hover, #bar menubar > menuitem:selected {
-  background:rgba(255,255,255,.24);
+  background:transparent;
 }
 #bar menubar > menuitem#frontapp {font-weight:700;}
 #bar menubar > menuitem#bizmark {font:900 18px Inter;padding:0 10px;}

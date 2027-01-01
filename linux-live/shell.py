@@ -147,6 +147,8 @@ class Bar(Gtk.Window):
         self.box = Gtk.Box()
         self.add(self.box)
         self.left,self.right = Gtk.MenuBar(),Gtk.MenuBar()
+        for bar in (self.left,self.right):
+            bar.highlight = menus.Highlight(bar,True)
         self.box.pack_start(self.left,False,False,6)
         self.box.pack_end(self.right,False,False,6)
         self.menu = None
@@ -289,7 +291,9 @@ class Bar(Gtk.Window):
         else:
             entry.set_label(title)
         entry.set_submenu(menus.make(entry,make))
-        (self.right if right else self.left).append(entry)
+        bar = self.right if right else self.left
+        bar.highlight.bind(entry)
+        bar.append(entry)
         return entry
 
 
