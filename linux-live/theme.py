@@ -113,14 +113,10 @@ shadow-offset-y = -9;
 shadow-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
 corner-radius = 13;
 rounded-corners-exclude = [ "window_type = 'dock'", "window_type = 'desktop'" ];
-# XRender in the virtual VGA guest loses newly mapped window interiors
-# with incremental compositing. Keep damage tracking in the GTK widgets.
-use-damage = false;
-fading = true;
-fade-delta = 9;
-fade-in-step = 0.12;
-fade-out-step = 0.13;
-fade-exclude = [ "window_type = 'dock'", "window_type = 'desktop'", "window_type = 'popup_menu'", "window_type = 'dropdown_menu'" ];
+# Recompose only damaged rectangles. GTK refreshes new window interiors
+# after the initial allocation. Do not fade partially painted XRender frames.
+use-damage = true;
+fading = false;
 """)
 (base / "gtk-3.0/gtk.css").write_text((root / "style.css").read_text())
 with (base / "gtk-3.0/settings.ini").open("a") as settings:

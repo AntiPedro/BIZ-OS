@@ -62,8 +62,10 @@ if __name__=="__main__":
         sys.argv = [script,"--apps"]
         GLib.timeout_add(1000,drag)
         GLib.timeout_add(200,check)
-        GLib.timeout_add_seconds(12,Gtk.main_quit)
+        timeout = GLib.timeout_add_seconds(12,Gtk.main_quit)
         runpy.run_path(script,run_name="__main__")
+        if GLib.MainContext.default().find_source_by_id(timeout):
+            GLib.source_remove(timeout)
         assert driver and driver.wait(timeout=3)==0
         assert sorted(json.loads(PATH.read_text()))==sorted(DEFAULTS),PATH.read_text()
         print("X11 Launchpad drag and Dock pin write passed")

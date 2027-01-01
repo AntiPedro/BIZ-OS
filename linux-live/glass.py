@@ -142,7 +142,16 @@ def controls(root):
         if root._binding is None:
             root._binding = GLib.timeout_add(95,bind)
     root._binding = None
-    root.connect("map",bind)
+    def mapped(*_):
+        # Request one full client repaint after the WM has finalized the
+        # initial X11 placement. Later draws stay clipped to GTK damage.
+        def refresh():
+            if root.get_mapped():
+                root.queue_draw()
+            return False
+        GLib.timeout_add(180,refresh)
+        bind()
+    root.connect("map",mapped)
     root.connect("size-allocate",changed)
 
 
@@ -412,6 +421,10 @@ class Strip:
         # boundary so a maximized window contributes to the backdrop.
         end = y+self.height if self.bottom else min(frame.height,self.height+32)
         raw = behind(self.widget,frame,(0,y,self.width,end),True)
+        signature = hash(raw.tobytes())
+        if getattr(self,"signature",None)==signature:
+            return False
+        self.signature = signature
         if self.bottom:
             self.band = blur(raw,max(4,lib.blur_radius(6)))
         else:
@@ -470,6 +483,8 @@ class Strip:
             # Clip the moving specular light to the surface alpha.
             x,y = lib.light(0)-left,lib.light(1)-top
             cr.save()
+            cr.rectangle(x-125,0,250,h)
+            cr.clip()
             cr.scale(w/base,1)
             glow = cairo.RadialGradient(x*base/w,y,0,x*base/w,y,124)
             glow.add_color_stop_rgba(0,1,1,1,.33)

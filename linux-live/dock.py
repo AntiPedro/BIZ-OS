@@ -165,6 +165,7 @@ class Dock(Gtk.Window):
         self.watcher.connect("changed",self.changed)
         self.shape = None
         self.tip = Motion(0)
+        self.tip_layout = None
         self.tip_id = None
         self.tip_x = None
         self.ticking = False
@@ -528,6 +529,10 @@ class Dock(Gtk.Window):
         if self.last_frame and elapsed > 0:
             self.frame_times.append(elapsed)
         self.last_frame = now
+        prior = self.touch_id
+        old_shape = (round(self.span), round(self.reveal.value*255),round((self.width-self.span)/2))
+        old_light = lib.light(0)
+        old_tip = self.tip_x.value if self.tip_x else None
         moving = lib.advance(-1 if self.hover is None else self.hover, self.pointer_y, elapsed)
         visible = self.mode!=3 and (not self.covered or self.near or self.inside or
                                 self.pressed is not None or self.external is not None)
@@ -561,7 +566,29 @@ class Dock(Gtk.Window):
         if not self.tip.value:
             self.tip_x = self.tip_id = None
         span = min(self.width, round(max(rest,self.span)+4*self.step+2*self.pad+12))
-        self.queue_draw_area((self.width-span)//2, 0, span, self.height)
+        if old_shape!=(round(self.span),round(self.reveal.value*255),round((self.width-self.span)/2)) or self.drag is not None or self.external:
+            self.queue_draw_area((self.width-span)//2,0,span,self.height)
+        else:
+            # Damage only old/new icon footprints and the specular lobe.
+            # A held icon can animate for many frames after the zoom settles.
+            left,right = self.width,0
+            for i in self.display:
+                if i<0:
+                    continue
+                x,y,n = self.boxes.get(i,(round(self.positions[i]),0,0))
+                size = round(self.sizes[i])
+                dest = round(self.positions[i]-size/2)
+                if x!=dest or size!=n or i in self.bounce or i==prior:
+                    left = min(left,x-12,dest-12)
+                    right = max(right,x+n+12,dest+size+12)
+            for x,radius in ((old_light,129),(lib.light(0),129),(old_tip,180),
+                             (self.tip_x.value if self.tip_x else None,180)):
+                if x is not None and x>=0:
+                    left,right = min(left,int(x)-radius),max(right,int(x)+radius)
+            if left<right:
+                self.queue_draw_area(left,0,right-left,self.height)
+            elif self.shape is None or self.shape[0]!=(self.hover is not None or self.external is not None):
+                self.queue_draw_area((self.width-span)//2,0,span,self.height)
         self.ticking = bool(moving or self.bounce)
         if (not self.ticking or len(self.frame_times)>=240) and len(self.frame_times)>=5:
             samples = sorted(self.frame_times)
@@ -607,6 +634,7 @@ class Dock(Gtk.Window):
         cr.set_source_rgba(1, 1, 1, .24)
         cr.stroke()
         self.boxes = {}
+        clip_left,_,clip_right,_ = cr.clip_extents()
         stamp = time.monotonic()
         self.bounce = {i:t for i,t in self.bounce.items() if stamp-t<.62}
         for i in self.display:
@@ -621,6 +649,8 @@ class Dock(Gtk.Window):
                 t = 0
             y = base-self.bottom-size-round(self.tile*.38*layout["HOP"][t]/256)
             self.boxes[i] = (round(x), y, size)
+            if x+size+12<clip_left or x-12>clip_right:
+                continue
             cr.save()
             cr.translate(x,y)
             response = self.touch.frame if self.touch_id==i else None
@@ -658,8 +688,11 @@ class Dock(Gtk.Window):
     def paint_tip(self,cr):
         from desktop import rounded
         from gi.repository import PangoCairo
-        text = self.create_pango_layout(apps[self.tip_id][1])
-        tw,th = text.get_pixel_size()
+        caption = apps[self.tip_id][1]
+        if not self.tip_layout or self.tip_layout[0]!=caption:
+            text = self.create_pango_layout(caption)
+            self.tip_layout = caption,text,text.get_pixel_size()
+        _,text,(tw,th) = self.tip_layout
         width,height = tw+24,th+10
         x = round(max(2,min(self.width-2-width,self.tip_x.value-width/2)))
         y = max(2,round(self.boxes[self.tip_id][1]-height-10+5*(1-self.tip.value)))
