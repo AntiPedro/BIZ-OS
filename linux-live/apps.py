@@ -759,6 +759,10 @@ class App(Gtk.Window):
                 line(group,"Oturum ve Tercihler",action=self.pages["Oturum"].clicked,icon="system-lock-screen")
                 line(group,"Bildirimler",action=self.pages["Bildirimler"].clicked,icon="preferences-system-notifications")
                 line(group,"Klavye Düzeni",action=self.pages["Klavye"].clicked,icon="input-keyboard")
+            elif name=="Denetim Merkezi":
+                group = section("Menü çubuğu")
+                for title,mode in [("Denetim Merkezi","center"),("Bildirim Merkezi","notes"),("Spotlight","search")]:
+                    line(group,title,action=lambda m=mode:run("python3",ROOT/"shell.py",m))
             elif name=="Ekranlar":
                 group = section("Ekran")
                 line(group,"Çözünürlük ve yerleşim",action=lambda:run("arandr"),icon="video-display")
@@ -818,7 +822,7 @@ class App(Gtk.Window):
                 hide = Gtk.ComboBoxText()
                 for title in ("Asla","Her zaman","Bir pencere ona değdiğinde","Dock’u kapat"):
                     hide.append_text(title)
-                hide.set_active(options.get("hide",int((HOME/".config/biz-dock-hide").exists())))
+                hide.set_active(options.get("hide",1 if (HOME/".config/biz-dock-hide").exists() else 2))
                 hide.connect("changed",lambda b:save("hide",b.get_active()))
                 line(group,"Dock’u gizle",hide)
                 toggle("Dock gizliyken çubuk göster","handle")
@@ -849,7 +853,7 @@ class App(Gtk.Window):
             panel.show_all()
         for name, icon in [("Genel","preferences-system"),("Görünüm","preferences-desktop-theme"),
                            ("Masaüstü ve Dock","preferences-desktop"),("Ekranlar","video-display"),
-                           ("Widget’lar","view-grid-symbolic"),
+                           ("Denetim Merkezi","preferences-system-symbolic"),("Widget’lar","view-grid-symbolic"),
                            ("Duvar kâğıdı","preferences-desktop-wallpaper"),("Klavye","input-keyboard"),
                            ("Ağ","network-wired"),("Ses","audio-volume-high"),
                            ("Bildirimler","preferences-system-notifications"),("Oturum","system-lock-screen"),

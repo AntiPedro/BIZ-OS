@@ -211,7 +211,10 @@ try:
         ("meta_l-b","notifications",(w-405,65,w-100,340)),
         ("meta_l-x","control-center",(w-364,68,w-70,462)),
         ("meta_l-s","spotlight",(w//2-300,205,w//2+300,240))]:
-        key(combo)
+        if name=="notifications":
+            click(w-58,layout["BAR"]//2)
+        else:
+            key(combo)
         time.sleep(1)
         expect_change(name,area,14)
         if name=="spotlight":
@@ -304,6 +307,17 @@ try:
                 break
         else:
             raise RuntimeError("No window for "+title)
+        if title == "settings":
+            # Navigate through the actual live-session shortcut to the same
+            # settings instance, preserving its existing window and history.
+            key("meta_l-f9")
+            for _ in range(12):
+                time.sleep(.7)
+                dock_page = capture("dock-settings")
+                if difference(after,dock_page,(w//2-220,h//2-240,w//2+470,h//2+220))>5:
+                    break
+            else:
+                raise RuntimeError("Dock settings page did not appear")
         if title == "files":
             click(w//2-110,h//2,"right")
             for _ in range(8):

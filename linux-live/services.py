@@ -35,7 +35,7 @@ def page(name,panel,button,label):
         def export():
             target = unique(Path.home()/"Bız OS Tercihler.json")
             config = Path.home()/".config"
-            data = {key:load(key) for key in ("desktop","widgets","tags")}
+            data = {key:load(key) for key in ("desktop","widgets","tags","dock-options")}
             for key in ("biz-wallpaper","biz-appearance","biz-zoom","biz-dock.json"):
                 if (config/key).is_file():
                     data[key]=(config/key).read_text()
@@ -72,6 +72,14 @@ def page(name,panel,button,label):
                         auto.touch()
                     else:
                         auto.unlink(missing_ok=True)
+                from operations import save as persist
+                prefs = data.get("dock-options")
+                if isinstance(prefs,dict):
+                    safe = {k:v for k,v in prefs.items() if k in ("toggle","genie","bounce","magnify","lock","handle") and isinstance(v,bool)}
+                    for k,lo,hi in [("hide",0,3),("size",34,74)]:
+                        if type(prefs.get(k)) is int and lo<=prefs[k]<=hi:
+                            safe[k] = prefs[k]
+                    persist("dock-options",safe)
                 if isinstance(data.get("biz-appearance"),str):
                     color,amount = data["biz-appearance"].split()
                     if color in COLORS:

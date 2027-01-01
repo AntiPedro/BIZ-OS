@@ -223,7 +223,7 @@ class Dock(Gtk.Window):
     def visibility(self,*_):
         self.opts = load("dock-options")
         self.relayout(self.display)
-        self.mode = self.opts.get("hide",1 if AUTO.exists() else 0)
+        self.mode = self.opts.get("hide",1 if AUTO.exists() else 2)
         self.autohide = bool(self.mode)
         if self.get_realized():
             shell.reserve(self,bottom=0 if self.mode else self.tile+self.top+self.bottom+self.margin)

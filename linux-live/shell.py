@@ -197,6 +197,9 @@ class Bar(Gtk.Window):
             return b
         self.focus = control("Odak","center")
         self.focus.set_label("☾")
+        self.power = control("Pil","center")
+        self.power.set_no_show_all(True)
+        self.net = control("Ağ durumu","network","network-offline-symbolic")
         self.keyboard = control("Klavye düzeni","keyboard")
         self.keyboard.set_name("language")
         control("Spotlight","search","system-search-symbolic")
@@ -210,8 +213,8 @@ class Bar(Gtk.Window):
         self.connect("button-press-event",lambda _,e:menus.popup(self,e,self.view_menu()) if e.button==3 else False)
 
     def fly(self,mode):
-        if mode=="keyboard":
-            docs.launch("settings","Klavye")
+        if mode in ("keyboard","network"):
+            docs.launch("settings","Klavye" if mode=="keyboard" else "Ağ")
             return
         if self.panel:
             old = self.panel
@@ -318,6 +321,9 @@ class Bar(Gtk.Window):
             elif win.get_application():
                 title = win.get_application().get_name() or title
         self.title.set_label(title[:20])
+        for entry in (self.view,self.places_item):
+            if entry.get_child():
+                entry.get_child().show()
         self.view.set_visible(title in ("Masaüstü","Dosyalar","Fotoğraflar") and self.strip.width>=910)
         self.places_item.set_visible(title in ("Masaüstü","Dosyalar") and self.strip.width>=1020)
 
@@ -326,6 +332,24 @@ class Bar(Gtk.Window):
         self.clock.set_label(f"{now.day} "+now.strftime("%b %a  %H:%M"))
         from viewers import pool
         from services import output
+        def indicators():
+            devices = [p for p in Path("/sys/class/net").iterdir() if p.name!="lo"]
+            up = [p for p in devices if (p/"operstate").read_text().strip()=="up"]
+            icon = ("network-wireless-signal-good-symbolic" if any((p/"wireless").exists() for p in up)
+                    else "network-wired-symbolic" if up else "network-offline-symbolic")
+            level = next((int(f.read_text()) for f in Path("/sys/class/power_supply").glob("BAT*/capacity")),None)
+            return icon,level
+        def status(job):
+            if not job.exception():
+                icon,level = job.result()
+                self.net.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.MENU))
+                self.net.set_tooltip_text("Çevrimdışı" if "offline" in icon else "Ağ bağlantısı")
+                if level is not None:
+                    self.power.set_label(f"%{level}")
+                    self.power.get_child().show()
+                self.power.set_visible(level is not None)
+            return False
+        pool.submit(indicators).add_done_callback(lambda job:GLib.idle_add(status,job))
         def layout():
             for line in output("setxkbmap","-query").splitlines():
                 if line.startswith("layout:"):

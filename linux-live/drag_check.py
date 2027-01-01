@@ -81,6 +81,37 @@ if __name__=="__main__":
         print("Edge reveal brightness",before,hidden,shown,hidden_again,flush=True)
         assert min(before,shown)>max(hidden,hidden_again)+15
         print("Dock auto-hide, bottom edge and dismissal passed")
+        save("dock-options",{"hide":2})
+        assert read_dock(500)>hidden+15
+        # A real foreground window occupies the entire Openbox work area.
+        cover = subprocess.Popen([sys.executable,"-c","""
+import gi
+gi.require_version("Gtk","3.0")
+from gi.repository import Gtk
+win=Gtk.Window(title="Dock overlap")
+win.set_decorated(False)
+win.set_app_paintable(True)
+def black(_,cr):
+    cr.set_source_rgb(.025,.025,.025)
+    cr.paint()
+    return True
+win.connect("draw",black)
+win.maximize()
+win.show_all()
+win.present()
+Gtk.main()
+"""])
+        processes.append(cover)
+        time.sleep(.8)
+        overlap = read_dock(500)
+        peek = read_dock(1079)
+        away = read_dock(500)
+        cover.terminate()
+        cover.wait(timeout=4)
+        free = read_dock(500)
+        print("Smart reveal brightness",overlap,peek,away,free,flush=True)
+        assert min(peek,free)>max(overlap,away)+15
+        print("Smart Dock overlap, reveal, hide and window close passed")
     finally:
         for p in reversed(processes):
             p.terminate()
