@@ -309,7 +309,11 @@ try:
         else:
             raise RuntimeError("Duplicate window after "+case+" click")
         time.sleep(2)
-        if difference(still,capture(case+"-settled"),center)>=10:
+        settled = capture(case+"-settled")
+        calendar_box = (w//2-step//2-size//2,y,w//2-step//2+size//2,y+size)
+        if difference(still,settled,calendar_box)>18:
+            raise RuntimeError("Dock changed the pinned tile after "+case+" click")
+        if difference(still,settled,center)>=10:
             raise RuntimeError("Late duplicate after "+case+" click")
         print("Dock",case,"click: one close restored desktop",flush=True)
     for shortcut, title in [("meta_l-e", "files"), ("meta_l-p", "photos"),

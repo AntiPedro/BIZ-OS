@@ -143,7 +143,7 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-settings switch {min-height:18px;min-width:32px; border-radius:15px;background:#555558;border:none;}
 .app-settings switch:checked {background:#1269de;}
 .app-settings switch slider {background:white;border-radius:50%;min-width:16px;min-height:16px;}
-.app-settings .heading {font:650 17px Inter;}
+.app-settings .heading {font:600 17px Inter;}
 .fly, .fly viewport, .fly list, .fly scrolledwindow {background:transparent; color:white; border:0;}
 .fly label {color:#eeeef1;font:500 16px Inter;}
 .fly .tile,.fly button {background:rgba(68,68,72,.57); border-radius:16px; border:1px solid rgba(255,255,255,.08); padding:10px; color:white; box-shadow:none;}

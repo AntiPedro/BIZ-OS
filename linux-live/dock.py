@@ -149,6 +149,7 @@ class Dock(Gtk.Window):
         self.pinned = self.order = pins.read()
         self.drag = self.external = self.ghost = None
         self.out = False
+        self.out_since = None
         self.step = min(self.width//(len(self.order)+3), 64, max(layout["STEP"], self.width//40))
         self.tile, self.top, self.bottom, self.pad, self.margin, _, self.radius = layout["METRICS"][self.step]
         self.hover = None
@@ -332,6 +333,11 @@ class Dock(Gtk.Window):
 
     def motion(self, _, event):
         if self.pressed is not None and self.pressed not in pins.fixed and not self.opts.get("lock"):
+            # X11 may deliver a coalesced pointer move after a lost grab.
+            # Without a held button this is a hover, never a drag.
+            if not event.state & Gdk.ModifierType.BUTTON1_MASK:
+                self.cancel_press()
+                return False
             x,y = self.origin
             if self.drag is not None or abs(event.x_root-x)+abs(event.y_root-y)>6:
                 self.drag = self.pressed
@@ -355,7 +361,12 @@ class Dock(Gtk.Window):
             ghost.realize()
             ghost.get_window().input_shape_combine_region(cairo.Region(),0,0)
         top = self.height-self.margin-self.top-self.bottom-self.tile
-        self.out = event.y<top-self.tile*1.2
+        outside = event.y<top-self.tile*1.2
+        if outside and self.out_since is None:
+            self.out_since = event.time
+        elif not outside:
+            self.out_since = None
+        self.out = outside
         self.ghost.move(round(event.x_root)-58,round(event.y_root)-34-self.tile//2)
         self.ghost.show()
         self.ghost.queue_draw()
@@ -467,6 +478,10 @@ class Dock(Gtk.Window):
                                 ("Dock Ayarları…",lambda:subprocess.Popen(
                         ["python3",str(ROOT/"apps.py"),"settings","Masaüstü ve Dock"]))]
                     return menus.popup(self,event,actions)
+                # Consume a repeat press before starting another grab. Filtering
+                # only in activate_icon was too late to stop a second drag.
+                if time.monotonic()-self.last_click.get(i,-10)<.35:
+                    return True
                 self.touch.cancel()
                 self.touch_id = i
                 self.touch.down(event.x-x,event.y-y,size,size)
@@ -499,6 +514,7 @@ class Dock(Gtk.Window):
             self.ghost.destroy()
             self.ghost = self.drag = None
             self.out = False
+            self.out_since = None
             self.changed()
         if self.pressed is not None:
             self.pressed = None
@@ -515,7 +531,16 @@ class Dock(Gtk.Window):
         i = self.pressed
         if self.drag is not None:
             self.drag_to(event)
-            pins.change(i,not self.out,None if self.out else self.display.index(i))
+            # A fast double click followed by a pointer jump can be delivered
+            # as a release outside the Dock. Require a deliberate drag-out.
+            if not self.out:
+                pins.change(i,True,self.display.index(i))
+                trace("reorder",i,self.display.index(i))
+            elif ((event.time-self.out_since)&0xffffffff) >= 160:
+                pins.change(i,False)
+                trace("unpin",i)
+            else:
+                trace("cancel-drag-out",i)
             self.cancel_press()
             return True
         self.cancel_press()
