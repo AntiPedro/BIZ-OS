@@ -429,18 +429,30 @@ try:
     print(f"Calendar at {cx},{cy} (error {score:.1f}), dragging to {pos}",flush=True)
     pointer(cx,cy)
     time.sleep(2)
-    capture("calendar-hover")
+    grid_at_rest = capture("calendar-hover")
     click(cx,cy,"right")
     menu_area = (cx+8,cy+8,cx+145,cy+54)
     for _ in range(10):
-        if difference(app_grid,capture("launcher-options"),menu_area)>10:
+        if difference(grid_at_rest,capture("launcher-options"),menu_area)>10:
             print("Launchpad tile context menu visible",flush=True)
             key("esc")
             break
         time.sleep(.5)
     else:
         raise RuntimeError("No launcher context menu over Calendar")
-    time.sleep(.6)
+    # Escape dismisses a separate X11 grab. Synchronize on the restored
+    # tile, so a slow popup unmap cannot consume the next button press.
+    stable = 0
+    for _ in range(12):
+        dismissed = capture("launcher-returned")
+        stable = stable+1 if difference(grid_at_rest,dismissed,menu_area)<5 else 0
+        if stable>=2:
+            break
+        time.sleep(.4)
+    else:
+        raise RuntimeError("Launcher popup did not return control to its tile")
+    pointer(cx-10,cy-8)
+    time.sleep(.4)
     mouse(True)
     time.sleep(.5)
     for k in range(1,17):
