@@ -83,7 +83,7 @@ class ButtonContact(Contact):
         self.lens = None
         if self.toggle or self.range:
             if self.toggle:
-                button.set_size_request(62,30)
+                button.set_size_request(36,20) if button.get_style_context().has_class("compact") else button.set_size_request(62,30)
             button.connect("notify::active" if self.toggle else "value-changed",self.wake)
             button.connect("draw",self.draw_lens)
             self.update_lens(button,4,0)
@@ -207,7 +207,7 @@ class ButtonContact(Contact):
     def draw_lens(self,b,cr):
         from desktop import rounded
         w,h = b.get_allocated_width(),b.get_allocated_height()
-        if w<40 or h<12:
+        if w<30 or h<12:
             return False
         if self.lens is None or not b.get_settings().get_property("gtk-enable-animations"):
             if self.lens is not None:
@@ -343,6 +343,12 @@ def texture(image, radius, kind):
 def background(widget):
     src = PREF.read_text().strip() if PREF.exists() else "strait.png"
     screen = widget.get_screen()
+    photo = PREF.parent/"biz-photo.jpg"
+    if src==str(photo) and photo.is_file():
+        try:
+            return wallpaper(photo,(screen.get_width(),screen.get_height()),photo.stat().st_mtime_ns)
+        except (ValueError,OSError):
+            pass
     if src not in ("strait.png", "baker-beach.jpg"):
         src = "strait.png"
     return wallpaper(ROOT/src, (screen.get_width(), screen.get_height()))
@@ -513,12 +519,22 @@ class Panels:
                 cr.set_source_rgb(.153,.15,.155)
                 cr.rectangle(0,0,side.get_allocated_width(),height)
                 cr.fill()
+        settings = getattr(self.window,"mode",None)=="settings"
+        if settings and widget is not side:
+            cr.set_source_rgb(.125,.129,.137)
+            cr.rectangle(268 if widget is self.window.get_titlebar() else 0,0,width,height)
+            cr.fill()
         if img:
             cr.set_source_surface(img,0,0)
             amount = self.window.theme.opacity
             weight = .86 if widget is self.window.get_titlebar() else .94
             if widget is getattr(self.window,"main",None):
                 weight = .48
+            if settings:
+                if widget is self.window.get_titlebar():
+                    cr.rectangle(0,0,268,height)
+                    cr.clip()
+                weight = .28 if widget is not self.window.main else .035
             cr.paint_with_alpha(amount*weight)
         if widget is side and side and self.window.mode in ("settings","files","photos"):
             self.selection(widget,cr)

@@ -15,6 +15,21 @@ mod clisse;
 #[path="../third_party/GoldenGate/repeat.rs"] mod repeat;
 #[path="../third_party/GoldenGate/busca.rs"] mod busca;
 mod content;
+#[path="../third_party/GoldenGate/sidebar.rs"] mod sidebar;
+#[no_mangle]
+pub extern "C" fn category(index:usize, out:*mut u8, len:usize)->u32 {
+    if let Some(&(key,group,color)) = sidebar::ITEMS.get(index) {
+        if !out.is_null() && key.len()<len {
+            // The caller provides a writable output buffer of len bytes.
+            unsafe {
+                std::ptr::copy_nonoverlapping(key.as_ptr(),out,key.len());
+                out.add(key.len()).write(0);
+            }
+            return (group<<24)|color;
+        }
+    }
+    0
+}
 fn velocidade() -> f32 { 1.0 }
 include!("../third_party/GoldenGate/liquid_native.inc");
 include!("../third_party/GoldenGate/materials.inc");

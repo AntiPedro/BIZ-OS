@@ -96,3 +96,7 @@ Kullanıcının sağladığı rust-teste paketindeki şu kaynaklar Linux Live i�
 * math_notes.inc, apps/notas/src/dados.rs dosyasının matematiksel not ayrıştırıcısını içerir. Girdi GTK metninden alınır ve özgün belgeye sonuç eklenmez.
 
 Linux uyarlamaları linux-live/content.rs ve content.py içinde bulunur. Kaynak paketinin lisans metni bu dizindedir.
+
+sidebar.rs, apps/ajustes/src/paginas.rs renklerini ve paginas3.rs içindeki
+sidebar_items kayıtlarının kimlik, grup ve renklerini içerir. Linux tarafı
+desteklenen sayfaları kimlikle eşleyip GTK simgelerini ve konuk verilerini kullanır.

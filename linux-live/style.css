@@ -129,12 +129,18 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .app-settings #gate-title.liquid {min-height:57px; padding:2px 15px;}
 .app-settings #gate-title .heading {font:700 19px Inter;}
 .app-settings #gate-title button:not(#light-close):not(#light-minimize):not(#light-maximize) {background:transparent; min-width:22px; padding:0 6px;}
-.app-settings .side.liquid button {min-height:29px;padding:2px 7px;}
+.app-settings .side.liquid {padding:4px 12px 12px 10px;}
+.app-settings .side.liquid button {min-height:29px;padding:2px 7px;border:0;}
+.app-settings .side.liquid entry {background:rgba(255,255,255,.08);padding:0 8px;min-height:32px;border:none;}
 .app-settings .side.liquid button label,.app-settings label {font:500 16px Inter;}
 .app-settings .side.liquid entry {border-radius:8px;font:500 16px Inter;}
 .app-settings .side.liquid button image {margin-right:6px;}
-.app-settings .preferences {background:rgba(57,59,64,.47); border:1px solid rgba(255,255,255,.11); border-radius:11px; padding:0 9px;}
-.app-settings .preferences label.detail {font:400 13px Inter;color:#b8b9be;}
+.app-settings .preferences {background:#262729; border:1px solid #393a3c; border-radius:11px; padding:0 9px;}
+.app-settings .preferences label.detail {font:500 14px Inter;color:#a8a8ab;}
+.app-settings .content-glass .preferences button:not(.day):not(.dot) {box-shadow:none;border:none;min-height:0;}
+.app-settings .preferences combobox button {padding:0 4px;}
+.app-settings .preferences scale {padding:0 6px;}
+.app-settings .preferences label {color:#e7e7e9;}
 .app-settings .preferences label.search-target, .app-settings label.search-target,
 .app-settings button.search-target {background:rgba(57,140,255,.49);border-radius:6px;}
 .app-settings .preferences button {background:transparent; border-radius:8px; padding:0 2px;}
@@ -159,6 +165,18 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 .fly scale trough {min-height:20px;border-radius:14px;background:#68686b;}
 .fly scale highlight {background:white;border-radius:14px;}
 .fly scale slider {min-height:24px;min-width:24px;background:white;border-radius:50%;}
+.fly-island button {background:transparent;border:none;padding:2px 7px;min-height:24px;min-width:20px;}
+.fly-island button:hover {background:rgba(255,255,255,.13);}
+.fly-island progressbar trough,.fly-island progressbar progress {min-height:4px;border:0;}
+.fly-center .tile {background:rgba(64,64,67,.85);}
+.fly-center button {padding:5px;}
+.fly-center button label {font:600 14px Inter;}
+.fly-center .tile button label.sub {font:500 13px Inter;color:#b9b9bb;}
+.gate.overview .workspaces {background:rgba(255,255,255,.15);}
+.gate.overview button {background:transparent;box-shadow:none;border:none;font:600 17px Inter;}
+.gate.overview button.current,.gate.overview button:hover {background:rgba(255,255,255,.2);}
+.gate.overview button.overview-image {padding:2px;border-radius:3px;}
+.gate.overview button.overview-image:hover {box-shadow:inset 0 0 0 3px #0a84ff;}
 
 /* Keep document pixels and terminal text opaque. Frost only their chrome. */
 .gate .content-glass viewport, .gate .content-glass scrolledwindow,

@@ -1,6 +1,5 @@
 """GTK title strip and in-memory Genie animation for Bız OS application windows."""
 import json
-import os
 from pathlib import Path
 import cairo
 import ctypes
@@ -86,6 +85,16 @@ class Genie(Gtk.Window):
 def target_for(app):
     screen = app.get_screen()
     width = screen.get_width()
+    from backdrop import connection
+    from Xlib import Xatom
+    d = connection()
+    if d:
+        win = d.create_resource_object("window",app.get_window().get_xid())
+        prop = win.get_full_property(d.intern_atom("_NET_WM_ICON_GEOMETRY"),Xatom.CARDINAL)
+        if prop and len(prop.value)==4:
+            x,y,t,_ = prop.value
+            if x<width and y<screen.get_height() and 0<t<160:
+                return x,y,t
     from pins import PATH,DEFAULTS
     try:
         order = json.loads(PATH.read_text())
@@ -105,7 +114,7 @@ def target_for(app):
 def enabled(app):
     screen = app.get_screen()
     return (screen.is_composited() and screen.get_rgba_visual() and
-            load("dock-options").get("genie",True))
+            load("dock-options").get("genie",True) and not load("general").get("reduce"))
 
 
 def animate(app,reverse):
@@ -185,8 +194,18 @@ def motion(app):
                 cancel(app)
         return False
 
-    if os.environ.pop("BIZ_DOCK_OPEN",None)=="1":
-        app.connect("realize",begin)
+    # Launchpad, shortcuts, file associations and the Dock share the same map path.
+    def register(*_):
+        from backdrop import connection
+        from Xlib import Xatom
+        d = connection()
+        if d:
+            app.get_display().sync()
+            win = d.create_resource_object("window",app.get_window().get_xid())
+            win.change_property(d.intern_atom("_BIZ_NATIVE_GENIE"),Xatom.CARDINAL,32,[1])
+            d.sync()
+        begin()
+    app.connect("realize",register)
     app.connect("window-state-event",changed)
     app.connect("destroy",lambda *_:cancel(app))
 

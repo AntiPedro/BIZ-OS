@@ -1,5 +1,16 @@
 # Bız OS Linux Live • Golden Gate
 
+Üst çubuğun ortasındaki Dinamik Ada, yerel mpv oturumunun oynatma ve
+on saniye atlama denetimlerini açar. Super+X Denetim Merkezi'ni açar.
+Ayarlar → Denetim Merkezi üzerinden gösterge ve saat tercihleri değişir.
+Ekran Süresi varsayılan olarak kapalıdır. Açıldığında sadece bu oturumun
+ön plan uygulama sürelerini tutar. Windows hesapları ve aygıtları okunmaz.
+
+Dock, Openbox tarafından yönetilen normal uygulama pencerelerini izler.
+XComposite ile tutulan son kare, küçültme ve geri yükleme arasında aynı
+Rust eğrisinde çizilir. Görev listesinden gizlenen pencereler, iletişim
+kutuları ve 3,2 milyon pikselden büyük yüzeyler bu geçişi kullanmaz.
+
 ## Desktop 3.0
 
 Saat düğmesi veya Super+B ile konuk bildirimleri ve takvim açılır.

@@ -78,7 +78,8 @@ def controls(panel, change_wallpaper):
     preview.jobs = set()
     from viewers import cancel
     preview.connect("destroy",cancel)
-    decode(preview,image,ROOT/(file if file=="baker-beach.jpg" else "strait.png"),272)
+    allowed = ("baker-beach.jpg",str(PREF.parent/"biz-photo.jpg"))
+    decode(preview,image,ROOT/(file if file in allowed else "strait.png"),272)
     preview.add(image)
     preview.connect("clicked",lambda _: change_wallpaper())
     glass.add(preview)

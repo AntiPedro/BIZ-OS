@@ -57,7 +57,7 @@ def thumbnail(window,width,height):
 
 
 @lru_cache(maxsize=1)
-def wallpaper(path, size):
+def wallpaper(path, size, revision=0):
     raw = path.parent/"previews"/(path.name+".ppm")
     if size==(1920,1080) and raw.is_file():
         with Image.open(raw) as cached:

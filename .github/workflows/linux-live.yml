@@ -52,7 +52,7 @@ jobs:
             cp glass.so /usr/share/biz/libglass.so
             mkdir -p /root/.config/gtk-3.0
             cp linux-live/style.css /root/.config/gtk-3.0/gtk.css
-            timeout 85 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 /usr/share/biz/drag_check.py
+            timeout 130 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 /usr/share/biz/drag_check.py
           '
           cp build/frames/*.png build/live/
       - name: Build live guest and run GTK integration checks
@@ -68,7 +68,7 @@ jobs:
           mkdir -p ui
           cp glass.so ui/libglass.so
           cp -r layout.json GoldenGate Clisse ui/
-          cp linux-live/{activation,appearance,apps,content,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,services,panels,shell,utilities,viewers,widgets,windows}.py linux-live/style.css linux-live/browser-check.html ui/
+          cp linux-live/{activation,appearance,apps,content,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,preferences,services,panels,shell,transitions,utilities,viewers,widgets,windows}.py linux-live/style.css linux-live/browser-check.html ui/
           tar -czf desktop-3.0.tar.gz -C ui .
       - name: Verify DNS and HTTPS in a separate QEMU user-network guest
         run: |

@@ -143,6 +143,7 @@ class Dock(Gtk.Window):
         self.last_frame = None
         self.pointer_y = 0
         self.indicators = set()
+        self.clients = {}
         self.frame_times = []
         self.set_default_size(self.width, self.height)
         self.move((screen.get_width()-self.width)//2, screen.get_height()-self.height)
@@ -166,6 +167,7 @@ class Dock(Gtk.Window):
         self.watcher = Gio.File.new_for_path(str(pins.path)).monitor_file(Gio.FileMonitorFlags.NONE,None)
         self.watcher.connect("changed",self.changed)
         self.shape = None
+
         self.tip = Motion(0)
         self.tip_layout = None
         self.tip_id = None
@@ -191,6 +193,8 @@ class Dock(Gtk.Window):
         for signal in ("window-opened", "window-closed", "active-window-changed"):
             shell.screen.connect(signal, self.refresh_windows)
         self.refresh_windows()
+        from transitions import Observer
+        self.observer = Observer(self,shell.screen)
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK |
                         Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
         self.connect("motion-notify-event", self.motion)
@@ -200,6 +204,14 @@ class Dock(Gtk.Window):
         self.connect("grab-broken-event", self.cancel_press)
         self.connect("draw", self.paint)
         self.reset_drag = None
+
+    def targets(self):
+        # Export actual positions, including unpinned apps and open documents.
+        y = self.get_screen().get_height()-self.margin-self.bottom-self.tile
+        for i in self.indicators:
+            if i in self.centers:
+                for win in self.running(i):
+                    win.set_icon_geometry(round(self.centers[i]-self.tile/2),y,self.tile,self.tile)
 
     def relayout(self,ids):
         default = min(64,max(layout["STEP"],self.width//40))
@@ -220,6 +232,7 @@ class Dock(Gtk.Window):
             self.pinned = pins.read()
             self.order = self.visible()
             self.relayout(self.order)
+            self.targets()
             self.animate()
 
     def visible(self):
@@ -229,6 +242,7 @@ class Dock(Gtk.Window):
     def visibility(self,*_):
         self.opts = load("dock-options")
         self.relayout(self.display)
+        self.targets()
         self.mode = self.opts.get("hide",1 if AUTO.exists() else 2)
         self.autohide = bool(self.mode)
         if self.get_realized():
@@ -312,13 +326,36 @@ class Dock(Gtk.Window):
     def refresh_windows(self, *_):
         self.texture.invalidate()
         current = shell.windows()
-        self.indicators = {i for i in range(len(apps)) if self.running(i, current)}
+        self.indicators = {i for i in range(app_count) if self.running(i,current)}
+        # A session-only slot per unmatched window. Never persist the title
+        # or use it as a path/command. Recycle slots after the client exits.
+        unknown = [w for w in current if w.get_window_type()==shell.Wnck.WindowType.NORMAL
+                   and not any(self.running(i,[w]) for i in self.indicators)]
+        for i,w in list(self.clients.items()):
+            if w not in unknown:
+                del self.clients[i]
+                apps[i] = ("live:","",[])
+                images[i] = images[1]
+                icon.cache_clear()
+                sprite.cache_clear()
+        for w in unknown[:24]:
+            if w in self.clients.values():
+                continue
+            i = next((j for j,a in enumerate(apps) if a[0]=="live:" and j not in self.clients),len(apps))
+            if i==len(apps):
+                apps.append(None)
+                images.append(None)
+            self.clients[i] = w
+            apps[i] = ("live:",(w.get_class_group_name() or "Uygulama")[:36],[])
+            images[i] = w.get_icon() or artwork("application-x-executable")
+        self.indicators.update(self.clients)
         for i in self.indicators:
             self.pending.pop(i,None)
         if self.drag is None and self.external is None and self.visible()!=self.order:
             self.order = self.visible()
             self.relayout(self.order)
             self.animate()
+        self.targets()
         self.queue_draw()
 
     def animate(self):
@@ -332,7 +369,7 @@ class Dock(Gtk.Window):
             self.add_tick_callback(self.frame)
 
     def motion(self, _, event):
-        if self.pressed is not None and self.pressed not in pins.fixed and not self.opts.get("lock"):
+        if self.pressed is not None and self.pressed not in pins.fixed and self.pressed not in self.clients and not self.opts.get("lock"):
             # X11 may deliver a coalesced pointer move after a lost grab.
             # Without a held button this is a hover, never a drag.
             if not event.state & Gdk.ModifierType.BUTTON1_MASK:
@@ -409,6 +446,9 @@ class Dock(Gtk.Window):
         self.animate()
 
     def running(self, i, current=None):
+        if i in self.clients:
+            win = self.clients[i]
+            return [win] if current is None or win in current else []
         if current is None:
             current = shell.windows()
         _, label, args = apps[i]
@@ -421,6 +461,14 @@ class Dock(Gtk.Window):
         return [w for w in current if args[0].split("-esr")[0] in (w.get_class_group_name() or "").lower()]
 
     def activate_icon(self, i):
+        if apps[i][0]=="live:":
+            win = self.clients.get(i)
+            if win:
+                if win.is_active() and self.opts.get("toggle"):
+                    shell.minimize(win)
+                else:
+                    shell.show(win)
+            return
         if i>=app_count:
             path = Path(apps[i][0][5:])
             def execute():
@@ -445,8 +493,7 @@ class Dock(Gtk.Window):
             if process.poll() is None and now-started < 12:
                 return
         args = apps[i][2]
-        env = dict(os.environ,BIZ_DOCK_OPEN="1") if args[0] in ("python3","/usr/local/bin/biz-terminal") else None
-        self.pending[i] = subprocess.Popen(args,env=env),now
+        self.pending[i] = subprocess.Popen(args),now
         if self.opts.get("bounce",True):
             self.bounce[i] = now
         self.animate()
@@ -470,6 +517,8 @@ class Dock(Gtk.Window):
                         choices = [(apps[j][1],lambda idx=i,k=apps[j][0]:self.replace_icon(idx,k))
                                    for j in defaults if j!=i]
                         actions += [("Simgeyi Değiştir",choices+[None,("Özgün Simge",lambda idx=i:self.replace_icon(idx,None))])]
+                    if i in self.clients:
+                        return menus.popup(self,event,actions)
                     if i not in self.pinned:
                         actions += [None,("Dock’ta Tut",lambda index=i:pins.change(index,True))]
                     elif i not in pins.fixed:

@@ -161,9 +161,23 @@ Gtk.main()
         for widget in (action,toggle,slider):
             box.add(widget)
         controls(probe)
+        def external(direction):
+            return subprocess.run(["xdotool","search","--onlyvisible","--name","^Biz Genie "+direction+"$"],
+                                  stdout=subprocess.DEVNULL).returncode==0
         probe.show_all()
         probe.present()
-        pump(.6)
+        intermediate("external-open",lambda:external("Restore"))
+        pump(.85)
+        probe.iconify()
+        intermediate("external-minimize",lambda:external("Minimize"))
+        pump(.85)
+        assert probe.get_window().get_state() & Gdk.WindowState.ICONIFIED
+        probe.deiconify()
+        probe.present()
+        intermediate("external-restore",lambda:external("Restore"))
+        pump(.85)
+        assert not external("Restore") and not probe.get_window().get_state() & Gdk.WindowState.ICONIFIED
+        print("External X11 open, minimize and restore passed",flush=True)
         def drive(*args):
             subprocess.run(["xdotool",*map(str,args)],check=True)
             pump(.22)
@@ -204,7 +218,7 @@ Gtk.main()
         assert toggle._contact.lens is None and slider._contact.lens is None
         print("Clisse pointer, keyboard, toggle, slider, menu binding and cleanup passed",flush=True)
 
-        for mode in ("notes","center","search"):
+        for mode in ("notes","center","island","search"):
             popup = Flyout(mode)
             popup.show_all()
             popup.present()
@@ -230,7 +244,6 @@ Gtk.main()
                 pump(.45)
                 assert not popup.live
                 print("Notification slide in and out passed",flush=True)
-        os.environ["BIZ_DOCK_OPEN"] = "1"
         prefs = App("settings")
         prefs.show_all()
         def expanding():
@@ -258,6 +271,19 @@ Gtk.main()
         print("Flyouts, local search and Dock preferences mapped",flush=True)
         prefs.maximize()
         pump(1.2)
+        import content
+        assert len(content.PAGES)>=25
+        for name,_ in content.PAGES:
+            prefs.request(name)
+            assert prefs.heading.get_text()==name and prefs.pages[name].get_style_context().has_class("chosen"),name
+            if name in ("Genel","Denetim Merkezi","Masaüstü ve Dock","Hesabım"):
+                pump(.48)
+                fn = {"Genel":"general","Denetim Merkezi":"modules","Masaüstü ve Dock":"dock","Hesabım":"account"}[name]
+                Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,1920,1080).savev(
+                    "/frames/x11-settings-"+fn+".png","png",[],[])
+        print("Settings categories passed",len(content.PAGES),flush=True)
+        prefs.request("Masaüstü ve Dock")
+        pump(.6)
         def find_light(widget):
             if widget.get_name()=="light-minimize":
                 return widget

@@ -66,12 +66,16 @@ def matches(query):
         return []
     results = [(title,"Uygulama",lambda m=mode:docs.launch(m)) for mode,title in NAMES.items() if q in fold(title)]
     import content
-    conversion = content.query(1,query)
+    from operations import load
+    prefs = load("general")
+    conversion = content.query(1,query) if prefs.get("search-units",True) else ""
     if conversion:
         results.insert(0,(conversion,"Sonucu Kopyala",lambda:content.copy(conversion)))
-    for _,page,field in content.find(query)[:6]:
+    for _,page,field in (content.find(query)[:6] if prefs.get("search-prefs",True) else []):
         path = page+("›"+field if field else "")
         results.append((field or page,"Ayarlar · "+page,lambda n=path:docs.launch("settings",n)))
+    if not prefs.get("search-files",True):
+        return results
     count = 0
     for root,dirs,files in os.walk(docs.HOME):
         dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(root)/d).is_symlink()]
@@ -124,14 +128,15 @@ class Flyout(Gtk.Window):
         self.set_keep_above(True)
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         s = self.get_screen()
-        self.width = min(s.get_width()-36,{"search":900,"center":px(2),"notes":px(5)+20}[mode])
-        self.move((s.get_width()-self.width)//2 if mode=="search" else s.get_width()-self.width-16,
-                  max(48,s.get_height()//6) if mode=="search" else 40)
+        self.width = min(s.get_width()-36,{"search":900,"center":px(2),"notes":px(5)+20,"island":375}[mode])
+        self.move((s.get_width()-self.width)//2 if mode in ("search","island") else s.get_width()-self.width-16,
+                  max(48,s.get_height()//6) if mode=="search" else 1 if mode=="island" else 40)
         self.set_size_request(self.width,-1)
         self.set_app_paintable(True)
         if s.get_rgba_visual():
             self.set_visual(s.get_rgba_visual())
         self.get_style_context().add_class("fly")
+        self.get_style_context().add_class("fly-"+mode)
         self.inner = box(12)
         self.inner.set_border_width(12)
         self.add(self.inner)
@@ -333,14 +338,102 @@ class Flyout(Gtk.Window):
         tools.add(self.action("","preferences-system-symbolic",lambda:docs.launch("settings","Bildirimler")))
         self.inner.add(tools)
 
+    def media(self,expanded=False):
+        from viewers import playback
+        row = box(6)
+        if not expanded:
+            row.get_style_context().add_class("tile")
+        header = Gtk.Box(spacing=12)
+        header.add(self.action("","audio-x-generic-symbolic",lambda:docs.launch("media")))
+        title = label("Çalmıyor" if expanded else "Müzik","strong")
+        title.set_max_width_chars(24 if expanded else 14)
+        header.pack_start(title,True,True,0)
+        row.add(header)
+        bar = Gtk.ProgressBar()
+        actions = Gtk.Box(spacing=14,halign=Gtk.Align.CENTER) if expanded else header
+        if expanded:
+            row.add(bar)
+            row.add(actions)
+        buttons = {}
+        def show(data):
+            name,paused,progress = data or (None,None,None)
+            title.set_text(name or ("Çalmıyor" if expanded else "Müzik"))
+            bar.set_fraction(max(0.,min(1.,(progress or 0)/100)))
+            buttons["play"].set_label("Ⅱ" if paused is False else "▶")
+            for key,b in buttons.items():
+                b.set_sensitive(key=="play" or bool(data))
+        def update(action=None):
+            def finish(data):
+                show(data)
+                if not data and action=="play":
+                    self.destroy()
+                    docs.launch("media")
+            self.work(lambda:playback(action),finish)
+            return True
+        for k,mark,tip in (("back","◀◀","10 saniye geri"),("play","▶","Oynat / Duraklat"),("next","▶▶","10 saniye ileri")):
+            if not expanded and k=="back":
+                continue
+            b = Gtk.Button(label=mark)
+            b.set_tooltip_text(tip)
+            b.connect("clicked",lambda _,key=k:update(key))
+            actions.add(b)
+            buttons[k] = b
+        if expanded:
+            actions.add(self.action("","audio-volume-high-symbolic",lambda:docs.launch("settings","Ses")))
+        self.inner.add(row)
+        update()
+        self.timer = GLib.timeout_add_seconds(1,update)
+
+    def island(self):
+        self.inner.set_spacing(6)
+        self.inner.set_border_width(10)
+        tabs = Gtk.Box(spacing=5)
+        self.inner.add(tabs)
+        for icon,title,mode in (("audio-x-generic","Müzik","media"),("alarm","Saat","clock"),
+                                ("folder","Dosyalar","files"),("utilities-system-monitor","Görevler","monitor"),
+                                ("preferences-system","Dinamik Ada","settings")):
+            def launch(key=mode):
+                if key=="settings":
+                    docs.launch(key,"Dinamik Ada")
+                else:
+                    docs.launch(key)
+            b = self.action("",icon+"-symbolic",launch)
+            b.set_tooltip_text(title)
+            if mode=="settings":
+                tabs.pack_end(b,False,False,0)
+            else:
+                tabs.add(b)
+        self.media(True)
+
     def center(self):
         def settings(name):
             return lambda:docs.launch("settings",name)
         grid = Gtk.Box(spacing=12,homogeneous=True)
         left = card()
         left.set_size_request(-1,px(13))
-        for name,icon,page in (("Ağ","network-wired-symbolic","Ağ"),("Klavye","input-keyboard-symbolic","Klavye"),("Bildirimler","preferences-system-notifications-symbolic","Bildirimler")):
-            left.add(self.action(name,icon,settings(page)))
+        for name,icon in (("Ağ","network-wired"),("Bluetooth","bluetooth"),("Bildirimler","preferences-system-notifications")):
+            b = self.action("",None,settings(name))
+            if b.get_child():
+                b.remove(b.get_child())
+            item = Gtk.Box(spacing=8)
+            from preferences import badge
+            item.add(badge(icon,0x0a84ff,34))
+            words = box(0)
+            words.add(label(name,"strong"))
+            info = label("","sub")
+            info.set_max_width_chars(13)
+            words.add(info)
+            item.add(words)
+            b.add(item)
+            if name=="Ağ":
+                devices = [p.name for p in Path("/sys/class/net").glob("*") if p.name!="lo" and (p/"operstate").read_text().strip()=="up"]
+                info.set_text(", ".join(devices) or "Çevrimdışı")
+            elif name=="Bluetooth":
+                info.set_text("Aygıt var" if any(Path("/sys/class/bluetooth").glob("hci*")) else "Aygıt yok")
+            else:
+                self.work(lambda:output("dunstctl","is-paused"),lambda value:info.set_text(
+                    {"false":"Açık","true":"Kapalı"}.get(value,"—")))
+            left.pack_start(b,True,True,0)
         grid.add(left)
         right = box(12)
         focus = Gtk.ToggleButton(label="Odak")
@@ -353,8 +446,13 @@ class Flyout(Gtk.Window):
                 focus.set_sensitive(True)
         self.work(lambda:output("dunstctl","is-paused"),init)
         right.add(focus)
-        right.add(self.action("Pencereler","view-grid-symbolic",lambda:run("python3",docs.ROOT/"shell.py","--overview")))
-        right.add(self.action("Ekranlar","video-display-symbolic",lambda:run("arandr")))
+        pair = Gtk.Box(spacing=10,homogeneous=True)
+        for title,icon,action in (("Pencereler","view-grid-symbolic",lambda:run("python3",docs.ROOT/"shell.py","--overview")),
+                                  ("Ekranlar","video-display-symbolic",settings("Ekranlar"))):
+            b = self.action(title,icon,action)
+            b.set_image_position(Gtk.PositionType.TOP)
+            pair.add(b)
+        right.pack_start(pair,True,True,0)
         grid.add(right)
         self.inner.add(grid)
         def slider(title,lo,hi,read,write):
@@ -395,10 +493,13 @@ class Flyout(Gtk.Window):
             if output("pactl","get-default-sink")!="auto_null":
                 return int(re.search(r"(\d+)%",output("pactl","get-sink-volume","@DEFAULT_SINK@"))[1])
         slider("Ses",0,100,volume,lambda v:run("pactl","set-sink-volume","@DEFAULT_SINK@",str(v)+"%"))
-        self.inner.add(self.action("Medya","audio-x-generic-symbolic",lambda:docs.launch("media")))
+        self.media()
         tools = Gtk.Box(spacing=10)
-        tools.add(self.action("Ayarlar","preferences-system-symbolic",settings("Genel")))
-        tools.add(self.action("Ekran görüntüsü","camera-photo-symbolic",lambda:run("scrot","-d","1",docs.HOME/"Bız-%Y%m%d-%H%M%S.png")))
+        tools.add(self.action("","preferences-system-symbolic",settings("Genel")))
+        tools.add(self.action("","camera-photo-symbolic",lambda:run("scrot","-d","1",docs.HOME/"Bız-%Y%m%d-%H%M%S.png")))
+        for b,title in zip(tools.get_children(),("Ayarlar","Ekran görüntüsü")):
+            b.set_tooltip_text(title)
+            b.set_size_request(48,48)
         self.inner.add(tools)
 
     def search(self):

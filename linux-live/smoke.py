@@ -233,14 +233,17 @@ try:
     pointer(w//2,h//2)
     print("Desktop click, drag, multiple selection and menus passed",flush=True)
 
-    for combo,name,area in [
+    panels = [
         ("meta_l-b","notifications",(w-405,65,w-100,340)),
         ("meta_l-x","control-center",(w-364,68,w-70,462)),
-        ("meta_l-s","spotlight",(w//2-300,205,w//2+300,240))]:
+        ("meta_l-s","spotlight",(w//2-300,205,w//2+300,240))]
+    if w>=1600:
+        panels.insert(1,(None,"island",(w//2-158,45,w//2+158,132)))
+    for combo,name,area in panels:
         if name=="notifications":
             click(w-58,layout["BAR"]//2)
         else:
-            if name=="control-center" and w>=1600:
+            if name=="island":
                 click(w//2,layout["BAR"]//2)
             else:
                 key(combo)

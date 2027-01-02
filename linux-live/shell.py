@@ -69,6 +69,7 @@ def overview():
     from gi.repository import GdkX11
     candidates = list(reversed(windows()))
     panel = Gtk.Window(title="Pencereler")
+    panel.set_skip_taskbar_hint(True)
     panel.set_position(Gtk.WindowPosition.CENTER)
     panel.get_style_context().add_class("gate")
     panel.set_decorated(False)
@@ -83,17 +84,28 @@ def overview():
     panel.mode = "overview"
     panel.surface = Panels(panel,(box,1,16))
     controls(panel)
-    spaces = Gtk.Box(spacing=10)
-    box.put(spaces,24,25)
-    close = Gtk.Button(label="Pencereler   ×")
+    panel.get_style_context().add_class("overview")
+    width,height = panel.get_screen().get_width(),panel.get_screen().get_height()
+    ribbon = Gtk.Box()
+    ribbon.get_style_context().add_class("workspaces")
+    ribbon.set_size_request(width,62)
+    box.put(ribbon,0,0)
+    spaces = Gtk.Box(spacing=10,valign=Gtk.Align.CENTER)
+    ribbon.set_center_widget(spaces)
+    close = Gtk.Button(label="×")
     close.connect("clicked",lambda *_: panel.destroy())
-    spaces.add(close)
+    ribbon.pack_start(close,False,False,12)
+    add = Gtk.Button(label="+")
+    add.set_tooltip_text("Masaüstü ekle")
+    add.connect("clicked",lambda *_:(screen.change_workspace_count(screen.get_workspace_count()+1),panel.destroy()))
+    ribbon.pack_end(add,False,False,12)
     for space in screen.get_workspaces():
         button = Gtk.Button(label="Masaüstü "+str(space.get_number()+1))
+        if space==screen.get_active_workspace():
+            button.get_style_context().add_class("current")
         button.connect("clicked", lambda _, ws=space: (ws.activate(Gtk.get_current_event_time()), panel.destroy()))
         spaces.add(button)
     table = json.loads((ROOT/"layout.json").read_text())["OVERVIEW"]
-    width,height = panel.get_screen().get_width(),panel.get_screen().get_height()
     pages = Gtk.Stack()
     from backdrop import thumbnail
     previews = []
@@ -115,14 +127,13 @@ def overview():
             bw,bh = int(bw*width/1920),int(bh*(height-80)/972)
             button = Gtk.Button()
             button.set_size_request(bw,bh)
-            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
+            button.get_style_context().add_class("overview-image")
+            button.set_tooltip_text(w.get_name())
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             button.add(content)
             image = Gtk.Image.new_from_pixbuf(w.get_icon())
-            previews.append((w,image,max(32,bw-40),max(32,bh-55)))
+            previews.append((w,image,max(32,bw-8),max(32,bh-8)))
             content.pack_start(image,True,True,0)
-            caption = Gtk.Label(label=w.get_name())
-            caption.set_ellipsize(Pango.EllipsizeMode.END)
-            content.add(caption)
             button.connect("clicked", lambda _, target=w: (show(target), panel.destroy()))
             def actions(widget,event,target=w):
                 if event.button!=3:
@@ -261,7 +272,9 @@ class Bar(Gtk.Window):
         self.net = control("Ağ durumu","network","network-offline-symbolic")
         self.keyboard = control("Klavye düzeni","keyboard")
         self.keyboard.set_name("language")
-        control("Spotlight","search","search")
+        self.search = control("Spotlight","search","search")
+        self.stats = control("Sistem Kullanımı","stats")
+        self.stats.set_no_show_all(True)
         control("Denetim Merkezi","center","switches")
         self.clock = control("Bildirim Merkezi","notes")
         screen.connect("active-window-changed", self.changed)
@@ -271,22 +284,44 @@ class Bar(Gtk.Window):
         GLib.timeout_add_seconds(1, self.tick)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("button-press-event",self.press)
+        self.hover_timer = None
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK|Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("motion-notify-event",self.hover)
+        self.connect("leave-notify-event",lambda *_:self.hover(None,None))
+
+    def hover(self,_,event):
+        x = self.island()
+        inside = (event and self.auto_island and x is not None and x<=event.x<x+self.island_width)
+        def expand():
+            self.hover_timer = None
+            if not self.panel:
+                self.fly("island")
+            return False
+        if inside and not self.hover_timer and not self.panel:
+            self.hover_timer = GLib.timeout_add(350,expand)
+        elif not inside and self.hover_timer:
+            GLib.source_remove(self.hover_timer)
+            self.hover_timer = None
+        return False
 
     def island(self):
         # Keep a gap on both sides even with a long active application name.
         left,right = self.left.get_allocation(),self.right.get_allocation()
-        x = (self.get_allocated_width()-160)//2
-        if left.x+left.width+20<=x and x+180<=right.x:
+        x = (self.get_allocated_width()-self.island_width)//2
+        if self.island_width and left.x+left.width+20<=x and x+self.island_width+20<=right.x:
             return x
 
     def press(self,_,event):
         x = self.island()
-        if event.button==1 and x is not None and x<=event.x<x+160:
-            self.fly("center")
+        if event.button==1 and x is not None and x<=event.x<x+self.island_width:
+            self.fly("island")
             return True
         return menus.popup(self,event,self.view_menu()) if event.button==3 else False
 
     def fly(self,mode):
+        if mode=="stats":
+            docs.launch("monitor")
+            return
         if mode in ("keyboard","network"):
             docs.launch("settings","Klavye" if mode=="keyboard" else "Ağ")
             return
@@ -308,11 +343,11 @@ class Bar(Gtk.Window):
         x = self.island()
         if x is not None:
             cr.save()
-            rounded(cr,x,1,160,HEIGHT-2,(HEIGHT-2)/2)
+            rounded(cr,x,1,self.island_width,HEIGHT-2,(HEIGHT-2)/2)
             cr.set_source_rgb(0,0,0)
             cr.fill()
             if self.offline:
-                cr.arc(x+144,HEIGHT/2,4,0,math.tau)
+                cr.arc(x+self.island_width-16,HEIGHT/2,4,0,math.tau)
                 cr.set_source_rgb(1,.65,0)
                 cr.fill()
             cr.restore()
@@ -418,12 +453,39 @@ class Bar(Gtk.Window):
         now = datetime.datetime.now()
         from operations import load
         prefs = load("general")
+        self.island_width = prefs.get("island-width",160) if prefs.get("island",True) else 0
+        self.auto_island = prefs.get("hover-island",False)
+        for key,widget in (("focus",self.focus),("keyboard",self.keyboard),("network",self.net),("search",self.search)):
+            widget.set_visible(prefs.get("bar-"+key,True))
+        self.queue_draw()
+        if prefs.get("usage") and self.active and not self.active.is_minimized():
+            from operations import save
+            from apps import NAMES
+            title = (self.active.get_name() or "").removeprefix("Bız OS · ")
+            key = title if title in NAMES.values() else (self.active.get_class_group_name() or "Diğer")[:28]
+            counts = load("usage")
+            counts[key] = counts.get(key,0)+1
+            save("usage",counts)
+        show_stats = prefs.get("cpu") or prefs.get("ram")
+        self.stats.set_visible(bool(show_stats))
+        if show_stats:
+            from organizer import Resources
+            if not hasattr(self,"counters"):
+                self.counters = Resources()
+            cpu,total,free,_ = self.counters.sample()
+            values = []
+            if prefs.get("cpu"):
+                values.append(f"CPU %{cpu or 0}")
+            if prefs.get("ram"):
+                values.append(f"RAM %{round((total-free)*100/total)}")
+            self.stats.set_label("  ".join(values))
+            self.stats.get_child().show()
         fmt = "%H:%M" if prefs.get("clock24",True) else "%I:%M"
         if prefs.get("seconds"):
             fmt += ":%S"
         if not prefs.get("clock24",True):
             fmt += " %p"
-        self.clock.set_label(f"{now.day} "+now.strftime("%b %a  "+fmt))
+        self.clock.set_label(now.strftime((f"{now.day} %b %a  " if prefs.get("date",True) else "")+fmt))
         # Do not query devices on each second tick.
         if getattr(self,"last_check",0)>GLib.get_monotonic_time():
             return True
@@ -491,7 +553,7 @@ class Bar(Gtk.Window):
 
 if __name__ == "__main__":
     import activation
-    if len(sys.argv)>1 and sys.argv[1] in ("search","notes","center"):
+    if len(sys.argv)>1 and sys.argv[1] in ("search","notes","center","island"):
         activation.notify("menubar",sys.argv[1])
         sys.exit()
     endpoint = activation.claim("overview" if "--overview" in sys.argv else "menubar")
@@ -499,7 +561,7 @@ if __name__ == "__main__":
     if "--overview" in sys.argv:
         activation.listen(endpoint,window)
     else:
-        activation.listen(endpoint,window,lambda mode:window.fly(mode) if mode in ("search","notes","center") else None,False)
+        activation.listen(endpoint,window,lambda mode:window.fly(mode) if mode in ("search","notes","center","island") else None,False)
         from desktop import Desktop
         window.desk = Desktop(window)
         window.desk.show_all()

@@ -30,14 +30,41 @@ def copy(text):
 
 
 # Paths mirror the rows actually handled in this guest.
-PAGES = [
-    ("Ağ","network-wired"), ("Genel","preferences-system"),
-    ("Görünüm","preferences-desktop-theme"), ("Masaüstü ve Dock","preferences-desktop"),
-    ("Ekranlar","video-display"), ("Denetim Merkezi","preferences-system-symbolic"),
-    ("Widget’lar","view-grid-symbolic"), ("Duvar kâğıdı","preferences-desktop-wallpaper"),
-    ("Bildirimler","preferences-system-notifications"), ("Ses","audio-volume-high"),
-    ("Klavye","input-keyboard"), ("Oturum","system-lock-screen"), ("Sistem","computer")
-]
+def categories():
+    labels = {
+        "conta":("Hesabım","avatar-default"), "wifi":("Wi-Fi","network-wireless"),
+        "bluetooth":("Bluetooth","bluetooth"), "rede":("Ağ","network-wired"),
+        "energia":("Pil","battery-full"), "geral":("Genel","preferences-system"),
+        "acessibilidade":("Erişilebilirlik","preferences-desktop-accessibility"),
+        "aparencia":("Görünüm","preferences-desktop-theme"), "dock":("Masaüstü ve Dock","view-restore"),
+        "telas":("Ekranlar","video-display"), "central":("Denetim Merkezi","preferences-system"),
+        "ilha":("Dinamik Ada","view-fullscreen"), "spotlight":("Spotlight","system-search"),
+        "fundo":("Duvar kâğıdı","image-x-generic"), "protetor":("Ekran Koruyucu","video-display"),
+        "notificacoes":("Bildirimler","preferences-system-notifications"), "som":("Ses","audio-volume-high"),
+        "foco":("Odak","weather-clear-night"), "tempo":("Ekran Süresi","alarm"),
+        "bloqueio":("Kilitli Ekran","system-lock-screen"), "privacidade":("Gizlilik ve Güvenlik","security-high"),
+        "senha":("Parola","dialog-password"), "usuarios":("Kullanıcılar ve Gruplar","system-users"),
+        "teclado":("Klavye","input-keyboard"), "mouse":("Fare","input-mouse"),
+    }
+    lib.category.argtypes = [c.c_size_t,c.c_void_p,c.c_size_t]
+    lib.category.restype = c.c_uint32
+    buf = c.create_string_buffer(64)
+    rows = {}
+    for i in range(100):
+        value = lib.category(i,buf,len(buf))
+        if not value:
+            break
+        key = buf.value.decode()
+        if key in labels:
+            name,icon = labels[key]
+            rows[name] = (icon,value>>24,value & 0xffffff)
+    rows.update({"Widget’lar":("view-grid",6,0x0a84ff),"Oturum":("system-lock-screen",6,0x636366),
+                 "Sistem":("computer",6,0x8e8e93)})
+    return rows
+
+
+STYLES = categories()
+PAGES = [(n,v[0]) for n,v in STYLES.items()]
 FIELDS = {
     "Genel": ["Hakkında","Yazılım Güncelleme","Bu Sürümdeki Yenilikler","Depolama",
               "Uygulamalar","Giriş Öğeleri","Tek tek ayarlarda ara","Dil ve Bölge",
@@ -46,7 +73,12 @@ FIELDS = {
         "Dock gizliyken çubuk göster","Cin efektiyle küçült","Simgesine tıklayınca uygulamayı gizle",
         "Dock simgelerini kilitle","Uygulamaları açarken canlandır"],
     "Ekranlar": ["Çözünürlük ve yerleşim"],
-    "Denetim Merkezi": ["Spotlight","Bildirim Merkezi"],
+    "Denetim Merkezi": ["Spotlight","Bildirim Merkezi","CPU","Bellek","Saniyeleri göster"],
+    "Dinamik Ada": ["Ada boyutu","Üzerine gelince aç"],
+    "Spotlight": ["Birimleri dönüştür","Dosyalar ve klasörler"],
+    "Erişilebilirlik": ["Hareketi azalt","Metin ve tema"],
+    "Kilitli Ekran": ["Ekranı kilitle"],
+    "Ekran Süresi": ["Uygulama kullanımını ölç"],
     "Görünüm": ["Vurgu rengi","Pencere camı yoğunluğu","Tema ve yazı tipi"],
     "Ağ": ["İnterneti Denetle","Firefox’u Aç","Durumu Yenile"],
     "Oturum": ["Tercihleri Dışa Aktar"],

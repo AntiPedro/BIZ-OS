@@ -132,6 +132,29 @@ def make_term(colors,new,close):
     return term
 
 
+def media_socket():
+    return Path(GLib.get_user_runtime_dir())/"biz-mpv.sock"
+
+
+def playback(action=None):
+    """Commands for the embedded, local mpv session only."""
+    import json, socket
+    commands = {"back":["seek",-10],"play":["cycle","pause"],"next":["seek",10]}
+    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as sock:
+        sock.settimeout(.35)
+        sock.connect(str(media_socket()))
+        with sock.makefile("rb") as stream:
+            def request(cmd):
+                sock.sendall(json.dumps({"command":cmd}).encode()+b"\n")
+                for _ in range(12):
+                    reply = json.loads(stream.readline(65536))
+                    if "error" in reply:
+                        return reply.get("data")
+            if action:
+                request(commands[action])
+            return [request(["get_property",key]) for key in ("media-title","pause","percent-pos")]
+
+
 def player(app,button):
     from gi.repository import GdkX11
     area = Gtk.DrawingArea()
@@ -147,7 +170,7 @@ def player(app,button):
         stop()
         app.status.set_text(Path(path).name)
         current = subprocess.Popen(["mpv","--no-config","--no-ytdl","--force-window=yes",
-            "--vo=x11","--wid="+str(area.get_window().get_xid()),"--",path])
+            "--input-ipc-server="+str(media_socket()),"--vo=x11","--wid="+str(area.get_window().get_xid()),"--",path])
     def choose():
         dialog = Gtk.FileChooserDialog(title="Medya aç",transient_for=app,action=Gtk.FileChooserAction.OPEN)
         dialog.add_buttons("Vazgeç",Gtk.ResponseType.CANCEL,"Oynat",Gtk.ResponseType.OK)
