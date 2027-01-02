@@ -788,7 +788,22 @@ def launcher():
                 pinned = index in pins.read()
                 rows.append(("Dock’tan Kaldır" if pinned else "Dock’a Ekle",
                              lambda:pins.change(index,not pinned)))
-            return menus.popup(window,event,rows)
+            result = menus.popup(window,event,rows)
+            # A menu grab sends leave without a matching motion on dismissal.
+            # Restore the tile under the actual pointer even if it stayed still.
+            def restore_hover(*_):
+                def refresh():
+                    if input_layer.get_mapped() and origin is None:
+                        pointer = input_layer.get_display().get_default_seat().get_pointer()
+                        _,x,y = pointer.get_position()
+                        _,ox,oy = input_layer.get_window().get_origin()
+                        pt = input_layer.translate_coordinates(grid,x-ox,y-oy)
+                        if pt:
+                            feedback(grid.get_child_at_pos(*pt),*pt)
+                    return False
+                GLib.idle_add(refresh)
+            window.menu.connect("deactivate",restore_hover)
+            return result
         return False
 
     # One implicit button grab owns the press through release, including

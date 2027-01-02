@@ -464,6 +464,8 @@ try:
         raise RuntimeError("No launcher context menu over Calendar")
     # Escape dismisses a separate X11 grab. Synchronize on the restored
     # tile, so a slow popup unmap cannot consume the next button press.
+    pointer(cx-10,cy-8)
+    time.sleep(.4)
     stable = 0
     for _ in range(12):
         dismissed = capture("launcher-returned")
@@ -473,8 +475,6 @@ try:
         time.sleep(.4)
     else:
         raise RuntimeError("Launcher popup did not return control to its tile")
-    pointer(cx-10,cy-8)
-    time.sleep(.4)
     mouse(True)
     time.sleep(.5)
     for k in range(1,17):
