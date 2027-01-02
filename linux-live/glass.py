@@ -27,6 +27,11 @@ class Response(c.Structure):
     _fields_ = [(name,F) for name in ("sx","sy","dx","dy","glow","shine")]+[("moving",I)]
 
 
+class Lens(c.Structure):
+    _fields_ = [(name,F) for name in ("center","width","height","fill","lift","face",
+                                      "inner_width","inner_height")]+[("moving",I)]
+
+
 class Contact:
     """Drive Clisse from the GTK frame clock without taking pointer grabs."""
     def __init__(self):
@@ -70,55 +75,192 @@ class ButtonContact(Contact):
     def __init__(self,button):
         super().__init__()
         self.tick = None
-        self.held = False
-        for signal in ("button-press-event","motion-notify-event","button-release-event"):
-            button.connect(signal,self.event)
-        button.connect_after("draw",self.draw)
+        self.held = self.key = False
+        self.hover,self.focus = Motion(0),Motion(0)
+        self.toggle = isinstance(button,Gtk.Switch)
+        self.range = isinstance(button,Gtk.Scale) and not button.get_draw_value() and (
+            button.get_orientation()==Gtk.Orientation.HORIZONTAL)
+        self.lens = None
+        if self.toggle or self.range:
+            if self.toggle:
+                button.set_size_request(62,30)
+            button.connect("notify::active" if self.toggle else "value-changed",self.wake)
+            button.connect("draw",self.draw_lens)
+            self.update_lens(button,4,0)
+        else:
+            button.connect_after("draw",self.draw)
+        # Observe before GTK gestures consume events. GTK retains sole ownership
+        # of grabs, activation and the value delivered to application callbacks.
+        button.connect("event",self.event)
+        button.connect("state-flags-changed",self.wake)
+        button.connect("notify::has-focus",self.wake)
         button.connect("unmap",self.stop)
         button.connect("grab-broken-event",self.stop)
+        button.connect("destroy",self.stop)
+
+    def update_lens(self,b,op,dt):
+        if self.toggle:
+            v = float(b.get_active())
+        elif self.range:
+            a = b.get_adjustment()
+            v = (b.get_value()-a.get_lower())/max(1e-6,a.get_upper()-a.get_lower())
+            if b.get_inverted():
+                v = 1-v
+        else:
+            return
+        self.lens = lib.control_lens(id(self),self.toggle,op,v,self.x/max(1,self.w),
+                                     b.get_allocated_width(),dt)
 
     def stop(self,button,*_):
         if self.tick is not None:
             button.remove_tick_callback(self.tick)
         self.tick = None
-        self.held = False
+        self.held = self.key = False
+        self.hover,self.focus = Motion(0),Motion(0)
+        if self.lens is not None:
+            lib.control_lens(id(self),0,0,0,0,0,0)
+            self.lens = None
         self.cancel()
         return False
 
-    def event(self,b,e):
-        if not b.get_mapped() or not b.get_settings().get_property("gtk-enable-animations"):
-            return
-        if e.type==Gdk.EventType.BUTTON_PRESS and e.button==1:
-            w,h = b.get_allocated_width(),b.get_allocated_height()
-            if min(w,h)<6:
-                return
-            self.down(e.x,e.y,w,h)
-            self.held = True
-        elif self.held and e.type==Gdk.EventType.MOTION_NOTIFY:
-            self.x,self.y = e.x,e.y
-            self.send(2)
-        elif self.held and e.type==Gdk.EventType.BUTTON_RELEASE and e.button==1:
-            self.held = False
-            self.send(3)
-        else:
-            return
-        if self.tick is None:
+    def wake(self,b,*_):
+        if b.get_mapped() and self.tick is None:
             self.last = None
             self.tick = b.add_tick_callback(self.advance)
 
+    def pointer(self,b,op,x,y):
+        self.w,self.h = b.get_allocated_width(),b.get_allocated_height()
+        self.x,self.y = x,y
+        self.held = op in (1,2)
+        if self.toggle or self.range:
+            self.update_lens(b,op,0)
+        else:
+            self.send(op)
+        self.wake(b)
+
+    def event(self,b,e):
+        if not b.get_mapped() or not b.is_sensitive():
+            return False
+        kind = e.type
+        if kind in (Gdk.EventType.BUTTON_PRESS,Gdk.EventType.BUTTON_RELEASE,Gdk.EventType.MOTION_NOTIFY):
+            if kind==Gdk.EventType.MOTION_NOTIFY:
+                if not self.held:
+                    return False
+                op = 2
+            elif e.get_button()[1]==1:
+                op = 1 if kind==Gdk.EventType.BUTTON_PRESS else 3
+            else:
+                return False
+            _,x,y = e.get_coords()
+            self.pointer(b,op,x,y)
+        elif kind in (Gdk.EventType.KEY_PRESS,Gdk.EventType.KEY_RELEASE):
+            if e.get_keyval()[1] in (Gdk.KEY_Return,Gdk.KEY_KP_Enter,Gdk.KEY_space):
+                down = kind==Gdk.EventType.KEY_PRESS
+                if self.key!=down:
+                    self.key = down
+                    self.pointer(b,5 if down else 6,b.get_allocated_width()/2,b.get_allocated_height()/2)
+        elif kind==Gdk.EventType.FOCUS_CHANGE and self.key and not b.has_focus():
+            self.stop(b)
+        return False
+
     def advance(self,b,clock):
         now = clock.get_frame_time()
-        moving = self.send(4,(now-self.last)/1e6 if self.last else 1/60)
+        dt = (now-self.last)/1e6 if self.last else 1/60
         self.last = now
+        if not b.is_sensitive() or not b.get_settings().get_property("gtk-enable-animations"):
+            self.tick = None
+            self.stop(b)
+            b.queue_draw()
+            return False
+        moving = self.hover.step(int(bool(b.get_state_flags() & Gtk.StateFlags.PRELIGHT)),dt,1)
+        moving |= self.focus.step(int(b.has_visible_focus()),dt,1)
+        if self.toggle or self.range:
+            self.update_lens(b,4,dt)
+            moving |= bool(self.lens.moving)
+        elif self.frame:
+            moving |= bool(self.send(4,dt))
+            if not self.held and not self.key and not self.frame.moving:
+                self.frame = None
         b.queue_draw()
         if not moving:
             self.tick = None
         return bool(moving)
 
     def draw(self,b,cr):
+        from desktop import rounded
+        w,h = b.get_allocated_width(),b.get_allocated_height()
+        if min(w,h)<6:
+            return False
+        if self.hover.value or self.focus.value:
+            cr.save()
+            rounded(cr,1,1,w-2,h-2,min(11,(min(w,h)-2)/2))
+            cr.set_source_rgba(1,1,1,.07*self.hover.value)
+            cr.fill_preserve()
+            cr.set_source_rgba(.53,.79,1,min(1,.8*self.focus.value+.13*self.hover.value))
+            cr.set_line_width(1+self.focus.value)
+            cr.stroke()
+            cr.restore()
         if self.frame:
             self.sheen(cr)
         return False
+
+    def draw_lens(self,b,cr):
+        from desktop import rounded
+        w,h = b.get_allocated_width(),b.get_allocated_height()
+        if w<40 or h<12:
+            return False
+        if self.lens is None or not b.get_settings().get_property("gtk-enable-animations"):
+            if self.lens is not None:
+                lib.control_lens(id(self),0,0,0,0,0,0)
+            self.update_lens(b,4,0)
+        f = self.lens
+        cr.save()
+        if not b.is_sensitive():
+            cr.push_group()
+        if self.toggle:
+            scale = min(1.,w/62,h/26)
+            cr.translate((w-62*scale)/2,h/2)
+            cr.scale(scale,scale)
+            w = 62
+        else:
+            cr.translate(0,h/2)
+        def track(x,width,height,fill):
+            rounded(cr,x,-height/2,width,height,height/2)
+            cr.set_source_rgba(.48,.49,.53,.56)
+            cr.fill_preserve()
+            cr.save()
+            cr.clip()
+            cr.set_source_rgba(.055,.47,1,fill if self.toggle else 1)
+            cr.rectangle(x,-height/2,width if self.toggle else fill,height)
+            cr.fill()
+            cr.restore()
+        track(0,w,26 if self.toggle else 6,f.fill)
+        cr.save()
+        rounded(cr,f.center-f.width/2,-f.height/2,f.width,f.height,f.height/2)
+        cr.clip()
+        if f.lift>.01:
+            if self.toggle:
+                track((w-f.inner_width)/2,f.inner_width,f.inner_height,f.fill)
+            else:
+                track(0,w,f.inner_height,f.inner_width)
+        cr.set_source_rgba(.98,.99,1,f.face)
+        cr.paint()
+        rim = cairo.LinearGradient(0,-f.height/2,0,f.height/2)
+        rim.add_color_stop_rgba(0,1,1,1,.8)
+        rim.add_color_stop_rgba(.49,1,1,1,.04+.1*self.hover.value)
+        rim.add_color_stop_rgba(1,.68,.83,1,.34)
+        cr.set_source(rim)
+        cr.paint()
+        cr.restore()
+        rounded(cr,f.center-f.width/2,-f.height/2,f.width,f.height,f.height/2)
+        cr.set_line_width(1+1.5*self.focus.value)
+        cr.set_source_rgba(.36,.7,1,.96) if self.focus.value>.1 else cr.set_source_rgba(1,1,1,.65)
+        cr.stroke()
+        if not b.is_sensitive():
+            cr.pop_group_to_source()
+            cr.paint_with_alpha(.45)
+        cr.restore()
+        return True
 
 
 def controls(root):
@@ -168,6 +310,7 @@ class Band(c.Structure):
 
 
 for name, result, args in [
+    ("control_lens",Lens,[U,I,I,F,F,F,F]),
     ("interaction",Response,[U,I,F,F,F,F,F]),
     ("genie_pixels",I,[P,U,P,U,U,U,U,I,I,I,F]),
     ("genie_band",Band,[F,F,F,I,I,I,I,I]),

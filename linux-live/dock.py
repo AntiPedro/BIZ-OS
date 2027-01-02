@@ -793,10 +793,29 @@ def launcher():
 
     # One implicit button grab owns the press through release, including
     # motion over the desktop URI drop target and the transparent Dock.
-    origin = ghost = selected = None
+    origin = ghost = selected = lit = None
     targets = {}
+    # Launchpad captures input above its grid so GTK doesn't launch a tile
+    # while dragging it. Forward visual state only, never another click.
+    def feedback(child,x,y):
+        nonlocal lit
+        target = child.get_child() if child else None
+        if lit is not target:
+            if lit is not None:
+                lit.unset_state_flags(Gtk.StateFlags.PRELIGHT)
+                if hasattr(lit,"_contact") and lit._contact.held:
+                    lit._contact.pointer(lit,3,lit._contact.x,lit._contact.y)
+            lit = target
+            if lit is not None:
+                lit.set_state_flags(Gtk.StateFlags.PRELIGHT,False)
+        if target is not None and origin is not None and hasattr(target,"_contact"):
+            pt = grid.translate_coordinates(target,int(x),int(y))
+            if pt:
+                target._contact.pointer(target,2 if target._contact.held else 1,*pt)
+
     def cancel(*_):
         nonlocal origin,ghost,selected
+        feedback(None,0,0)
         trace("launcher-cancel")
         if ghost is not None:
             ghost.destroy()
@@ -820,6 +839,7 @@ def launcher():
         if event.button==1:
             selected = (args,i)
             origin = (event.x_root,event.y_root)
+            feedback(child,*xy)
             return True
         return False
 
@@ -839,12 +859,16 @@ def launcher():
             _,ox,oy = input_layer.get_window().get_origin()
             selected = args,i
             origin = ox+x,oy+y
+            feedback(child,*pt)
             trace("launcher-capture",i)
     window.tile_press.connect("pressed",capture_press)
 
     def move(widget,event):
         nonlocal ghost
         if origin is None:
+            pt = widget.translate_coordinates(grid,int(event.x),int(event.y))
+            if pt:
+                feedback(grid.get_child_at_pos(*pt),*pt)
             return False
         _,i = selected
         if i is None or i in pins.fixed:
@@ -853,6 +877,7 @@ def launcher():
         if ghost is None:
             if abs(x-origin[0])+abs(y-origin[1])<=6:
                 return True
+            feedback(None,0,0)
             trace("launcher-drag",i)
             ghost = Gtk.Window(type=Gtk.WindowType.POPUP)
             ghost.set_visual(window.get_screen().get_rgba_visual())
@@ -881,6 +906,7 @@ def launcher():
         x,y = round(event.x_root),round(event.y_root)
         ox,oy = origin
         origin = selected = None
+        feedback(None,0,0)
         if ghost is not None or abs(x-ox)+abs(y-oy)>6:
             if ghost is not None:
                 ghost.destroy()
@@ -893,6 +919,8 @@ def launcher():
     input_layer.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|Gdk.EventMask.POINTER_MOTION_MASK)
     input_layer.connect("button-press-event",press)
     input_layer.connect("motion-notify-event",move)
+    input_layer.add_events(Gdk.EventMask.LEAVE_NOTIFY_MASK)
+    input_layer.connect("leave-notify-event",lambda *_:feedback(None,0,0))
     input_layer.connect("button-release-event",release)
     input_layer.connect("grab-broken-event",cancel)
     window.connect("destroy",cancel)

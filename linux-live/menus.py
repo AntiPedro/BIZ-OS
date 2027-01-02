@@ -1,7 +1,7 @@
 """Shared Golden Gate popup lists for the shell, Dock and GTK clients."""
 from gi.repository import Gtk, Gdk, GLib, Pango
 import cairo
-from glass import lib, texture, background, Motion, blur
+from glass import lib, texture, background, Motion, blur, ButtonContact
 from backdrop import behind
 
 ROW, SEP, PAD, INSET, HOT, RADIUS, WIDTH, FONT, CX = [lib.metric(i,64) for i in range(4,13)]
@@ -157,6 +157,7 @@ class Highlight:
         self.alpha = Motion(0)
 
     def bind(self,item):
+        item._contact = ButtonContact(item)
         item.connect("select",self.start)
         item.connect("deselect",self.start)
         item.connect("draw",self.paint)

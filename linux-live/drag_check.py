@@ -142,6 +142,68 @@ Gtk.main()
                 time.sleep(.001)
             raise AssertionError("No intermediate frame: "+name)
 
+        # Use real X11 input, including the native GTK event handlers. Running
+        # the contact model alone cannot detect swallowed or duplicate clicks.
+        from glass import controls
+        import menus
+        probe = Gtk.Window(title="Clisse")
+        probe.set_position(Gtk.WindowPosition.CENTER)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=16)
+        box.set_border_width(24)
+        probe.add(box)
+        action = Gtk.Button(label="Bız OS")
+        flips = []
+        action.connect("clicked",lambda *_:flips.append(True))
+        toggle = Gtk.Switch(halign=Gtk.Align.CENTER)
+        slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,100,1)
+        slider.set_draw_value(False)
+        slider.set_size_request(320,44)
+        for widget in (action,toggle,slider):
+            box.add(widget)
+        controls(probe)
+        probe.show_all()
+        probe.present()
+        pump(.6)
+        def drive(*args):
+            subprocess.run(["xdotool",*map(str,args)],check=True)
+            pump(.22)
+        def hover(widget,part=.5):
+            _,x,y = probe.get_window().get_origin()
+            dx,dy = widget.translate_coordinates(probe,int(widget.get_allocated_width()*part),
+                                                   widget.get_allocated_height()//2)
+            drive("mousemove",x+dx,y+dy)
+        hover(action)
+        assert action._contact.hover.value>.5
+        drive("mousedown",1)
+        assert action._contact.held and action._contact.frame.glow>.9
+        drive("mouseup",1)
+        assert flips==[True]
+        action.grab_focus()
+        drive("keydown","space")
+        assert action._contact.key and action._contact.frame.glow>.9
+        drive("keyup","space")
+        pump(.7)
+        assert flips==[True,True] and action._contact.tick is None
+        hover(toggle)
+        drive("mousedown",1)
+        assert toggle._contact.lens.lift>.7
+        drive("mouseup",1)
+        pump(.45)
+        assert toggle.get_active() and toggle._contact.lens.fill>.95
+        hover(slider,.2)
+        drive("mousedown",1)
+        hover(slider,.8)
+        assert slider._contact.lens.lift>.7 and slider.get_value()>60
+        drive("mouseup",1)
+        pump(.6)
+        assert slider._contact.tick is None and slider._contact.lens.lift<.01
+        menu = menus.make(probe,[("Aç",lambda:None)])
+        assert hasattr(menu.get_children()[0],"_contact")
+        menu.destroy()
+        probe.destroy()
+        assert toggle._contact.lens is None and slider._contact.lens is None
+        print("Clisse pointer, keyboard, toggle, slider, menu binding and cleanup passed",flush=True)
+
         for mode in ("notes","center","search"):
             popup = Flyout(mode)
             popup.show_all()
@@ -183,6 +245,8 @@ Gtk.main()
         pump(.7)
         assert prefs.heading.get_text()=="Masaüstü ve Dock"
         pump(.5)
+        Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,1920,1080).savev(
+            "/frames/x11-clisse-settings.png","png",[],[])
         assert all(w in prefs.panels.images for w in (prefs.side,prefs.main,prefs.get_titlebar()))
         # Frozen geometry and repeated repaints reuse the same background.
         surfaces = dict(prefs.panels.images)
@@ -204,6 +268,7 @@ Gtk.main()
                         return result
         light = find_light(prefs.get_titlebar())
         assert light and light.get_mapped()
+        assert hasattr(light,"_contact")
         _,x,y = prefs.get_window().get_origin()
         dx,dy = light.translate_coordinates(prefs,light.get_allocated_width()//2,light.get_allocated_height()//2)
         subprocess.Popen(["xdotool","mousemove",str(x+dx),str(y+dy),"sleep","0.2","click","1"])
