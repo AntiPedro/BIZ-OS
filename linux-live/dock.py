@@ -56,13 +56,15 @@ apps = [
 defaults = list(range(len(apps)))
 apps += [
     ("accessories-todo","Hatırlatıcılar",["python3",str(ROOT/"apps.py"),"reminders"]),
-    ("package-x-generic","Arşiv",["file-roller"]),
-    ("x-office-address-book","Kişiler",["gnome-contacts"]),
-    ("image-x-generic","Önizleme",["ristretto"]), ("application-pdf","PDF",["evince"]),
-    ("camera-web","Kamera",["cheese"]), ("map","Haritalar",["gnome-maps"]),
-    ("weather-clear","Hava Durumu",["gnome-weather"]), ("drive-harddisk","Depolama",["baobab"]),
-    ("document-save","Yedekleme",["deja-dup"]),
-    ("system-software-install","Uygulama Mağazası",["gnome-software"]),
+    *[(icon,title,["python3",str(ROOT/"apps.py"),mode]) for mode,(icon,title) in {
+        "archive":("package-x-generic","Arşiv"),"contacts":("x-office-address-book","Kişiler"),
+        "preview":("image-x-generic","Önizleme"),"camera":("camera-web","Kamera"),
+        "maps":("map","Haritalar"),"weather":("weather-clear","Hava Durumu"),
+        "backup":("document-save","Yedekleme"),"store":("system-software-install","Uygulama Mağazası"),
+        "music":("audio-x-generic","Müzik"),"capture":("camera-photo","Ekran Görüntüsü"),
+        "quit":("application-exit","Çıkmaya Zorla"),"reading":("user-bookmarks","Okuma Listesi"),
+        "welcome":("start-here","Hoş Geldiniz"),"gallery":("applications-graphics","Bileşen Galerisi"),
+    }.items()],
     ("audio-volume-high","Ses",["pavucontrol"]),
 ]
 pins = Pins(apps,defaults)

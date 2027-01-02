@@ -15,7 +15,7 @@ lib.app_query.restype = c.c_size_t
 
 def query(action,text=""):
     raw = text.encode("utf-8","replace")
-    output = c.create_string_buffer(1024)
+    output = c.create_string_buffer(32768 if action in (11,13,14,15) else 1024)
     n = lib.app_query(action,raw,len(raw),GLib.get_monotonic_time()//1000,output,len(output))
     return output.raw[:n].decode()
 
@@ -188,7 +188,7 @@ def timer_page():
         previous = state
         state,seconds = (result or "idle 0").split()
         sec = int(seconds)
-        clock = f"{sec//3600:02}:{sec//60%60:02}:{sec%60:02}"
+        clock = query(21,str(sec))
         display.set_markup('<span font="Inter Bold 33">'+clock+'</span>')
         start.set_label({"run":"Duraklat","pause":"Sürdür"}.get(state,"Başlat"))
         edit = state in ("idle","done")

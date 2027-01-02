@@ -29,6 +29,8 @@ NAMES = dict(calc="Hesap Makinesi", editor="Metin Düzenleyici", clock="Saat",
              calendar="Takvim", monitor="Görevler",
              files="Dosyalar", photos="Fotoğraflar", settings="Sistem Ayarları",
              notes="Notlar", reminders="Hatırlatıcılar", media="Medya", help="Kısayollar")
+from suite import CATALOG
+NAMES.update({mode:title for mode,(_,title) in CATALOG.items()})
 
 
 def run(*args):
@@ -140,6 +142,9 @@ class App(Gtk.Window):
             self.settings()
         elif mode == "media":
             viewers.player(self,button)
+        elif mode in CATALOG:
+            import suite
+            suite.build(self,button,column,label,clear,scroll)
         else:
             self.main.add(label("Super + Boşluk    Uygulamalar\nSuper + Tab    Pencereler\n"
                                 "Super + E    Dosyalar\nSuper + P    Fotoğraflar\n"
@@ -163,6 +168,8 @@ class App(Gtk.Window):
             self.new_note()
         elif self.mode=="editor" and value in ("new","save","load"):
             getattr(self.get_child(),value)()
+        elif self.mode in CATALOG and hasattr(self,"open_path"):
+            self.open_path(Path(value))
         else:
             path = Path(value)
             if not path.is_absolute() or not path.resolve().is_relative_to(HOME):

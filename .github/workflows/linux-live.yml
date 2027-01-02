@@ -73,7 +73,7 @@ jobs:
           mkdir -p ui
           cp glass.so ui/libglass.so
           cp -r layout.json GoldenGate Clisse ui/
-          cp linux-live/{activation,appearance,apps,content,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,preferences,services,panels,shell,transitions,utilities,viewers,widgets,windows}.py linux-live/style.css linux-live/browser-check.html ui/
+          cp linux-live/{activation,appearance,apps,content,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,preferences,services,panels,shell,suite,transitions,utilities,viewers,widgets,windows}.py linux-live/style.css linux-live/browser-check.html ui/
           tar -czf desktop-3.0.tar.gz -C ui .
       - name: Verify DNS and HTTPS in a separate QEMU user-network guest
         run: |

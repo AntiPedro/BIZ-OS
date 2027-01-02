@@ -77,18 +77,20 @@ def face(cr,cx,cy,r,t,ticks=True):
     dot(cr,cx,cy,r*.017,fc)
 
 
-def forecast():
-    # Same six-hour forecast as widgets.rs. Fixed city, no IP geolocation.
+def forecast(lat=41.0082,lon=28.9784,details=False):
+    # Same six-hour forecast as widgets.rs. No IP geolocation.
     from http.client import HTTPSConnection
     conn = HTTPSConnection("api.open-meteo.com",timeout=6)
     try:
-        conn.request("GET","/v1/forecast?latitude=41.0082&longitude=28.9784"
+        conn.request("GET",f"/v1/forecast?latitude={float(lat)}&longitude={float(lon)}"
                      "&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day"
                      "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=3&timeformat=unixtime")
         response = conn.getresponse()
         if response.status!=200:
             return None
         data = json.loads(response.read(256*1024))
+        if details:
+            return data
         current,hours,days = (data[k] for k in ("current","hourly","daily"))
         def symbol(code,day):
             return ("☀" if day else "☾") if code<2 else "☁" if code<50 else "❄" if 71<=code<=77 else "☂"

@@ -1,6 +1,7 @@
 //! Guest-only adapters for the portable Golden Gate application models.
 use crate::{busca, repeat, timer, unidades};
 use std::cell::RefCell;
+include!("../third_party/GoldenGate/suite.inc");
 
 mod notes {
     use std::collections::HashMap;
@@ -70,6 +71,33 @@ fn resolve(action:u32, input:&str, now:u64) -> Option<String> {
             let (y,m,d)=repeat::add_months(y,m,d,1);
             Some(format!("{y:04}-{m:02}-{d:02}"))
         }
+        10 => {
+            let mut fields = input.split_whitespace();
+            let op = fields.next()?;
+            let x = fields.next()?.parse::<f64>().ok()?;
+            let arg = fields.next()?;
+            let v = match arg {
+                "rad" | "deg" => func_in_units(op, x, arg == "rad"),
+                _ => bin(op, x, arg.parse().ok()?),
+            };
+            v.is_finite().then(|| v.to_string())
+        }
+        11 => Some(fold(input)),
+        12 => Some(initials(input)),
+        13 => Some(vesc(input)),
+        14 => Some(vunesc(input)),
+        15 => Some(vcompany(input)),
+        16 => parse_manual_coords(input).map(|(name,lat,lon)| format!("{lat}\t{lon}\t{name}")),
+        17 => Some(fmt_time(input.parse().ok()?,true)),
+        18 => Some(if is_image(input) {"preview"} else if is_pdf(input) {"pdf"}
+                   else if eh_audio(&ext_of(input)) {"music"} else {return None}.into()),
+        19 => Some(hms(input.parse().ok()?)),
+        20 => Some(mmss(input.parse().ok()?)),
+        21 => Some(duration_text(input.parse().ok()?)),
+        22 => {
+            let (code,day) = input.split_once(' ')?;
+            Some(cond_emoji(code.parse().ok()?,day=="1").into())
+        }
         _ => None,
     }
 }
@@ -92,6 +120,14 @@ pub unsafe extern "C" fn app_query(action:u32, src:*const u8,n:usize,now:u64,
 
 #[test]
 fn live_models() {
+    assert_eq!(resolve(10,"sin 90 deg",0).as_deref(),Some("1"));
+    assert!(resolve(10,"tan 90 deg",0).is_none());
+    assert_eq!(resolve(10,"√ -8 3",0).as_deref(),Some("-2"));
+    assert_eq!(resolve(16,"Ev: 41, 29",0).as_deref(),Some("41.0000\t29.0000\tEv"));
+    assert!(resolve(16,"91.1, -10",0).is_none());
+    assert_eq!(resolve(17,"61500",0).as_deref(),Some("01:01,50"));
+    assert_eq!(resolve(18,"music.FLAC",0).as_deref(),Some("music"));
+    assert_eq!(resolve(19,"3601",0).as_deref(),Some("1:00:01"));
     assert!(score("dock buyutme\nMasaüstü ve Dock\nBüyütme boyutu").is_some());
     assert_eq!(resolve(1,"5 ft in cm",0).as_deref(),Some("152,4 cm"));
     assert_eq!(resolve(2,"genislik = 1.500\n2 genislik =",0).as_deref(),Some("3.000"));
