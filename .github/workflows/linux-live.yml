@@ -31,6 +31,8 @@ jobs:
           $gl = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Performance -Graphics3D -ShowOptions
           if (!$gl.Contains('-device virtio-vga-gl,edid=on,xres=1920,yres=1080') -or !$gl.Contains('sdl,gl=on') -or !$gl.Contains('-nic none')) { throw $gl }
           $perf = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Performance -ShowOptions
+          $persistent = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Persistent -ShowOptions
+          if (!$persistent.Contains('file=biz-home.qcow2,format=qcow2,if=virtio') -or $perf.Contains('biz-home.qcow2')) { throw $persistent }
           foreach ($mode in 'Off','Speakers','Duplex') {
             $audio = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Audio $mode -ShowOptions
             if ($mode -eq 'Off' -and $audio.Contains('hda-')) { throw $audio }
@@ -74,19 +76,35 @@ jobs:
       - name: Boot offline with UEFI and exercise desktop
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf python3-pil
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf python3-pil qemu-utils e2fsprogs
           cd build/live
+          mkdir seed
+          printf '/home\n' > seed/persistence.conf
+          truncate -s 8G home.raw
+          mkfs.ext4 -q -L BIZHOME -m 0 -d seed home.raw
+          qemu-img convert -f raw -O qcow2 home.raw biz-home-template.qcow2
+          qemu-img check biz-home-template.qcow2
+          sha256sum biz-home-template.qcow2 > HOME-SHA256SUMS
+          cp biz-home-template.qcow2 test-home.qcow2
           /usr/bin/python3 linux-live/smoke.py
           sha256sum biz-linux.iso > SHA256SUMS
           mkdir -p ui
           cp glass.so ui/libglass.so
           cp -r layout.json GoldenGate Clisse ui/
+          cp linux-live/{assistant,conversation,health,sentez}.py ui/
           cp linux-live/{activation,appearance,apps,content,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,preferences,services,panels,shell,sound,suite,transitions,utilities,viewers,widgets,windows}.py linux-live/style.css linux-live/browser-check.html ui/
           tar -czf desktop-3.0.tar.gz -C ui .
       - name: Verify DNS and HTTPS in a separate QEMU user-network guest
         run: |
           cd build/live
           /usr/bin/python3 linux-live/smoke.py --network
+          sha256sum -c HOME-SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: biz-personal-disk
+          path: |
+            build/live/biz-home-template.qcow2
+            build/live/HOME-SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:

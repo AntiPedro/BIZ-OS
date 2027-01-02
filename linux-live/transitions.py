@@ -82,6 +82,10 @@ class Client:
 
     def bind(self,reveal):
         self.release()
+        from health import constrained
+        if constrained():
+            self.unmask()
+            return
         d = connection()
         # Picom redirects the Openbox frame, not its nested client.
         frame = self.surface.query_tree().parent

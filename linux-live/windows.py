@@ -113,8 +113,9 @@ def target_for(app):
 
 
 def enabled(app):
+    from health import constrained
     screen = app.get_screen()
-    return (screen.is_composited() and screen.get_rgba_visual() and
+    return (not constrained() and screen.is_composited() and screen.get_rgba_visual() and
             load("dock-options").get("genie",True) and not load("general").get("reduce"))
 
 

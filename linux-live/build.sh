@@ -16,7 +16,7 @@ cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv systemd-zram-generator locales keyboard-configuration
 network-manager x11-xserver-utils iproute2 ca-certificates tzdata
-dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol alsa-utils gnome-software packagekit mesa-utils
+dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol alsa-utils espeak-ng gnome-software packagekit mesa-utils
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom python3-pil
@@ -36,6 +36,7 @@ cp ../Clisse/{LICENSE,README.md} "$root/usr/share/doc/biz-clisse/"
 cp ../linux-live/{glass,windows,backdrop,organizer,viewers,activation,appearance,transitions,preferences}.py "$root/usr/share/biz/"
 cp ../linux-live/{shell,apps,content,theme,utilities,suite,sound}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"
+cp ../linux-live/{assistant,conversation,health,sentez}.py "$root/usr/share/biz/"
 cp ../linux-live/{operations,browser,widgets,services,panels}.py "$root/usr/share/biz/"
 mkdir -p "$root/etc/NetworkManager/conf.d" "$root/usr/local/bin"
 mkdir -p "$root/etc/udev/rules.d" "$root/etc/systemd"
@@ -112,6 +113,7 @@ command -v parec
 command -v paplay
 command -v aplay
 command -v arecord
+command -v espeak-ng
 systemctl enable NetworkManager.service
 command -v xfce4-terminal
 test -x /usr/local/bin/biz-terminal
@@ -134,6 +136,10 @@ set -eu
 cfg=boot/grub/grub.cfg
 test -s "$cfg"
 test -s boot/grub/splash.png
+# Keep the default ISO ephemeral. Only enable /home when GRUB finds our volume.
+sed -i '/^[[:space:]]*linux[[:space:]].*boot=live/s/$/ $biz_home_args/' "$cfg"
+grep -q 'boot=live.*[$]biz_home_args' "$cfg"
+sed -i '1i set biz_home_args=""\ninsmod ext2\nif search --no-floppy --label --set=bizvol BIZHOME; then\n  set biz_home_args="persistence persistence-storage=filesystem persistence-label=BIZHOME"\nfi' "$cfg"
 sed -i 's/Live system/Bız OS Linux Live/g;s/Utilities\.\.\./Araçlar.../g;s/fail-safe mode/güvenli mod/g' "$cfg"
 grep -q 'Bız OS Linux Live' "$cfg"
 for menu in isolinux/*.cfg; do

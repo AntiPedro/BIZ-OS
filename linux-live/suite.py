@@ -30,6 +30,7 @@ CATALOG = {
     "reading": ("user-bookmarks","Okuma Listesi"),
     "welcome": ("start-here","Hoş Geldiniz"),
     "gallery": ("applications-graphics","Bileşen Galerisi"),
+    "sentez": ("audio-input-microphone","Sentez AI"),
 }
 
 
@@ -326,7 +327,8 @@ def archives(ui):
     if backup:
         ui.external("Déjà Dup…","deja-dup")
         ui.title("Oturum yedekleri")
-        ui.body.add(Gtk.Label(label="Yerel ZIP kopyaları oturum kapanınca silinir. Geri yükleme ayrı bir klasör oluşturur.",wrap=True))
+        from health import session_note
+        ui.body.add(Gtk.Label(label=session_note()+" Geri yükleme ayrı bir klasör oluşturur.",wrap=True))
         ui.sidebar()
         refresh()
     else:
@@ -695,7 +697,8 @@ def force_quit(ui):
 
 def welcome(ui):
     ui.title("Bız OS   ·   Golden Gate")
-    ui.body.add(Gtk.Label(label="Canlı oturumda dosyalar ve tercihler kapanışta silinir.",wrap=True))
+    from health import session_note
+    ui.body.add(Gtk.Label(label=session_note(),wrap=True))
     for title in ("Görünüm","Klavye","Ağ","Masaüstü ve Dock","Ekranlar","Tarih ve Saat"):
         ui.action(ui.body,title,lambda name=title:docs.launch("settings",name))
     ui.side("Kısayollar",lambda:docs.launch("help"))
@@ -715,6 +718,11 @@ def gallery(ui):
     ui.side("Görünüm",lambda:docs.launch("settings","Görünüm"))
 
 
-BUILDERS = {"archive":archives,"contacts":contacts,"preview":preview,"camera":camera,"maps":links,
+def assistant_window(ui):
+    from assistant import build
+    build(ui)
+
+
+BUILDERS = {"sentez":assistant_window,"archive":archives,"contacts":contacts,"preview":preview,"camera":camera,"maps":links,
             "weather":weather,"backup":archives,"store":store,"music":music,"capture":capture,
             "quit":force_quit,"reading":links,"welcome":welcome,"gallery":gallery}

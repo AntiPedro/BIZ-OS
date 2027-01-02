@@ -359,7 +359,7 @@ Gtk.main()
                 client = App(mode)
                 client.show_all()
                 until(lambda:events and client.genie is None)
-                if mode in ("contacts","store","capture"):
+                if mode in ("contacts","store","capture","sentez"):
                     pump(.25)
                     Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,1920,1080).savev(
                         "/frames/x11-suite-"+mode+".png","png",[],[])

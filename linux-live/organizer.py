@@ -291,16 +291,18 @@ class Resources:
                     if line.startswith("oom_kill ")),None)
         return percent,mem["MemTotal"]//1024,mem["MemAvailable"]//1024,oom
 
-    def report(self):
+    def report(self,data,low):
         try:
             fd = os.open("/dev/biz-performance",os.O_WRONLY|os.O_NONBLOCK)
         except OSError:
             return
         try:
-            cpu,total,free,oom = self.sample()
+            from health import persistent
+            cpu,total,free,oom = data
             zram = next((int(s.split()[2])//1024 for s in Path("/proc/swaps").read_text().splitlines()
                          if s.split()[:1]==["/dev/zram0"]),0)
             line = f"zram_mib={zram} t={GLib.get_monotonic_time()//1000000} cpu_pct={cpu} ram_mib={total} available_mib={free} oom_kills={oom}\n"
+            line = line.rstrip()+f" home_disk={int(persistent())} low_memory={int(low)}\n"
             if Path("/dev/biz-dock-test").exists():
                 # Only the headless CI guest has this port. Never open a stream.
                 if not getattr(self,"audio_ready",False):

@@ -504,11 +504,7 @@ class Bar(Gtk.Window):
         self.last_check = GLib.get_monotonic_time()+4800000
         from viewers import pool
         from services import output
-        if not hasattr(self,"resources"):
-            from organizer import Resources
-            self.resources = Resources()
         def indicators():
-            self.resources.report()
             devices = [p for p in Path("/sys/class/net").iterdir() if p.name!="lo"]
             up = [p for p in devices if (p/"operstate").read_text().strip()=="up"]
             icon = ("network-wireless-signal-good-symbolic" if any((p/"wireless").exists() for p in up)
@@ -575,6 +571,9 @@ if __name__ == "__main__":
     else:
         activation.listen(endpoint,window,lambda mode:window.fly(mode) if mode in ("search","notes","center","island") else None,False)
         from desktop import Desktop
+        from health import watch
+        from threading import Thread
+        Thread(target=watch,daemon=True,name="guest-metrics").start()
         window.desk = Desktop(window)
         window.desk.show_all()
     window.show_all()

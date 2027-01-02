@@ -81,7 +81,7 @@ class App(Gtk.Window):
         self.get_style_context().add_class("gate")
         screen = self.get_screen()
         self.get_style_context().add_class("app-"+mode)
-        w, h = {"photos": (1250,780), "settings": (1120,804), "files": (1004,668),
+        w, h = {"sentez":(950,670),"photos": (1250,780), "settings": (1120,804), "files": (1004,668),
                 "calendar": (1120,705), "notes": (842,635), "reminders": (940,570)}.get(mode, (880,580))
         self.set_default_size(min(w,screen.get_width()-58), min(h,screen.get_height()-190))
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -105,7 +105,7 @@ class App(Gtk.Window):
         sidebar = {"settings":268,"files":210,"notes":282,"reminders":302,"calendar":218}.get(mode,210 if mode in CATALOG else 162)
         self.side.set_size_request(sidebar, -1)
         self.side.get_style_context().add_class("side")
-        if mode=="settings":
+        if mode in ("settings","sentez"):
             wrap = Gtk.ScrolledWindow()
             wrap.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
             wrap.set_size_request(sidebar,-1)
@@ -146,7 +146,7 @@ class App(Gtk.Window):
             import suite
             suite.build(self,button,column,label,clear,scroll)
         else:
-            self.main.add(label("Super + Boşluk    Uygulamalar\nSuper + Tab    Pencereler\n"
+            self.main.add(label("Super + Boşluk    Uygulamalar\nSuper + Tab    Pencereler\nSuper + Q    Sentez AI\n"
                                 "Super + E    Dosyalar\nSuper + P    Fotoğraflar\n"
                                 "Super + N    Notlar\nSuper + A    Sistem Ayarları\n"
                                 "Ctrl + Alt + T    Terminal\nAlt + F4    Kapat"))
@@ -957,6 +957,8 @@ class App(Gtk.Window):
                 group = section("Dock")
                 options = ops.load("dock-options")
                 def save(k,v):
+                    options.clear()
+                    options.update(ops.load("dock-options"))
                     options[k] = v
                     ops.save("dock-options",options)
                 def toggle(text,k,default=True,detail=None):
@@ -1020,7 +1022,8 @@ class App(Gtk.Window):
                     info.set_max_width_chars(42)
                     info.set_selectable(True)
                     line(group,key,info)
-                panel.add(label("Canlı oturum kapandığında değişiklikler kaybolur."))
+                from health import session_note
+                panel.add(label(session_note()))
                 button(panel, "Sistem izleyici", lambda: run("python3",ROOT/"apps.py","monitor"))
                 button(panel, "Klavye kısayolları", lambda: run("python3", ROOT/"apps.py", "help"))
             elif name=="Klavye":

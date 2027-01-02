@@ -23,7 +23,8 @@ vm = subprocess.Popen([
     "-device","virtserialport,chardev=events,name=org.biz.dock-test",
     "-chardev","file,id=stats,path=net-stats.log" if net else "file,id=stats,path=stats.log",
     "-device","virtserialport,chardev=stats,name=org.biz.performance",
-    *(["-netdev","user,id=nat0","-device","virtio-net-pci,netdev=nat0,romfile="]
+    *(["-drive","file=test-home.qcow2,format=qcow2,if=virtio",
+       "-netdev","user,id=nat0","-device","virtio-net-pci,netdev=nat0,romfile="]
       if net else ["-nic","none"]),
     "-display", "none", "-device", "VGA,vgamem_mb=64,edid=on,xres=1920,yres=1080",
     "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -105,6 +106,8 @@ try:
                 break
         else:
             raise RuntimeError("Guest HTTPS not verified")
+        assert "home_disk=1" in Path("net-stats.log").read_text(), "Missing persistent /home"
+        print("Personal volume mounted for the network guest",flush=True)
         raise SystemExit(0)
     # The fallback panel uses Papirus and has only six launchers.
     layout = json.loads(Path("layout.json").read_text())
@@ -530,6 +533,7 @@ try:
                0<int(s["available_mib"])<=int(s["ram_mib"]) for s in samples),reports[-2:]
     assert int(samples[-1]["zram_mib"])>0,samples[-1]
     assert samples[-1]["oom_kills"]=="0",samples[-1]
+    assert samples[-1]["home_disk"]=="0",samples[-1]
     print("Guest resources:",samples[-1],flush=True)
     assert any(s.get("hda_duplex")=="1" for s in samples),samples[-1]
     print("Guest HDA playback and non-monitor capture endpoints detected",flush=True)

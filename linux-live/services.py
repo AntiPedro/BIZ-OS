@@ -25,7 +25,8 @@ def lock():
 
 def page(name,panel,button,label):
     if name=="Oturum":
-        panel.add(label("Canlı oturum sona erdiğinde parola ve dosyalar silinir."))
+        from health import session_note
+        panel.add(label(session_note()))
         button(panel,"Oturum parolası belirle…",lambda:subprocess.Popen(["xterm","-e","passwd"]))
         button(panel,"Ekranı Kilitle",lock)
         button(panel,"Uygulama Mağazası",lambda:subprocess.Popen(["gnome-software"]))

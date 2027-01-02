@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{7,40}$')][string]$Revision,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$Sha256,
     [switch]$Internet,
+    [switch]$Persistent,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$HomeTemplateSha256,
     [ValidateSet("Off","Speakers","Duplex")][string]$Audio = "Speakers",
     [switch]$Performance,
     [switch]$Graphics3D,
@@ -43,6 +45,9 @@ $options = @(
     "-machine q35,accel=whpx,usb=off -smp $cpu,sockets=1,cores=$cpu,threads=1 -m ${ram}M -nodefaults",
     "-device virtio-serial-pci -chardev file,id=stats,path=$stats -device virtserialport,chardev=stats,name=org.biz.performance",
     "$net -monitor none -boot order=d",
+    if ($Persistent) {
+        '-drive file=biz-home.qcow2,format=qcow2,if=virtio,cache=writeback'
+    }
     $sound,
     "-device $adapter,edid=on,xres=1920,yres=1080 -device virtio-tablet-pci",
     '-drive if=pflash,format=raw,unit=0,readonly=on,file=app/share/edk2-x86_64-code.fd',
@@ -52,6 +57,23 @@ $options = @(
 if ($ShowOptions) { return $options -join ' ' }
 if ((Get-FileHash -LiteralPath (Join-Path $vm $iso) -Algorithm SHA256).Hash -ne $Sha256) {
     throw 'ISO SHA-256 mismatch'
+}
+if ($Persistent) {
+    $homeDisk = Join-Path $vm 'biz-home.qcow2'
+    if (!(Test-Path -LiteralPath $homeDisk)) {
+        $seed = Join-Path $vm 'biz-home-template.qcow2'
+        if (!$HomeTemplateSha256 -or (Get-FileHash -LiteralPath $seed -Algorithm SHA256).Hash -ne $HomeTemplateSha256) {
+            throw 'Verify the template from biz-personal-disk with -HomeTemplateSha256 before first use.'
+        }
+        # Copy atomically without overwriting a previous session, even on simultaneous launches.
+        $tempDisk = Join-Path $vm ($vars+'.qcow2')
+        try {
+            [IO.File]::Copy($seed,$tempDisk,$false)
+            [IO.File]::Move($tempDisk,$homeDisk)
+        } finally {
+            if (Test-Path -LiteralPath $tempDisk) { Remove-Item -LiteralPath $tempDisk }
+        }
+    }
 }
 $copy = Join-Path $vm $vars
 Copy-Item -LiteralPath (Join-Path $vm 'template.fd') -Destination $copy

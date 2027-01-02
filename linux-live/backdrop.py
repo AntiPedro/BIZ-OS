@@ -77,7 +77,10 @@ def connection():
 
 
 def behind(widget, frame, box, overlay=False):
+    from health import constrained
     result = frame.crop(box)
+    if constrained():
+        return result
     try:
         d = connection()
         if not d or not widget.get_window():

@@ -13,6 +13,9 @@ import documents as docs
 import operations as ops
 import content
 import sound
+import health
+import sentez
+import conversation
 
 
 def children(widget):
@@ -39,6 +42,27 @@ def fail(kind,exc,tb):
     sys.__excepthook__(kind,exc,tb)
     errors.append(exc)
 sys.excepthook = fail
+assert health.pressure(1967,153,False)
+assert health.pressure(1967,300,True) and not health.pressure(1967,300,False)
+assert not health.pressure(1967,650,True)
+assert sentez.plan("Neden kasıyor?")[1] is sentez.diagnose
+assert "MiB" in sentez.diagnose()
+for bad in ("sesi 101 yap","terminal aç; çık","dosyaları sil","oyun modu && başka komut"):
+    assert sentez.plan(bad)[1] is None
+for bad in ("http://example.com","file:///tmp/test","https://key@example.com"):
+    try:
+        conversation.service(bad)
+    except ValueError:
+        continue
+    raise AssertionError(bad)
+with patch.object(conversation,"request") as request:
+    config = ("https://example.com/v1","","text","speech")
+    request.return_value = {"text":"Saat kaç?"}
+    assert conversation.transcribe(config,b"test")=="Saat kaç?"
+    request.return_value = {"choices":[{"message":{"content":"Sesi 90 yap"}}]}
+    with patch.object(sentez,"output") as command:
+        assert conversation.chat(config,[])=="Sesi 90 yap" and not command.called
+print("Sentez command bounds, simulated speech, conversation and pressure checks passed",flush=True)
 row = dict(name="mic",mute=False,volume={"mono":{"value":32768}})
 inputs = sound.endpoints("source",[row,dict(row,name="auto_null"),
     dict(row,name="out.monitor"),dict(row,name="loopback",monitor_of_sink=0)])
@@ -132,6 +156,23 @@ for mode in CATALOG:
     assert app.get_mapped() and app.get_title()=="Bız OS · "+NAMES[mode]
     assert hasattr(app,"genie")
     assert all(cmd in app.commands for cmd,_ in COMMANDS.get(mode,()))
+    if mode=="sentez":
+        from panels import matches
+        assert any(title=="Sentez AI" for title,*_ in matches("sentez"))
+        original = sentez.snapshot()
+        with patch.object(conversation,"listen") as listen, patch.object(conversation,"request") as cloud:
+            click(app.side,"Tasarruf")
+            assert sentez.snapshot()==original
+            click(app.main,"Vazgeç")
+            assert sentez.snapshot()==original
+            click(app.side,"Tasarruf")
+            click(app.main,"Uygula")
+            wait(lambda:app.side.get_sensitive() and ops.load("general").get("reduce"))
+            assert ops.load("dock-options")["genie"] is False
+            sentez.restore()
+            assert sentez.snapshot()==original
+            assert not listen.called and not cloud.called
+        print("Sentez consent, mode switch, preference restore and Spotlight passed",flush=True)
     if mode=="contacts":
         entries = [e for e in children(app.main) if isinstance(e,Gtk.Entry)]
         assert len(entries)==7

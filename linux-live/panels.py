@@ -392,6 +392,7 @@ class Flyout(Gtk.Window):
         self.inner.add(tabs)
         for icon,title,mode in (("audio-x-generic","Müzik","media"),("alarm","Saat","clock"),
                                 ("folder","Dosyalar","files"),("utilities-system-monitor","Görevler","monitor"),
+                                ("audio-input-microphone","Sentez AI","sentez"),
                                 ("preferences-system","Dinamik Ada","settings")):
             def launch(key=mode):
                 if key=="settings":

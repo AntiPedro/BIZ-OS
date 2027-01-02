@@ -416,6 +416,11 @@ class Panels:
             self.schedule()
             return False
         _,ox,oy = self.window.get_window().get_origin()
+        from health import constrained
+        if constrained() and self.images:
+            # Retain already-painted glass instead of re-reading the full desktop.
+            wallpaper.cache_clear()
+            return False
         frame = background(self.window)
         for widget,kind,radius in self.layers:
             xy = widget.translate_coordinates(self.window,0,0)
