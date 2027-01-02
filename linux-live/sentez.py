@@ -2,7 +2,6 @@
 from datetime import datetime
 import re
 import time
-import subprocess
 
 import documents as docs
 import operations as ops

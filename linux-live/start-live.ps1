@@ -44,7 +44,7 @@ $options = @(
     "-name Bız-OS-Golden-Gate -display $display -full-screen -L app/share",
     "-machine q35,accel=whpx,usb=off -smp $cpu,sockets=1,cores=$cpu,threads=1 -m ${ram}M -nodefaults",
     "-device virtio-serial-pci -chardev file,id=stats,path=$stats -device virtserialport,chardev=stats,name=org.biz.performance",
-    "$net -monitor none -boot order=d",
+    "$net -monitor none -boot order=d"
     if ($Persistent) {
         '-drive file=biz-home.qcow2,format=qcow2,if=virtio,cache=writeback'
     }

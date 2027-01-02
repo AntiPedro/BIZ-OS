@@ -1,5 +1,33 @@
 # Bız OS Linux Live • Golden Gate
 
+## Sentez AI
+
+Super + Q, Dinamik Ada veya Spotlight ile açılır. Yerel sekme “Neden
+kasıyor?”, “Sesi 40 yap”, “Oyun modu”, “Ayarları kaydet” ve “Geri al”
+gibi Türkçe komutları çevrimdışı işler. Eylemler ön izleme ve onay ister.
+Son on kayıt Dock büyütmesi, simge ve pencere animasyonları, otomatik
+gizleme, hareket azaltma ve işlemci ile bellek göstergelerini kapsar.
+Geri yükleme açık uygulamalara veya belgelere dokunmaz.
+
+Hizmet bağlantısında OpenAI uyumlu API taban adresini (örneğin
+`https://sunucu.example/v1`), modelini ve gerekiyorsa anahtarını gir.
+Sohbet son beş turu içerir. Model yanıtları komut olarak yorumlanmaz.
+Konuş düğmesi en fazla sekiz saniyelik sesi bellekte tutar. Sesi gönder
+ile `audio/transcriptions` kullanılır. Metni göndermeden önce düzenleyebilirsin.
+Seslendirme yerel eSpeak NG ile yanıtın ilk 320 karakterini okur.
+
+## Kişisel disk
+
+Varsayılan açılış geçicidir. Kişisel disk için aynı Actions çalışmasının
+`biz-personal-disk` paketinden `biz-home-template.qcow2` dosyasını `build/vm`
+içine koy. İlk çalıştırmada `-Persistent -HomeTemplateSha256 <HOME-SHA256SUMS içindeki değer>`
+seçeneklerini kullan. Sonraki açılışlar için `-Persistent` yeterlidir.
+Başlatıcı 8 GiB kapasiteli, kullanıldıkça büyüyen `build/vm/biz-home.qcow2`
+kopyasını bütün sürümlerde yeniden kullanır. Kopyayı yedeklemek için önce
+sanal makineyi kapat. Disk şifresizdir. Ev klasörü korunur, sistem paketleri
+ve canlı kullanıcı parolası korunmaz. Sistem Ayarları → Sistem bölümünden
+bağlanma durumunu doğrula.
+
 ## Canlı oturumda ses
 
 Windows başlatıcısı varsayılan olarak yalnız hoparlörü açar. `-Audio Duplex`
