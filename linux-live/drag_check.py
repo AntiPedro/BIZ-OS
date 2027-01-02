@@ -338,6 +338,39 @@ Gtk.main()
         assert prefs.genie is None and not prefs.get_window().get_state() & Gdk.WindowState.ICONIFIED
         assert prefs.heading.get_text()=="Masaüstü ve Dock"
         print("Dock open and reverse Genie restore retained settings state",flush=True)
+        prefs.hide()
+        import windows
+        from unittest.mock import patch
+        from suite import CATALOG
+        def until(condition):
+            deadline = time.monotonic()+4
+            while not condition() and time.monotonic()<deadline:
+                pump(.02)
+            assert condition(),(mode,events)
+        animate = windows.animate
+        def record(window,reverse):
+            started = animate(window,reverse)
+            if started and window is client:
+                events.append(reverse)
+            return started
+        with patch.object(windows,"animate",record):
+            for mode in CATALOG:
+                events = []
+                client = App(mode)
+                client.show_all()
+                until(lambda:events and client.genie is None)
+                if mode in ("contacts","store","capture"):
+                    pump(.25)
+                    Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,1920,1080).savev(
+                        "/frames/x11-suite-"+mode+".png","png",[],[])
+                windows.shrink(client)
+                until(lambda:client.genie is None and client.get_window().get_state() & Gdk.WindowState.ICONIFIED)
+                client.deiconify()
+                client.present()
+                until(lambda:len(events)>=3 and client.genie is None)
+                assert events==[True,False,True] and client.get_mapped(),(mode,events)
+                client.hide()
+                print("Guest Genie open, minimize, restore passed",mode,flush=True)
     finally:
         for p in reversed(processes):
             p.terminate()

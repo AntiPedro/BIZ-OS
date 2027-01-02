@@ -55,7 +55,7 @@ Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca
 | fotos | PHOTO_GRID sütunları ve PHOTO_HEADER yüksekliği. Yerel dizin görünümü, küçük resimler ve Ristretto önizlemesi |
 | terminal, calculadora | TERM ve KEYS tabloları. VTE ile Bash, dört işlem, Rust ile derece ve radyan destekli bilimsel işlemler ve birim dönüşümleri |
 | finder, ajustes | GTK gezinme, arama, klasörler ve ayarlar. Dosya yönetiminin kalan işlemleri PCManFM ile yapılır |
-| notas, lembretes, textedit | UTF-8 metin, oturumluk notlar ve işaretlenebilir liste. Zamanlanmış bildirim yok |
+| notas, lembretes, textedit | Oturumluk notlar, tek seferlik ve yinelenen hatırlatıcılar, UTF-8, UTF-8 BOM ve UTF-16 LE metin |
 | relogio, calendario | Tur süreli kronometre, geri sayım, aylık takvim ve etkinlik kaydı. Alarm için GNOME Saatler |
 | musica, quicktime | Müzik klasöründe arama, paylaşılan mpv oynatıcı, geçen süre ve 10 saniye atlama |
 | safari, mapas | Okuma Listesi ve kayıtlı yerler. Firefox ESR ve Apple Maps web araması. GNOME Haritalar ayrıca açılabilir |
@@ -92,6 +92,14 @@ değiştirir, Delete çöp sepetine taşır. Değişiklikler oturumla sınırlı
 Notlar ve Hatırlatıcılar arama ve listeden seçim sunar. Takvim bir gün
 üzerinde sağ tıkla etkinlik girişi açar. Metin Düzenleyici düz metin kaydeder.
 Yazı tipi ve hizalama yalnızca ekrandaki görünümü değiştirir.
+
+Hatırlatıcılar → Tarih ve Saat ile bir zaman belirleyin. Menü çubuğu açıkken
+on saniyede bir zamanı gelen kayıtları denetler. Pencere kapalıyken de bildirim
+gösterir. Yinelenen kaydı tamamlayınca tarihi ilerler. Ayın 31’i seçildiyse
+kısa aylarda son gün, martta tekrar 31’i kullanılır.
+
+Görevler CPU sütununda tek sanal çekirdek yüzde 100 sayılır. İlk örnekten
+sonra süreçlerin CPU süresi farkı ölçülür. PID ve başlama zamanı birlikte izlenir.
 
 ## Kontrol
 

@@ -18,7 +18,7 @@ import shell
 from glass import Strip, lib, Motion, Contact, dialog_surface
 from pins import Pins, preview
 import activation
-from suite import CATALOG
+from suite import CATALOG, ARTWORK
 
 endpoint = activation.claim(next((k for k in ("--apps","--stats","--about") if k in sys.argv),"dock"))
 
@@ -70,7 +70,7 @@ def artwork(key):
     choice = load("dock-art").get(key)
     if choice and "/" not in choice and (ROOT/"tahoe"/(choice+".png")).is_file():
         key = choice
-    file = ROOT/"tahoe"/(key+".png")
+    file = ROOT/"tahoe"/(ARTWORK.get(key,key)+".png")
     if file.is_file():
         return GdkPixbuf.Pixbuf.new_from_file(str(file))
     theme = Gtk.IconTheme.get_default()

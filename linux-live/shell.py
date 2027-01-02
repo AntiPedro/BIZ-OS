@@ -285,6 +285,8 @@ class Bar(Gtk.Window):
         self.changed()
         self.tick()
         GLib.timeout_add_seconds(1, self.tick)
+        from organizer import deliver_reminders
+        GLib.timeout_add_seconds(10,deliver_reminders,set())
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("button-press-event",self.press)
         self.hover_timer = None

@@ -46,7 +46,7 @@ def button(box, text, action):
                 other.get_style_context().remove_class("chosen")
             b.get_style_context().add_class("chosen")
             window = b.get_toplevel()
-            if getattr(window,"mode",None) in ("settings","files","photos"):
+            if getattr(window,"mode",None) in ("settings","files","photos",*CATALOG) and box==window.side:
                 window.panels.choose(b)
         b.connect("clicked", choose)
     b.connect("clicked", lambda _: action())
@@ -102,7 +102,7 @@ class App(Gtk.Window):
         self.add(row)
         self.side = column()
         self.side.set_spacing(2)
-        sidebar = {"settings":268,"files":210,"notes":282,"reminders":302,"calendar":218}.get(mode,162)
+        sidebar = {"settings":268,"files":210,"notes":282,"reminders":302,"calendar":218}.get(mode,210 if mode in CATALOG else 162)
         self.side.set_size_request(sidebar, -1)
         self.side.get_style_context().add_class("side")
         if mode=="settings":
@@ -203,6 +203,10 @@ class App(Gtk.Window):
             if path.is_dir() and path != HOME:
                 places.append((name,path,icon))
         places.append(("Duvar kâğıtları", ROOT, "image-x-generic"))
+        artwork = {"user-desktop":"desktop","folder-documents":"docs","folder-pictures":"pictures",
+                   "folder-download":"downloads","folder-music":"music","folder-videos":"videos",
+                   "user-home":"home"}
+        self.folder_icons = {p:"folder "+artwork[icon] for _,p,icon in places if icon in artwork}
         for text, path, icon in places:
             item = button(self.side, text, lambda p=path: self.visit(p))
             item.connect("button-press-event",lambda w,e,p=path:self.browser_ui.sidebar(w,e,p))
@@ -509,8 +513,8 @@ class App(Gtk.Window):
             image = Gtk.Image.new_from_icon_name("image-x-generic", Gtk.IconSize.DIALOG)
             viewers.decode(self,image,p,size)
         elif p.is_dir():
-            image = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                str(ROOT/"tahoe/folder default.png"), 68, 68, True))
+            folder = self.folder_icons.get(p,"folder default")
+            image = Gtk.Image.new_from_pixbuf(viewers.folder_icon(folder))
         else:
             image = Gtk.Image.new_from_icon_name("text-x-generic", Gtk.IconSize.DIALOG)
         tile.pack_start(image, True, True, 0)
@@ -585,6 +589,8 @@ class App(Gtk.Window):
         self.list.connect("row-activated", lambda _, row: self.select(row))
         button(self.tools, "+", self.new_note).set_tooltip_text("Yeni")
         if self.mode == "reminders":
+            from organizer import schedule
+            button(self.tools,"Tarih ve Saat",lambda:docs.guard(self,lambda:schedule(self)))
             button(self.tools, "Tamamlandı", self.toggle)
         for path in sorted(self.store.glob("*.txt"),reverse=True):
             self.add_row(path)
@@ -609,6 +615,19 @@ class App(Gtk.Window):
         if self.current is None:
             return
         value = self.buffer.get_text(*self.buffer.get_bounds(), True)
+        if not value.startswith("✓ "):
+            from organizer import advance
+            items = ops.load("schedule")
+            key = self.current.path.name
+            if key in items and items[key].get("repeat"):
+                try:
+                    items[key] = advance(items[key],datetime.now())
+                    ops.save("schedule",items)
+                    self.summary(self.current,value)
+                    self.select(self.current)
+                except (ValueError,OverflowError,OSError) as exc:
+                    self.status.set_text(str(exc))
+                return
         self.buffer.set_text(value[2:] if value.startswith("✓ ") else "✓ "+value)
         if self.filter_mode!="all":
             self.filter_notes(self.filter_mode)
@@ -619,6 +638,9 @@ class App(Gtk.Window):
         row.title.set_text(title[:80] or "Adsız")
         when = datetime.fromtimestamp(row.path.stat().st_mtime)
         row.detail.set_text(when.strftime("%d %b  %H:%M")+"   "+(body.strip().split("\n")[0][:60] or ""))
+        if self.mode=="reminders":
+            from organizer import scheduled
+            row.detail.set_text(scheduled(row.path) or row.detail.get_text())
         row.changed()
         rows = self.list.get_children()
         self.section.set_text(f"{len(rows)} kayıt")
@@ -638,6 +660,10 @@ class App(Gtk.Window):
             self.buffer.set_text(text)
         def trash():
             Gio.File.new_for_path(str(row.path)).trash(None)
+            if self.mode=="reminders":
+                items = ops.load("schedule")
+                if items.pop(row.path.name,None):
+                    ops.save("schedule",items)
             row.destroy()
             if self.list.get_children():
                 first = self.list.get_children()[0]
@@ -681,6 +707,9 @@ class App(Gtk.Window):
         self.text.set_editable(True)
         self.buffer.set_text(row.path.read_text())
         self.stamp.set_text(datetime.fromtimestamp(row.path.stat().st_mtime).strftime("%d %B %Y  %H:%M"))
+        if self.mode=="reminders":
+            from organizer import scheduled
+            self.stamp.set_text(scheduled(row.path) or self.stamp.get_text())
         self.current = row
         self.list.select_row(row)
         self.text.grab_focus()

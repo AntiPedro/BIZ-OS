@@ -2,11 +2,131 @@
 import calendar
 import os
 from collections import deque
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from gi.repository import Gtk, GLib
 from glass import lib
 import menus
+import operations as ops
+import documents as docs
+
+
+REPEAT = ("Bir kez","Her gün","Hafta içi","Her hafta","Her ay","Her yıl")
+
+
+def advance(item,now):
+    # lembretes::advance keeps the original day across short months.
+    from content import query
+    due = datetime.fromisoformat(item["when"])
+    anchor = item["day"]
+    mode = item["repeat"]
+    if mode not in range(1,6):
+        return None
+    while True:
+        if mode in (4,5):
+            if mode==4:
+                next_day = date.fromisoformat(query(8,f"{due.year}-{due.month}-{anchor}"))
+            else:
+                year = due.year+1
+                next_day = date(year,due.month,min(anchor,calendar.monthrange(year,due.month)[1]))
+            due = datetime.combine(next_day,due.time())
+        else:
+            due += timedelta(days=7 if mode==3 else 1)
+            while mode==2 and due.weekday()>4:
+                due += timedelta(days=1)
+        if due>=now:
+            return dict(item,when=due.isoformat(timespec="minutes"))
+
+
+def schedule(app):
+    from glass import dialog_surface
+    if app.current is None:
+        return
+    key = app.current.path.name
+    values = ops.load("schedule")
+    item = values.get(key,{})
+    due = datetime.fromisoformat(item["when"]) if item else datetime.now()+timedelta(minutes=5)
+    dialog = Gtk.Dialog(title="Tarih ve Saat",transient_for=app,modal=True)
+    dialog.add_buttons("Vazgeç",Gtk.ResponseType.CANCEL,"Zamanı kaldır",Gtk.ResponseType.REJECT,
+                       "Kaydet",Gtk.ResponseType.OK)
+    box = dialog.get_content_area()
+    box.set_border_width(12)
+    box.set_spacing(8)
+    day = Gtk.Calendar()
+    day.select_month(due.month-1,due.year)
+    day.select_day(due.day)
+    box.add(day)
+    row = Gtk.Box(spacing=8)
+    hour = Gtk.SpinButton.new_with_range(0,23,1)
+    minute = Gtk.SpinButton.new_with_range(0,59,1)
+    hour.set_value(due.hour)
+    minute.set_value(due.minute)
+    repeat = Gtk.ComboBoxText()
+    for name in REPEAT:
+        repeat.append_text(name)
+    repeat.set_active(item.get("repeat",0))
+    for control in (hour,Gtk.Label(label=":"),minute,repeat):
+        row.add(control)
+    box.add(row)
+    dialog_surface(dialog)
+    dialog.show_all()
+    try:
+        result = dialog.run()
+        if result==Gtk.ResponseType.OK:
+            y,m,d = day.get_date()
+            when = datetime(y,m+1,d,hour.get_value_as_int(),minute.get_value_as_int())
+            if not 1900<=y<=9998:
+                raise ValueError("1900 ile 9998 arasında bir yıl seçin.")
+            anchor = item["day"] if (when.date()==due.date() and item.get("repeat")==repeat.get_active()) else d
+            values[key] = dict(when=when.isoformat(timespec="minutes"),repeat=repeat.get_active(),day=anchor)
+        elif result==Gtk.ResponseType.REJECT:
+            values.pop(key,None)
+        else:
+            return
+        ops.save("schedule",values)
+        if app.current and app.current.path.name==key:
+            app.summary(app.current,app.current.content)
+            app.select(app.current)
+    finally:
+        dialog.destroy()
+
+
+def scheduled(path):
+    item = ops.load("schedule").get(path.name)
+    if item:
+        return datetime.fromisoformat(item["when"]).strftime("%d.%m.%Y  %H:%M")+"   ·   "+REPEAT[item["repeat"]]
+    return ""
+
+
+def alerts(now,seen):
+    active = set()
+    for key,item in ops.load("schedule").items():
+        if not key.endswith(".txt") or not key[:-4].isdigit():
+            continue
+        path = ops.STATE/"reminders"/key
+        try:
+            due = datetime.fromisoformat(item["when"])
+            if due>now or not ops.accessible(path):
+                continue
+            with path.open() as f:
+                title = f.readline(200).strip()
+            if not title or title.startswith("✓ "):
+                continue
+            token = (key,due)
+            active.add(token)
+            if token not in seen:
+                yield title
+        except (OSError,ValueError,KeyError,TypeError):
+            continue
+    seen.clear()
+    seen.update(active)
+
+
+def deliver_reminders(seen):
+    import subprocess
+    for title in alerts(datetime.now(),seen):
+        subprocess.Popen(["notify-send","--app-name=Bız OS","--","Hatırlatıcılar",GLib.markup_escape_text(title)])
+    return True
 
 
 def agenda(app, data, button, label, clear, scroll):
@@ -121,8 +241,11 @@ def agenda(app, data, button, label, clear, scroll):
     show(app.date)
 
 
-def processes():
+def processes(samples=None):
     page = os.sysconf("SC_PAGE_SIZE")
+    hz = os.sysconf("SC_CLK_TCK")
+    now = GLib.get_monotonic_time()
+    fresh = {}
     for p in Path("/proc").iterdir():
         if not p.name.isdigit():
             continue
@@ -130,9 +253,23 @@ def processes():
             line = (p/"stat").read_text(errors="replace")
             name,_,tail = line.rpartition(")")
             fields = tail.split()
-            yield int(p.name),name.partition("(")[2],int(fields[21])*page/1048576,fields[0]
+            # /proc/PID/stat fields 14+15, 20, 22 and 24. Include start time
+            # in the sample key so a recycled PID never inherits CPU history.
+            key = (p.name,fields[19])
+            ticks = int(fields[11])+int(fields[12])
+            fresh[key] = (now,ticks)
+            cpu = 0.
+            if samples and key in samples:
+                before,prev = samples[key]
+                if now>before:
+                    cpu = max(0,ticks-prev)*100_000_000/(hz*(now-before))
+            yield (int(p.name),name.partition("(")[2],int(fields[21])*page/1048576,fields[0],
+                   cpu,ticks/hz,int(fields[17]))
         except (OSError,ValueError,IndexError):
             continue
+    if samples is not None:
+        samples.clear()
+        samples.update(fresh)
 
 
 class Resources:
@@ -171,7 +308,9 @@ class Resources:
 
 
 def monitor(app, button, label, scroll):
-    store = Gtk.ListStore(int,str,float,str)
+    from content import query
+    store = Gtk.ListStore(int,str,float,str,float,float,int)
+    samples = {}
     app.model = store
     search = Gtk.SearchEntry(placeholder_text="Süreç ara")
     app.tools.add(search)
@@ -184,19 +323,23 @@ def monitor(app, button, label, scroll):
         if not hit:
             return menus.popup(app,event,[("Yenile",sample)])
         widget.get_selection().select_path(hit[0])
-        pid,name,mem,state = store[hit[0]]
+        pid,name,mem,state,cpu,seconds,threads = store[hit[0]]
         def copy(text):
             Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text,-1)
         return menus.popup(app,event,[("Süreç Adını Kopyala",lambda:copy(name)),
             ("PID Kopyala",lambda:copy(str(pid))),("Ayrıntıları Kopyala",
-                lambda:copy(f"{pid} · {name} · {mem:.1f} MiB · {state}")),None,
+                lambda:copy(f"{pid} · {name} · {mem:.1f} MiB · {state} · %{cpu:.1f} CPU · {threads} iş parçacığı")),None,
             ("Bu Süreci Filtrele",lambda:search.set_text(str(pid)))])
     view.connect("button-press-event",context)
-    for i,title in enumerate(("PID","Süreç","Bellek (MiB)","Durum")):
+    for i,title in enumerate(("PID","Süreç","Bellek (MiB)","Durum","CPU %","CPU süresi","İş parçacığı")):
         renderer = Gtk.CellRendererText(height=24)
         col = Gtk.TreeViewColumn(title,renderer,text=i)
         if i==2:
             col.set_cell_data_func(renderer,lambda c,r,m,it,*_: r.set_property("text",f"{m[it][2]:.1f}"))
+        if i==4:
+            col.set_cell_data_func(renderer,lambda c,r,m,it,*_:r.set_property("text",query(23,str(m[it][4]))))
+        if i==5:
+            col.set_cell_data_func(renderer,lambda c,r,m,it,*_:r.set_property("text",query(24,str(round(m[it][5]*1e7)))))
         col.set_sort_column_id(i)
         col.set_expand(i==1)
         view.append_column(col)
@@ -229,7 +372,7 @@ def monitor(app, button, label, scroll):
         app.status.set_text(f"{len(store)} / {len(rows)} süreç")
     def sample():
         if app.get_mapped():
-            rows[:] = list(processes())
+            rows[:] = list(processes(samples))
             cpu,total,free,oom = resources.sample()
             history.append(1-free/total)
             usage = "…" if cpu is None else f"%{cpu}"
@@ -240,6 +383,8 @@ def monitor(app, button, label, scroll):
         return True
     search.connect("search-changed",refresh)
     button(app.side,"Bellek",lambda:store.set_sort_column_id(2,Gtk.SortType.DESCENDING))
+    button(app.side,"CPU",lambda:store.set_sort_column_id(4,Gtk.SortType.DESCENDING)).set_tooltip_text("Bir sanal çekirdek %100 olarak sayılır.")
+    button(app.side,"Çıkmaya Zorla…",lambda:docs.launch("quit"))
     button(app.side,"Süreç adı",lambda:store.set_sort_column_id(1,Gtk.SortType.ASCENDING))
     store.set_sort_column_id(2,Gtk.SortType.DESCENDING)
     app.connect("map",lambda *_:sample())

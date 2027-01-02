@@ -155,6 +155,8 @@ class Editor(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.win = win
         self.path = None
+        self.encoding = "utf-8"
+        self.newline = "\n"
         from glass import lib
         bar = Gtk.Box(spacing=4)
         bar.set_border_width(5)
@@ -250,6 +252,7 @@ class Editor(Gtk.Box):
 
     def new(self):
         if self.confirm():
+            self.encoding,self.newline = "utf-8","\n"
             self.set_doc(None, "")
 
     def load(self,path=None):
@@ -257,10 +260,15 @@ class Editor(Gtk.Box):
             try:
                 if path.stat().st_size > 8388608:
                     raise ValueError("8 MiB metin sınırı")
-                text = path.read_text(encoding="utf-8")
+                import content
+                raw = path.read_bytes()
+                encoding,skip = content.query(25," ".join(map(str,raw[:3]))).split()
+                text = raw[int(skip):].decode("utf-8" if encoding=="utf-8-sig" else encoding)
                 if "\0" in text:
                     raise ValueError("Metin dosyası değil")
-                self.set_doc(path, text)
+                self.encoding = encoding
+                self.newline = "\r\n" if "\r\n" in text else "\r" if "\r" in text else "\n"
+                self.set_doc(path,text.replace("\r\n","\n").replace("\r","\n"))
             except (OSError, ValueError) as err:
                 self.status.set_text(str(err)[:36])
 
@@ -270,8 +278,11 @@ class Editor(Gtk.Box):
             return False
         try:
             import tempfile
-            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as f:
+            with tempfile.NamedTemporaryFile(dir=path.parent,delete=False,mode="w",
+                    encoding=self.encoding,newline=self.newline) as f:
                 tmp = Path(f.name)
+                if self.encoding=="utf-16-le":
+                    f.write("\ufeff")
                 f.write(self.buf.get_text(*self.buf.get_bounds(), True))
             tmp.replace(path)
         except OSError as err:

@@ -1,4 +1,40 @@
 use std::f64::consts::PI;
+// apps/textedit/src/main.rs
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum TextEncoding {
+    Utf8,
+    #[default]
+    Utf8Bom,
+    Utf16Le,
+}
+impl TextEncoding {
+    fn detect(prefix: &[u8]) -> Self {
+        if prefix.starts_with(&[0xff, 0xfe]) {
+            Self::Utf16Le
+        } else if prefix.starts_with(&[0xef, 0xbb, 0xbf]) {
+            Self::Utf8Bom
+        } else {
+            Self::Utf8
+        }
+    }
+    fn bom(self) -> &'static [u8] {
+        match self {
+            Self::Utf8 => &[],
+            Self::Utf8Bom => &[0xef, 0xbb, 0xbf],
+            Self::Utf16Le => &[0xff, 0xfe],
+        }
+    }
+}
+// apps/monitor/src/main.rs
+fn pct(v: f64) -> String {
+    comma(format!("{v:.1}"))
+}
+fn cpu_time(t: u64) -> String {
+    let cs = t / 100000;
+    let s = cs / 100;
+    let (h, m, s, cs) = (s / 3600, (s / 60) % 60, s % 60, cs % 100);
+    comma(if h > 0 { format!("{h}:{m:02}:{s:02}.{cs:02}") } else { format!("{m}:{s:02}.{cs:02}") }) // os centésimos com o separador do idioma
+}
 // apps/calculadora/src/main.rs
 fn gamma(x: f64) -> f64 {
     if x < 0.5 {

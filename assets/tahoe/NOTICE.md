@@ -20,3 +20,16 @@ PNG conversions from the local design package icones/tahoe. CI crops transparent
     Calendar          calendar.svg
     Notes             tomboy.svg
     Music             gnome-music.svg
+    Contacts          addressbook.svg
+    Screenshot        accessories-screenshot.svg
+    Maps              gnome-maps.svg
+    Weather           indicator-weather.svg
+    App Store         softwarecenter.svg
+    Preview           org.gnome.Loupe.svg
+    folder docs       folder-documents.svg
+    folder downloads  folder-download.svg
+    folder pictures   folder-images.svg
+    folder desktop    user-desktop.svg
+    folder home       user-home.svg
+    folder music      folder-music.svg
+    folder videos     folder-videos.svg

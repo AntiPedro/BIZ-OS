@@ -3,6 +3,8 @@ use crate::{busca, repeat, timer, unidades};
 use std::cell::RefCell;
 include!("../third_party/GoldenGate/suite.inc");
 
+fn comma(text:String) -> String { text.replace('.',",") }
+
 mod notes {
     use std::collections::HashMap;
     use crate::idioma::tr;
@@ -98,6 +100,18 @@ fn resolve(action:u32, input:&str, now:u64) -> Option<String> {
             let (code,day) = input.split_once(' ')?;
             Some(cond_emoji(code.parse().ok()?,day=="1").into())
         }
+        23 => Some(pct(input.parse().ok()?)),
+        24 => Some(cpu_time(input.parse().ok()?)),
+        25 => {
+            let prefix = input.split_whitespace().map(str::parse::<u8>).collect::<Result<Vec<_>,_>>().ok()?;
+            let encoding = TextEncoding::detect(&prefix);
+            let name = match encoding {
+                TextEncoding::Utf8 => "utf-8",
+                TextEncoding::Utf8Bom => "utf-8-sig",
+                TextEncoding::Utf16Le => "utf-16-le",
+            };
+            Some(format!("{name} {}",encoding.bom().len()))
+        }
         _ => None,
     }
 }
@@ -120,6 +134,8 @@ pub unsafe extern "C" fn app_query(action:u32, src:*const u8,n:usize,now:u64,
 
 #[test]
 fn live_models() {
+    assert_eq!(resolve(25,"255 254 65",0).as_deref(),Some("utf-16-le 2"));
+    assert_eq!(resolve(24,"615000000",0).as_deref(),Some("1:01,50"));
     assert_eq!(resolve(10,"sin 90 deg",0).as_deref(),Some("1"));
     assert!(resolve(10,"tan 90 deg",0).is_none());
     assert_eq!(resolve(10,"√ -8 3",0).as_deref(),Some("-2"));

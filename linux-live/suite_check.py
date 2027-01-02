@@ -7,6 +7,8 @@ from unittest.mock import patch
 from apps import App, NAMES, Gtk
 from suite import CATALOG, COMMANDS, BUILDERS, cards, encode_card
 from utilities import stopwatch
+from datetime import datetime
+from organizer import advance,alerts,processes
 import documents as docs
 import operations as ops
 import content
@@ -50,6 +52,37 @@ click(watch,"Sıfırla")
 assert not any(isinstance(w,Gtk.Label) and "Tur 1" in w.get_text() for w in children(watch))
 source = Path.home()/"Örnek"
 source.mkdir()
+from utilities import Editor
+editor = Editor(Gtk.Window())
+for enc in ("utf-8","utf-8-sig","utf-16"):
+    path = source/"metin.txt"
+    raw = "Değişiklik\r\nİstanbul".encode(enc)
+    path.write_bytes(raw)
+    editor.load(path)
+    assert editor.buf.get_text(*editor.buf.get_bounds(),True)=="Değişiklik\nİstanbul"
+    assert editor.save() and path.read_bytes()==raw
+samples = {}
+assert list(processes(samples)) and samples
+assert all(cpu>=0 and seconds>=0 and threads>0 for *_,cpu,seconds,threads in processes(samples))
+now = datetime(2028,1,31,10,0)
+monthly = dict(when="2028-01-31T10:00",day=31,repeat=4)
+feb = advance(monthly,now)
+assert feb["when"]=="2028-02-29T10:00"
+assert advance(feb,now)["when"]=="2028-03-31T10:00"
+assert advance(dict(feb,day=29,repeat=5),now)["when"]=="2029-02-28T10:00"
+assert advance(dict(monthly,when="2028-02-04T10:00",repeat=2),now)["when"]=="2028-02-07T10:00"
+reminder = App("reminders")
+reminder.buffer.set_text("Toplantı")
+name = reminder.current.path.name
+ops.save("schedule",{name:monthly})
+seen = set()
+assert list(alerts(now,seen))==["Toplantı"] and not list(alerts(now,seen))
+with patch("organizer.datetime",wraps=datetime) as clock:
+    clock.now.return_value = now
+    reminder.toggle()
+assert ops.load("schedule")[name]==feb and not list(alerts(now,seen))
+assert reminder.current.path.read_text()=="Toplantı"
+print("Encoding, process accounting, repeat dates and guest reminder delivery passed",flush=True)
 (source/"dosya.txt").write_text("test")
 zip_path = ops.compress([source],Path.home()/"Yedek.zip")
 assert (ops.extract(zip_path)/"Örnek/dosya.txt").read_text()=="test"

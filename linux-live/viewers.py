@@ -9,6 +9,11 @@ import subprocess
 pool = ThreadPoolExecutor(max_workers=2)
 
 
+@lru_cache(maxsize=12)
+def folder_icon(name):
+    return GdkPixbuf.Pixbuf.new_from_file_at_scale("/usr/share/biz/tahoe/"+name+".png",68,68,True)
+
+
 @lru_cache(maxsize=64)
 def thumbnail(path, size, mtime):
     if path.parent==Path("/usr/share/biz") and path.name in ("strait.png","baker-beach.jpg") and size<=420:

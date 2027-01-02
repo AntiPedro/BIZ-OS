@@ -33,6 +33,12 @@ CATALOG = {
 }
 
 
+# Keep the stored Dock keys unchanged when changing artwork.
+ARTWORK = {"x-office-address-book":"Contacts","image-x-generic":"Preview",
+           "map":"Maps","weather-clear":"Weather","system-software-install":"App Store",
+           "camera-photo":"Screenshot","audio-x-generic":"Music"}
+
+
 COMMANDS = {
     "contacts":(("new","Yeni Kişi"),("save","Kaydet")),
     "reading":(("save","Kaydet"),),"maps":(("save","Kaydet"),),
@@ -64,6 +70,12 @@ def build(app,button,column,label,clear,scroll):
     class Window:
         def __init__(self):
             self.app = app
+            app.get_style_context().add_class("suite")
+            icon = CATALOG[app.mode][0]
+            if icon in ARTWORK:
+                app.set_icon_from_file(str(docs.ROOT/"tahoe"/(ARTWORK[icon]+".png")))
+            else:
+                app.set_icon_name(icon)
             self.generation = 0
             self.closed = False
             self.list = column()
@@ -85,6 +97,9 @@ def build(app,button,column,label,clear,scroll):
         def action(self,box,title,fn):
             b = button(box,title,lambda:docs.guard(app,fn))
             b.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+            if box==self.body:
+                b.get_style_context().add_class("suite-row")
+                b.get_child().set_xalign(0)
             return b
 
         def tool(self,title,fn,command=None):
@@ -184,7 +199,13 @@ def contacts(ui):
     people = ops.load("contacts")
     current = None
     entries = []
-    avatar = ui.title("")
+    avatar = Gtk.Label(halign=Gtk.Align.CENTER)
+    avatar.get_style_context().add_class("initials")
+    ui.body.add(avatar)
+    name = ui.title("")
+    name.set_xalign(.5)
+    name.set_ellipsize(Pango.EllipsizeMode.END)
+    name.set_line_wrap(False)
     for key in ("Ad Soyad","Şirket","Cep telefonu","E-posta","Adres","Doğum günü","Notlar"):
         field = Gtk.Entry(hexpand=True,max_length=1500)
         entries.append(field)
@@ -196,7 +217,8 @@ def contacts(ui):
         values = people.get(key,[""]*len(entries))
         for field,value in zip(entries,values):
             field.set_text(value)
-        avatar.set_text(query(12,values[0])+"    "+values[0] if key else "Yeni Kişi")
+        avatar.set_text(query(12,values[0]) if key else "+")
+        name.set_text(values[0] if key else "Yeni Kişi")
         ui.status("")
         entries[0].grab_focus()
 
@@ -527,10 +549,34 @@ def music(ui):
 
 
 def store(ui):
+    from apps import NAMES
     programs = sorted((a for a in Gio.AppInfo.get_all() if a.should_show()),key=lambda a:a.get_display_name().casefold())
+    section = "Bız OS"
+    field = ui.search("Uygulama ara",lambda text:show(text))
+    def change(name):
+        nonlocal section
+        section = name
+        show(field.get_text())
     def show(q=""):
         ui.reset()
-        ui.title("Yüklü uygulamalar")
+        ui.title(section)
+        if section=="Bız OS":
+            for mode,title in sorted(NAMES.items(),key=lambda pair:pair[1].casefold()):
+                if q.casefold() not in title.casefold() or mode=="store":
+                    continue
+                b = ui.action(ui.body,title,lambda m=mode:docs.launch(m))
+                icon = CATALOG.get(mode,("application-x-executable",))[0]
+                art = ARTWORK.get(icon) or {"photos":"Photos","files":"Finder","clock":"Clock",
+                    "calendar":"Calendar","settings":"Settings","terminal":"Terminal","editor":"TextEdit",
+                    "notes":"Notes","calc":"Calculator","monitor":"Activity Monitor","media":"Music"}.get(mode)
+                if art:
+                    img = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(docs.ROOT/"tahoe"/(art+".png")),34,34,True)
+                    b.set_image(Gtk.Image.new_from_pixbuf(img))
+                else:
+                    b.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.LARGE_TOOLBAR))
+                b.set_always_show_image(True)
+            ui.body.show_all()
+            return
         for program in programs:
             title = program.get_display_name()
             if q.casefold() in title.casefold():
@@ -540,9 +586,10 @@ def store(ui):
                     b.set_always_show_image(True)
                 b.set_tooltip_text(program.get_description())
         ui.body.show_all()
+    for name in ("Bız OS","Yüklü uygulamalar"):
+        ui.side(name,lambda n=name:change(n))
     ui.external("Keşfet…","gnome-software","--mode=overview")
     ui.external("Güncellemeler…","gnome-software","--mode=updates")
-    ui.search("Uygulama ara",show)
     show()
 
 
@@ -571,9 +618,14 @@ def capture(ui):
         delay.append(value,value+" sn")
     delay.set_active(0)
     ui.row(Gtk.Label(label="Gecikme"),delay)
+    clipboard = Gtk.CheckButton(label="Görüntüyü panoya da kopyala")
+    pointer = Gtk.CheckButton(label="Fare imlecini göster")
+    ui.body.add(clipboard)
+    ui.body.add(pointer)
     def shoot(options):
         path = ops.unique(docs.desktop_dir()/datetime.now().strftime("Ekran %Y-%m-%d %H.%M.%S.png"))
         seconds = int(delay.get_active_id())
+        options = options+(["-p"] if pointer.get_active() else [])
         ui.app.hide()
         def take():
             try:
@@ -586,6 +638,11 @@ def capture(ui):
             ui.app.present()
             if result:
                 ui.status(result)
+                if clipboard.get_active():
+                    from gi.repository import Gdk
+                    clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                    clip.set_image(GdkPixbuf.Pixbuf.new_from_file(str(result)))
+                    clip.store()
                 ui.action(ui.body,result.name,lambda:docs.launch("preview",result)).show_all()
             else:
                 ui.status("Çekim iptal edildi veya tamamlanamadı.")

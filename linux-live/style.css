@@ -39,6 +39,17 @@ window.gate.csd decoration, window.gate.solid-csd decoration, window.gate decora
 }
 .gate .side button image {color:#64b4ff;}
 .gate .side button.chosen image {color:white;}
+.gate.suite .content-glass button.suite-row {
+  padding:10px 14px; border-radius:10px; background:rgba(60,61,65,.65);
+  border:1px solid rgba(255,255,255,.07);
+}
+.gate.suite .content-glass button.suite-row:hover {background:rgba(84,86,92,.86);}
+.gate.suite label.initials {
+  min-width:64px; min-height:64px; border-radius:32px; font:bold 22px Inter;
+  background-image:linear-gradient(to bottom,#a6adb9,#717988); color:white;
+}
+.gate.suite .content-glass entry {border-radius:8px;padding:4px 10px;}
+.gate.suite .content-glass label.heading {font:bold 16px Inter;padding:8px 0;}
 .gate .side button {padding:3px 8px;}
 .gate .side button label {font-size:10pt;}
 .gate .side button box {margin:0;}
