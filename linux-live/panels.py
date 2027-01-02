@@ -385,8 +385,9 @@ class Flyout(Gtk.Window):
         self.timer = GLib.timeout_add_seconds(1,update)
 
     def island(self):
-        self.inner.set_spacing(6)
+        self.inner.set_spacing(10)
         self.inner.set_border_width(10)
+        self.set_size_request(self.width,154)
         tabs = Gtk.Box(spacing=5)
         self.inner.add(tabs)
         for icon,title,mode in (("audio-x-generic","Müzik","media"),("alarm","Saat","clock"),

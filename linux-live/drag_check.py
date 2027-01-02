@@ -223,6 +223,16 @@ Gtk.main()
         assert toggle._contact.lens is None and slider._contact.lens is None
         print("Clisse pointer, keyboard, toggle, slider, menu binding and cleanup passed",flush=True)
 
+        for key in ("alt+F4","Escape"):
+            overview = subprocess.Popen([sys.executable,str(Path(script).with_name("shell.py")),"--overview"])
+            processes.append(overview)
+            pump(1.4)
+            active = subprocess.check_output(["xdotool","getactivewindow","getwindowname"],text=True)
+            assert active.strip()=="Pencereler",active
+            drive("key",key)
+            assert overview.wait(timeout=4)==0
+        print("Overview received focus and dismissed via Alt+F4 and Escape",flush=True)
+
         for mode in ("notes","center","island","search"):
             popup = Flyout(mode)
             popup.show_all()

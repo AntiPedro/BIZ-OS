@@ -69,7 +69,9 @@ def overview():
     from gi.repository import GdkX11
     candidates = list(reversed(windows()))
     panel = Gtk.Window(title="Pencereler")
-    panel.set_skip_taskbar_hint(True)
+    # Openbox must focus the overview for Escape and Alt+F4. Treat it
+    # as a shell dialog, so the Dock doesn't animate its full-screen map.
+    panel.set_type_hint(Gdk.WindowTypeHint.DIALOG)
     panel.set_position(Gtk.WindowPosition.CENTER)
     panel.get_style_context().add_class("gate")
     panel.set_decorated(False)
@@ -566,4 +568,7 @@ if __name__ == "__main__":
         window.desk = Desktop(window)
         window.desk.show_all()
     window.show_all()
+    if "--overview" in sys.argv:
+        from gi.repository import GdkX11
+        window.present_with_time(GdkX11.x11_get_server_time(window.get_window()))
     Gtk.main()
