@@ -144,6 +144,7 @@ class Dock(Gtk.Window):
         self.pointer_y = 0
         self.indicators = set()
         self.clients = {}
+        self.previews = {}
         self.frame_times = []
         self.set_default_size(self.width, self.height)
         self.move((screen.get_width()-self.width)//2, screen.get_height()-self.height)
@@ -326,6 +327,9 @@ class Dock(Gtk.Window):
     def refresh_windows(self, *_):
         self.texture.invalidate()
         current = shell.windows()
+        for win in list(self.previews):
+            if win not in current or not win.is_minimized():
+                del self.previews[win]
         self.indicators = {i for i in range(app_count) if self.running(i,current)}
         # A session-only slot per unmatched window. Never persist the title
         # or use it as a path/command. Recycle slots after the client exits.
@@ -356,6 +360,15 @@ class Dock(Gtk.Window):
             self.relayout(self.order)
             self.animate()
         self.targets()
+        self.queue_draw()
+
+    def preview_window(self,win):
+        from backdrop import thumbnail
+        self.previews.pop(win,None)
+        if win.is_minimized():
+            image = thumbnail(win,180,110)
+            if image:
+                self.previews[win] = Gdk.cairo_surface_create_from_pixbuf(image,1,None)
         self.queue_draw()
 
     def animate(self):
@@ -735,7 +748,21 @@ class Dock(Gtk.Window):
                 cr.translate(size/2,size/2)
                 cr.scale(response.sx,response.sy)
                 cr.translate(-size/2,-size/2)
-            cr.set_source_surface(sprite(i,size),0,0)
+            # Keep each app's click target stable during the transition.
+            # A minimized client replaces the tile face with its last frame.
+            thumb = next((self.previews[w] for w in self.running(i,self.previews)),None) if self.previews else None
+            if thumb:
+                factor = min(size/thumb.get_width(),size/thumb.get_height())
+                cr.save()
+                cr.translate((size-factor*thumb.get_width())/2,(size-factor*thumb.get_height())/2)
+                cr.scale(factor,factor)
+                cr.set_source_surface(thumb,0,0)
+                cr.paint()
+                cr.restore()
+                mini = max(8,round(size*.4))
+                cr.set_source_surface(sprite(i,mini),size-mini,size-mini)
+            else:
+                cr.set_source_surface(sprite(i,size),0,0)
             cr.rectangle(0,0,size,size)
             cr.clip()
             if self.pressed==i:
@@ -745,6 +772,12 @@ class Dock(Gtk.Window):
             if response:
                 self.touch.sheen(cr)
             cr.restore()
+            if i==self.pinned[-1] or (i not in self.pinned and self.display.index(i)==len(self.pinned)-1):
+                cr.set_source_rgba(1,1,1,.28)
+                cr.set_line_width(1)
+                cr.move_to(x-5.5,top+11)
+                cr.line_to(x-5.5,base-11)
+                cr.stroke()
             if i in self.indicators:
                 cr.set_source_rgba(1, 1, 1, .95)
                 cr.arc(x+size/2, base-3, 1.8, 0, 2*math.pi)

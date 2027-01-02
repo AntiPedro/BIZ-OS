@@ -41,9 +41,10 @@ assert lib.slide(140,28,200,.016,1).lift>0
 print("Dock pins, reorder, drag-out, spring and liquid selection passed",flush=True)
 
 desk = Desktop(None)
-assert desk.cell(0)[2]==desk.w-10
-assert desk.hit(desk.w-63,70)=="home"
-assert intersects(desk.cell(1),(desk.w-120,35,desk.w,270))
+edge = 0 if desk.w>=1600 else desk.w-120
+assert (desk.cell(0)[0]==10 if desk.w>=1600 else desk.cell(0)[2]==desk.w-10)
+assert desk.hit(edge+60,70)=="home"
+assert intersects(desk.cell(1),(edge,35,edge+120,270))
 assert not intersects(desk.cell(2),(0,0,60,20))
 from unittest.mock import patch
 with patch.object(documents,"prompt",side_effect=["Test klasörü","İlk.txt","Yeni.txt"]):

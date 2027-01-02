@@ -100,3 +100,8 @@ Linux uyarlamaları linux-live/content.rs ve content.py içinde bulunur. Kaynak 
 sidebar.rs, apps/ajustes/src/paginas.rs renklerini ve paginas3.rs içindeki
 sidebar_items kayıtlarının kimlik, grup ve renklerini içerir. Linux tarafı
 desteklenen sayfaları kimlikle eşleyip GTK simgelerini ve konuk verilerini kullanır.
+
+linux-live/widgets.py, shell/src/widgets.rs içindeki SMALL, MEDIUM, GAP,
+MARGIN, RADIUS_SEQ, face kadranını, varsayılan şehirleri ve altı saatlik
+tahmin düzenini Cairo ve Python zoneinfo ile uygular. Tahmin isteği
+yalnızca karta tıklanınca yapılır.

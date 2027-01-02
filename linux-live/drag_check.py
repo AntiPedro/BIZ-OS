@@ -172,6 +172,11 @@ Gtk.main()
         intermediate("external-minimize",lambda:external("Minimize"))
         pump(.85)
         assert probe.get_window().get_state() & Gdk.WindowState.ICONIFIED
+        from backdrop import thumbnail
+        import shell
+        shell.screen.force_update()
+        client = next(w for w in shell.windows() if w.get_xid()==probe.get_window().get_xid())
+        assert thumbnail(client,180,110) is not None
         probe.deiconify()
         probe.present()
         intermediate("external-restore",lambda:external("Restore"))
@@ -226,6 +231,8 @@ Gtk.main()
                 intermediate("notes-open",lambda:.15<popup.slide<.75)
             pump(1)
             print("Glass panel",mode,popup.get_position(),popup.get_size(),flush=True)
+            Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,1920,1080).savev(
+                "/frames/x11-panel-"+mode+".png","png",[],[])
             assert popup.get_mapped() and popup.surface is not None
             if mode=="notes":
                 remove = popup.inner.get_children()[1]

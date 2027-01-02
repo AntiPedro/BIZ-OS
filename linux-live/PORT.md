@@ -11,6 +11,11 @@ XComposite ile tutulan son kare, küçültme ve geri yükleme arasında aynı
 Rust eğrisinde çizilir. Görev listesinden gizlenen pencereler, iletişim
 kutuları ve 3,2 milyon pikselden büyük yüzeyler bu geçişi kullanmaz.
 
+1600 × 900 ve üzeri masaüstlerinde dünya saatleri, hava durumu,
+analog saat ve takvim sağda başlar. Hava durumu kartına tıklayınca
+İstanbul için Open-Meteo tahmini, gün doğumu ve gün batımı alınır.
+Konum algılanmaz. Masaüstüne sağ tıklayarak kartlar ayrı ayrı kapatılabilir.
+
 ## Desktop 3.0
 
 Saat düğmesi veya Super+B ile konuk bildirimleri ve takvim açılır.

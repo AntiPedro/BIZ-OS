@@ -55,6 +55,11 @@ jobs:
             timeout 130 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 /usr/share/biz/drag_check.py
           '
           cp build/frames/*.png build/live/
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: gtk-previews
+          path: build/frames/*.png
       - name: Build live guest and run GTK integration checks
         run: |
           docker run --rm --privileged -v "$PWD/build/live:/work" -w /work debian:trixie-slim bash linux-live/build.sh

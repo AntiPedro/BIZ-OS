@@ -147,7 +147,7 @@ class Client:
             self.surface.delete_property(self.thumb,onerror=error.CatchError())
             connection().flush()
             self.bind(not self.native)
-        self.dock.queue_draw()
+        self.dock.preview_window(win)
 
     def play(self,reverse):
         if not self.pix or not enabled(self.dock) or self.win.is_skip_tasklist():

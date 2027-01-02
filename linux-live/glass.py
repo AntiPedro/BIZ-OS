@@ -83,7 +83,8 @@ class ButtonContact(Contact):
         self.lens = None
         if self.toggle or self.range:
             if self.toggle:
-                button.set_size_request(36,20) if button.get_style_context().has_class("compact") else button.set_size_request(62,30)
+                compact = button.get_style_context().has_class("compact")
+                button.set_size_request(36 if compact else 62,20 if compact else 30)
             button.connect("notify::active" if self.toggle else "value-changed",self.wake)
             button.connect("draw",self.draw_lens)
             self.update_lens(button,4,0)

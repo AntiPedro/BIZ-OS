@@ -885,12 +885,12 @@ class App(Gtk.Window):
                 from widgets import Cards
                 group = section("Masaüstü")
                 def toggle_widget(key):
-                    values = ops.load("widgets")
+                    values = Cards.settings(self.get_screen())
                     values[key] = not values.get(key)
                     ops.save("widgets",values)
                 for key in Cards.options:
                     switch = Gtk.Switch()
-                    switch.set_active(bool(ops.load("widgets").get(key)))
+                    switch.set_active(bool(Cards.settings(self.get_screen()).get(key)))
                     switch.connect("notify::active",lambda *_,k=key:toggle_widget(k))
                     line(group,key,switch)
             elif name == "Duvar kâğıdı":

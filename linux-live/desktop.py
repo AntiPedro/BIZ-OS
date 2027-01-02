@@ -133,7 +133,7 @@ class Desktop(Gtk.Window):
     def cell(self,i):
         rows = max(1,(self.h-BAR-TOP-90)//self.ch)
         col,row = divmod(i,rows)
-        x = self.w+RIGHT-(col+1)*self.cw
+        x = -RIGHT+col*self.cw if self.w>=1600 else self.w+RIGHT-(col+1)*self.cw
         y = BAR+TOP+row*self.ch
         if i<len(self.items):
             if not self.options.get("stacks"):
@@ -266,6 +266,8 @@ class Desktop(Gtk.Window):
             return True
         if event.type!=Gdk.EventType.BUTTON_PRESS:
             return True
+        if not target and self.cards.click(event.x,event.y):
+            return True
         toggle = event.state & (Gdk.ModifierType.CONTROL_MASK|Gdk.ModifierType.SHIFT_MASK)
         if target:
             if toggle or target not in self.selected:
@@ -323,7 +325,8 @@ class Desktop(Gtk.Window):
                         l,t,_,_ = self.cell(self.items.index(p))
                         u,v = l+dx-x,t+dy-y
                         if self.options.get("grid"):
-                            u = self.w+RIGHT-round((self.w+RIGHT-u)/self.cw)*self.cw
+                            edge = -RIGHT if self.w>=1600 else self.w+RIGHT
+                            u = edge+round((u-edge)/self.cw)*self.cw
                             v = BAR+TOP+round((v-BAR-TOP)/self.ch)*self.ch
                         self.positions[str(p)] = [round(u),round(v)]
                     ops.save("desktop",self.options)

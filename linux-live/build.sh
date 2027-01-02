@@ -15,7 +15,7 @@ mkdir -p config/bootloaders
 cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv systemd-zram-generator locales keyboard-configuration
-network-manager x11-xserver-utils iproute2 ca-certificates
+network-manager x11-xserver-utils iproute2 ca-certificates tzdata
 dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol gnome-software packagekit mesa-utils
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance

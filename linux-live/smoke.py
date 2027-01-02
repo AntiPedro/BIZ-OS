@@ -68,7 +68,8 @@ try:
         if w < 640 or h < 480:
             continue
         ref = ImageOps.fit(wallpaper, screen.size)
-        if (difference(screen, ref, (0, 50, w, h - 100)) < 16
+        # The top right is occupied by desktop widgets on wide displays.
+        if (difference(screen, ref, (0, 50, w//2 if w>=1600 else w, h - 100)) < 16
                 and difference(screen, ref, (0, 0, w, 30)) > 12
                 and difference(screen, ref, (w//2-110, h-75, w//2+110, h-18)) > 12):
             break
@@ -125,6 +126,9 @@ try:
         command("input-send-event", events=events)
 
     still = capture("rest")
+    if w>=1600 and h>=900:
+        if difference(still,ref,(w-220,295,w-42,470))<16:
+            raise RuntimeError("Calendar widget did not appear")
     # No lens outline across the top or bottom edge. The island is
     # centered between the menu labels and the hardware indicators.
     if w>=1600:
@@ -201,17 +205,21 @@ try:
             time.sleep(1)
         raise RuntimeError("Missing visual response: "+tag)
 
-    click(w-63,layout["BAR"]+42)
-    expect_change("desktop-selected",(w-111,layout["BAR"]+70,w-14,layout["BAR"]+102),5)
-    pointer(w-170,layout["BAR"]+2)
+    def edge(dx):
+        return dx if w>=1600 else w-dx
+    def region(a,y0,b,y1):
+        return min(edge(a),edge(b)),y0,max(edge(a),edge(b)),y1
+    click(edge(63),layout["BAR"]+42)
+    expect_change("desktop-selected",region(111,layout["BAR"]+70,14,layout["BAR"]+102),5)
+    pointer(edge(170),layout["BAR"]+2)
     time.sleep(.4)
     mouse(True)
-    pointer(w-22,layout["BAR"]+207)
+    pointer(edge(22),layout["BAR"]+207)
     time.sleep(1)
-    expect_change("desktop-drag",(w-158,layout["BAR"]+28,w-123,layout["BAR"]+186),6)
+    expect_change("desktop-drag",region(158,layout["BAR"]+28,123,layout["BAR"]+186),6)
     mouse(False)
     time.sleep(1)
-    expect_change("desktop-multiple",(w-113,layout["BAR"]+178,w-12,layout["BAR"]+210),6)
+    expect_change("desktop-multiple",region(113,layout["BAR"]+178,12,layout["BAR"]+210),6)
     click(w//2,h//2)
     click(w//2,h//2,"right")
     # GTK flips the 432px menu above the cursor if the Dock reserves
@@ -270,19 +278,19 @@ try:
     expect_change("new-folder-dialog",(250,100,w-250,h-100),1)
     key("ret")
     first_y = layout["BAR"]+8+3*108
-    icon_box = (w-93,first_y+8,w-33,first_y+56)
+    icon_box = region(93,first_y+8,33,first_y+56)
     expect_change("new-folder",icon_box,12)
-    click(w-63,first_y+32,"right")
-    expect_change("folder-actions",(w-249,first_y+55,w-136,first_y+148),9)
+    click(edge(63),first_y+32,"right")
+    expect_change("folder-actions",region(249,first_y+55,136,first_y+148),9)
     key("esc")
-    pointer(w-63,first_y+32)
+    pointer(edge(63),first_y+32)
     mouse(True)
-    pointer(w-219,first_y+32)
+    pointer(edge(219),first_y+32)
     time.sleep(1)
     mouse(False)
     pointer(w//2,h//2)
     time.sleep(1)
-    expect_change("folder-moved",(w-249,first_y+8,w-189,first_y+56),12)
+    expect_change("folder-moved",region(249,first_y+8,189,first_y+56),12)
     click(w//2,h//2)
     print("Created a folder from the desktop menu, opened item actions and moved the icon",flush=True)
 
