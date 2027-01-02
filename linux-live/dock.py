@@ -18,6 +18,7 @@ import shell
 from glass import Strip, lib, Motion, Contact, dialog_surface
 from pins import Pins, preview
 import activation
+from suite import CATALOG
 
 endpoint = activation.claim(next((k for k in ("--apps","--stats","--about") if k in sys.argv),"dock"))
 
@@ -56,15 +57,9 @@ apps = [
 defaults = list(range(len(apps)))
 apps += [
     ("accessories-todo","Hatırlatıcılar",["python3",str(ROOT/"apps.py"),"reminders"]),
-    *[(icon,title,["python3",str(ROOT/"apps.py"),mode]) for mode,(icon,title) in {
-        "archive":("package-x-generic","Arşiv"),"contacts":("x-office-address-book","Kişiler"),
-        "preview":("image-x-generic","Önizleme"),"camera":("camera-web","Kamera"),
-        "maps":("map","Haritalar"),"weather":("weather-clear","Hava Durumu"),
-        "backup":("document-save","Yedekleme"),"store":("system-software-install","Uygulama Mağazası"),
-        "music":("audio-x-generic","Müzik"),"capture":("camera-photo","Ekran Görüntüsü"),
-        "quit":("application-exit","Çıkmaya Zorla"),"reading":("user-bookmarks","Okuma Listesi"),
-        "welcome":("start-here","Hoş Geldiniz"),"gallery":("applications-graphics","Bileşen Galerisi"),
-    }.items()],
+    *[(icon,title,["python3",str(ROOT/"apps.py"),mode]) for mode,(icon,title) in CATALOG.items()],
+    ("application-pdf","PDF",["evince"]),
+    ("drive-harddisk","Depolama",["baobab"]),
     ("audio-volume-high","Ses",["pavucontrol"]),
 ]
 pins = Pins(apps,defaults)
@@ -1036,7 +1031,6 @@ def launcher():
 
     for label, cmd in [
         ("Pencereler", ["python3", str(ROOT/"shell.py"), "--overview"]),
-        ("Ekran görüntüsü", ["scrot", "-d", "2", str(Path.home()/"Bız-%Y%m%d-%H%M%S.png")]),
         ("Dosya işlemleri", ["pcmanfm"]), ("Paketler", ["/usr/sbin/synaptic"]),
     ]:
         if not __import__("shutil").which(cmd[0]):

@@ -136,7 +136,7 @@ def media_socket():
     return Path(GLib.get_user_runtime_dir())/"biz-mpv.sock"
 
 
-def playback(action=None):
+def playback(action=None,details=False):
     """Commands for the embedded, local mpv session only."""
     import json, socket
     commands = {"back":["seek",-10],"play":["cycle","pause"],"next":["seek",10]}
@@ -152,25 +152,76 @@ def playback(action=None):
                         return reply.get("data")
             if action:
                 request(commands[action])
-            return [request(["get_property",key]) for key in ("media-title","pause","percent-pos")]
+            keys = ("media-title","pause","percent-pos")
+            if details:
+                keys += ("time-pos","duration")
+            return [request(["get_property",key]) for key in keys]
 
 
 def player(app,button):
     from gi.repository import GdkX11
+    from content import query
+    import operations as ops
     area = Gtk.DrawingArea()
     app.main.pack_start(area,True,True,0)
+    bar = Gtk.ProgressBar(show_text=True)
+    app.main.add(bar)
     current = None
+    pending = None
+    reading = False
+    closed = False
     def stop(*_):
-        nonlocal current
+        nonlocal pending
+        pending = None
         if current and current.poll() is None:
             current.terminate()
-        current = None
+        bar.set_fraction(0)
+        bar.set_text("")
+        app.status.set_text("Durduruldu")
     def play(path):
-        nonlocal current
+        nonlocal pending
+        path = Path(path)
+        if not ops.accessible(path) or not path.is_file():
+            app.status.set_text("Oturumun ev dizininden bir dosya seçin.")
+            return
         stop()
-        app.status.set_text(Path(path).name)
-        current = subprocess.Popen(["mpv","--no-config","--no-ytdl","--force-window=yes",
-            "--input-ipc-server="+str(media_socket()),"--vo=x11","--wid="+str(area.get_window().get_xid()),"--",path])
+        pending = path
+        app.status.set_text(path.name[:64])
+        tick()
+
+    def update(action=None):
+        nonlocal reading
+        if not current or (reading and not action):
+            return
+        proc = current
+        reading = True
+        def done(job):
+            nonlocal reading
+            reading = False
+            if closed or current is not proc or job.exception():
+                return False
+            _,paused,progress,pos,length = job.result()
+            pause.set_label("Oynat" if paused else "Duraklat")
+            bar.set_fraction(min(1,max(0,(progress or 0)/100)))
+            fmt = 20 if query(18,str(proc.args[-1]))=="music" else 19
+            bar.set_text(query(fmt,str(pos or 0))+"    /    "+query(fmt,str(length or 0)))
+            return False
+        pool.submit(playback,action,True).add_done_callback(lambda j:GLib.idle_add(done,j))
+
+    def tick():
+        nonlocal current,pending
+        if current and current.poll() is not None:
+            if current.returncode and current.returncode>0 and not pending:
+                app.status.set_text("Medya açılamadı.")
+            current = None
+        # Let the previous process release its IPC socket before reusing it.
+        if pending and not current and area.get_realized():
+            current = subprocess.Popen(["mpv","--no-config","--no-ytdl","--force-window=yes",
+                "--input-ipc-server="+str(media_socket()),"--vo=x11","--wid="+str(area.get_window().get_xid()),"--",str(pending)])
+            pending = None
+        if current and not pending:
+            update()
+        return True
     def choose():
         dialog = Gtk.FileChooserDialog(title="Medya aç",transient_for=app,action=Gtk.FileChooserAction.OPEN)
         dialog.add_buttons("Vazgeç",Gtk.ResponseType.CANCEL,"Oynat",Gtk.ResponseType.OK)
@@ -181,6 +232,16 @@ def player(app,button):
             play(path)
         dialog.destroy()
     button(app.tools,"Dosya aç",choose)
+    button(app.tools,"−10 sn",lambda:update("back"))
+    pause = button(app.tools,"Oynat",lambda:update("play"))
+    button(app.tools,"+10 sn",lambda:update("next"))
     button(app.tools,"Durdur",stop)
+    app.open_path = play
     app.status.set_text("Yerel müzik veya video dosyası seçin.")
-    app.connect("destroy",stop)
+    source = GLib.timeout_add(650,tick)
+    def finish(*_):
+        nonlocal closed
+        closed = True
+        GLib.source_remove(source)
+        stop()
+    app.connect("destroy",finish)

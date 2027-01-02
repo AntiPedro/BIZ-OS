@@ -168,13 +168,16 @@ class App(Gtk.Window):
             self.new_note()
         elif self.mode=="editor" and value in ("new","save","load"):
             getattr(self.get_child(),value)()
-        elif self.mode in CATALOG and hasattr(self,"open_path"):
-            self.open_path(Path(value))
+        elif value in getattr(self,"commands",{}):
+            docs.guard(self,self.commands[value])
         else:
             path = Path(value)
             if not path.is_absolute() or not path.resolve().is_relative_to(HOME):
                 return
-            if self.mode=="files" and path.is_dir():
+            if self.mode in (*CATALOG,"media") and hasattr(self,"open_path") and ops.accessible(path):
+                if path.is_file() or self.mode=="music":
+                    docs.guard(self,lambda:self.open_path(path))
+            elif self.mode=="files" and path.is_dir():
                 self.query.set_text("")
                 self.visit(path)
             elif self.mode=="editor" and path.is_file():
@@ -446,7 +449,7 @@ class App(Gtk.Window):
     def open_path(self, path):
         if path.is_dir():
             self.visit(path)
-        elif self.mode == "photos" or path.suffix.lower() in (".jpg",".jpeg",".png",".webp"):
+        elif self.mode == "photos":
             self.quick_look(path)
         else:
             try:

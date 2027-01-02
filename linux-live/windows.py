@@ -102,7 +102,8 @@ def target_for(app):
             order = DEFAULTS
     except (OSError,ValueError):
         order = DEFAULTS
-    key = DEFAULTS[SLOTS.get(app.mode,1)]
+    from suite import CATALOG
+    key = CATALOG[app.mode][0] if app.mode in CATALOG else DEFAULTS[SLOTS.get(app.mode,1)]
     slot = order.index(key) if key in order else len(order)-2
     step = min(width//(len(order)+3),64,max(LAYOUT["STEP"],width//40))
     step = max(12,min(width//(len(order)+3),load("dock-options").get("size",step)))

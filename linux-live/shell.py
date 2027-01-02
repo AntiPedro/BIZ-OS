@@ -238,7 +238,8 @@ class Bar(Gtk.Window):
         self.active = None
         logo = self.item("B", lambda: [
             ("Bız OS Hakkında", lambda: run("python3", str(ROOT/"dock.py"), "--about")),
-            ("Uygulama Mağazası",lambda:run("gnome-software")),
+            ("Uygulama Mağazası",lambda:docs.launch("store")),
+            ("Çıkmaya Zorla…",lambda:docs.launch("quit")),
             None,("Sistem Ayarları…", lambda: self.open_app("settings"),"Super+A"),
             ("Uygulamalar", self.launcher,"Super+Boşluk"),
             ("Görevler", lambda: self.open_app("monitor"),"Super+F7"),
@@ -388,11 +389,18 @@ class Bar(Gtk.Window):
         elif name=="Metin Düzenleyici":
             rows = [(text,lambda a=action:docs.launch("editor",a),key) for text,action,key in
                     [("Yeni","new","Ctrl+N"),("Aç…","load","Ctrl+O"),("Kaydet","save","Ctrl+S")]]+[None]
+        else:
+            from suite import CATALOG, COMMANDS
+            for mode,(_,title) in CATALOG.items():
+                if name==title:
+                    rows = [(text,lambda a=cmd,m=mode:docs.launch(m,a)) for cmd,text in COMMANDS.get(mode,())]
+                    if rows:
+                        rows.append(None)
+                    break
         return rows+[("Dosyalar",lambda:docs.launch("files"),"Super+E"),
                      ("Yeni Not",lambda:docs.launch("notes","new")),
                      ("Yeni Hatırlatıcı",lambda:docs.launch("reminders","new")),None,
-                     ("Ekran Görüntüsü",lambda:run("scrot","-d","1",
-                                               str(self.desk.folder/"Bız-%Y%m%d-%H%M%S.png")))]
+                     ("Ekran Görüntüsü",lambda:docs.launch("capture"))]
 
     def edit_menu(self):
         if not self.active:

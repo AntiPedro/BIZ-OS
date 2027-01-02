@@ -25,8 +25,17 @@ def launch(mode,path=None):
 
 
 def open_item(path):
+    from content import query
+    from operations import accessible
+    kind = query(18,path.name)
+    mode = {".vcf":"contacts",".zip":"archive",".mp4":"media",".webm":"media",
+            ".mkv":"media",".mov":"media",".avi":"media"}.get(path.suffix.lower())
+    if kind in ("music","preview"):
+        mode = "media" if kind=="music" else "preview"
     if path.is_dir():
         launch("files",path)
+    elif mode and accessible(path):
+        launch(mode,path)
     elif path.suffix.lower() in TEXT:
         launch("editor",path)
     else:

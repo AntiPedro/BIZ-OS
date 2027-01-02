@@ -53,13 +53,18 @@ Windows kabuğu ve uygulama ikilileri ISO’ya girmez. Deneme oturumu kapanınca
 | shell/menubar | BAR yüksekliği. Dosya ve pencere menüleri, X11 kısayolları. Uygulamaların kendi tüm menülerini dışa aktarmıyor |
 | janelas | LIGHTS paletinden Openbox başlık düğmeleri ve maskeler. GTK istemci dekorasyonları ayrı stil kullanır. GTK4 ve özel başlık çubukları aynı olmayabilir |
 | fotos | PHOTO_GRID sütunları ve PHOTO_HEADER yüksekliği. Yerel dizin görünümü, küçük resimler ve Ristretto önizlemesi |
-| terminal, calculadora | TERM ve KEYS tabloları. GTK içinde VTE ile Bash ve dört işlem. Bilimsel hesaplama yok |
+| terminal, calculadora | TERM ve KEYS tabloları. VTE ile Bash, dört işlem, Rust ile derece ve radyan destekli bilimsel işlemler ve birim dönüşümleri |
 | finder, ajustes | GTK gezinme, arama, klasörler ve ayarlar. Dosya yönetiminin kalan işlemleri PCManFM ile yapılır |
 | notas, lembretes, textedit | UTF-8 metin, oturumluk notlar ve işaretlenebilir liste. Zamanlanmış bildirim yok |
-| relogio, calendario, musica, quicktime | Saat, aylık takvim, etkinlik kaydı ve yerel medya seçimi. Alarm için GNOME, oynatma için mpv |
-| safari, preview, monitor, arquivador | Firefox ESR (canlı oturuma özel userChrome), Ristretto, Evince, /proc tabanlı Görevler ve File Roller |
-| contatos, mapas, clima, photobooth | GNOME ve Cheese uygulamaları. Çevrimiçi içerik ve kamera çevrimdışı, USB kapalı VM'de kullanılamaz |
-| appstore, timemachine | Synaptic ve Déjà Dup bağımsız araçlar. Paket kurulumu ve kalıcı yedekleme bu canlı ISO'nun test kapsamına girmez |
+| relogio, calendario | Tur süreli kronometre, geri sayım, aylık takvim ve etkinlik kaydı. Alarm için GNOME Saatler |
+| musica, quicktime | Müzik klasöründe arama, paylaşılan mpv oynatıcı, geçen süre ve 10 saniye atlama |
+| safari, mapas | Okuma Listesi ve kayıtlı yerler. Firefox ESR ve Apple Maps web araması. GNOME Haritalar ayrıca açılabilir |
+| preview, monitor, arquivador | Döndürme, ölçek ve PNG kopyası, PDF için Evince, /proc tabanlı Görevler, ZIP, diğer biçimler için File Roller |
+| contatos, clima | Kişi ekleme, arama, silme ve vCard. Şehir ve koordinatla Open-Meteo tahmini. İstek için internet gerekir |
+| photobooth, captura | Konuk kamera listesi ve Cheese, zamanlı tam ekran, pencere ve alan çekimi için scrot |
+| appstore, timemachine | Yüklü uygulama araması ve GNOME Software. Yedekler klasöründe geçici ZIP kopyaları ve Déjà Dup bağlantısı. Kalıcı yedekleme ve paket kurulumu sınanmadı |
+| forcar, kit-galeria | Normal pencereleri listeleme, kapatma ve onayla X11 istemcisini sonlandırma. Etkileşimli GTK bileşenleri |
+| setup, troca, cantos, titulos | Hoş Geldiniz oturum ayarlarını açar. Başlık ve pencere köşelerini GTK ve Openbox yönetir. Windows kabuğu değiştirme ve disk kurulumu yok |
 
 Kaynak işlevler ve lisans notları third_party/GoldenGate ve assets/tahoe altında korunur.
 Kaynak masaüstünün fotoğrafı, Windows servisleri, DWM önizlemeleri, WebView2,
@@ -70,7 +75,7 @@ X11 Composite kullanılabiliyorsa alttaki pencereler de örneklenir. Pencere
 hareketinde cam dokusu gecikmeli yenilenir. Super + F8 son Dock
 animasyonunun GTK kare aralıklarını gösterir. Monitör FPS ölçümü değildir.
 Ctrl + M veya sarı düğme, Bız uygulamalarında genio.rs kaynaklı STRIPS
-ve FADE tablolarıyla pencereyi küçültür. Geri yükleme anlıktır.
+ve FADE tablolarıyla pencereyi küçültür. Geri yükleme aynı eğriyi ters yönde izler.
 Super + Tab, Mission Control düzen tablosuyla oturum pencerelerini gruplar.
 Görünür pencereler sırayla yenilenir. Bız uygulamalarının kendi küçültme
 komutu son kareyi pencere özelliğinde tutar. Kare yoksa simge gösterilir.

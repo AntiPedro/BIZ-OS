@@ -52,6 +52,7 @@ jobs:
             cp glass.so /usr/share/biz/libglass.so
             mkdir -p /root/.config/gtk-3.0
             cp linux-live/style.css /root/.config/gtk-3.0/gtk.css
+            timeout 45 xvfb-run -a dbus-run-session -- python3 /usr/share/biz/suite_check.py
             timeout 130 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 /usr/share/biz/drag_check.py
           '
           cp build/frames/*.png build/live/

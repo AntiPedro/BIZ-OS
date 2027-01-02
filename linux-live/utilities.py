@@ -25,9 +25,12 @@ class Calculator(Gtk.Fixed):
         self.display.set_ellipsize(Pango.EllipsizeMode.START)
         self.display.set_size_request(205, 90)
         self.put(self.display, 10, 34)
-        convert = Gtk.Button(label="Birim dönüştür")
+        convert = Gtk.Button(label="Birimler")
         convert.connect("clicked",self.convert)
         self.put(convert,12,2)
+        science = Gtk.Button(label="Bilimsel")
+        science.connect("clicked",self.scientific)
+        self.put(science,115,2)
         def context(widget,event):
             if event.button!=3:
                 return False
@@ -44,6 +47,48 @@ class Calculator(Gtk.Fixed):
             button.set_size_request(47, 47)
             button.connect("clicked", lambda _, k=key: self.press(k))
             self.put(button, x-23, y-23)
+
+    def scientific(self,*_):
+        import content
+        from glass import dialog_surface
+        popup = Gtk.Dialog(title="Bilimsel Hesap Makinesi",transient_for=self.get_toplevel(),modal=True)
+        box = popup.get_content_area()
+        box.set_border_width(16)
+        box.set_spacing(10)
+        x = Gtk.Entry(text=self.value.replace(".",","),max_length=128)
+        y = Gtk.Entry(placeholder_text="İkinci sayı (y)",max_length=128)
+        radians = Gtk.CheckButton(label="Radyan")
+        result = Gtk.Label(label="Açı birimi derece",selectable=True)
+        grid = Gtk.Grid(column_spacing=5,row_spacing=6,column_homogeneous=True)
+        for control in (x,y,radians,grid,result):
+            box.add(control)
+        radians.connect("toggled",lambda w:result.set_text("Radyan" if w.get_active() else "Derece"))
+        popup.add_button("Kapat",Gtk.ResponseType.CANCEL)
+        use = popup.add_button("Sonucu kullan",Gtk.ResponseType.OK)
+        use.set_sensitive(False)
+        answer = None
+        def calculate(_,op):
+            nonlocal answer
+            def number(entry):
+                return entry.get_text().strip().replace(",",".")
+            arg = number(y) if op in ("^","√","log") else ("rad" if radians.get_active() else "deg")
+            value = content.query(10,f"{op} {number(x)} {arg}")
+            use.set_sensitive(bool(value))
+            answer = str(Decimal(value).normalize()) if value else None
+            result.set_text(answer.replace(".",",") if answer else "Geçersiz işlem")
+        keys = "sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh ln log10 log2 sqrt cbrt ! exp exp10 exp2 ² ³ ⁻¹ ^ √ log %".split()
+        for i,op in enumerate(keys):
+            key = Gtk.Button(label={"^":"xʸ","√":"ʸ√x","log":"logᵧ x"}.get(op,op))
+            key.connect("clicked",calculate,op)
+            grid.attach(key,i%6,i//6,1,1)
+        dialog_surface(popup)
+        popup.show_all()
+        if popup.run()==Gtk.ResponseType.OK and answer:
+            self.value = answer
+            self.fresh = False
+            self.press("")
+            self.fresh = self.pending is None
+        popup.destroy()
 
     def convert(self,*_):
         import content
@@ -240,6 +285,75 @@ class Editor(Gtk.Box):
         return True
 
 
+def stopwatch():
+    from content import query
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12)
+    box.set_border_width(16)
+    time_label = Gtk.Label()
+    box.add(time_label)
+    actions = Gtk.Box(spacing=6,homogeneous=True)
+    box.add(actions)
+    start = Gtk.Button(label="Başlat")
+    lap = Gtk.Button(label="Tur",sensitive=False)
+    reset = Gtk.Button(label="Sıfırla")
+    for w in (start,lap,reset):
+        actions.add(w)
+    scroll = Gtk.ScrolledWindow()
+    scroll.set_min_content_height(180)
+    rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+    scroll.add(rows)
+    box.pack_start(scroll,True,True,0)
+    started = source = None
+    elapsed = previous = count = 0
+    def now():
+        return elapsed+(GLib.get_monotonic_time()-started if started is not None else 0)
+    def fmt(us):
+        return query(17,str(us//1000))
+    def tick():
+        time_label.set_markup('<span size="30000">'+fmt(now())+'</span>')
+        return True
+    def pause(*_):
+        nonlocal started,elapsed,source
+        if source is not None:
+            GLib.source_remove(source)
+            elapsed = now()
+            started = source = None
+    def toggle(*_):
+        nonlocal started,source
+        if started is None:
+            started = GLib.get_monotonic_time()
+            source = GLib.timeout_add(40,tick)
+        else:
+            pause()
+        lap.set_sensitive(source is not None)
+        start.set_label("Durdur" if source else "Sürdür")
+        tick()
+    def record(*_):
+        nonlocal previous,count
+        value = now()
+        count += 1
+        row = Gtk.Label(label=f"Tur {count}      {fmt(value-previous)}      {fmt(value)}")
+        rows.add(row)
+        rows.reorder_child(row,0)
+        row.show()
+        previous = value
+    def clear(*_):
+        nonlocal elapsed,previous,count
+        pause()
+        elapsed = previous = count = 0
+        start.set_label("Başlat")
+        lap.set_sensitive(False)
+        for child in rows.get_children():
+            child.destroy()
+        tick()
+    start.connect("clicked",toggle)
+    lap.connect("clicked",record)
+    reset.connect("clicked",clear)
+    box.connect("destroy",pause)
+    tick()
+    return box
+
+
 def clock():
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
     box.set_border_width(22)
@@ -252,13 +366,14 @@ def clock():
     source = GLib.timeout_add_seconds(1, tick)
     box.connect("destroy",lambda *_:GLib.source_remove(source))
     box.add(Gtk.Calendar())
-    button = Gtk.Button(label="Alarm ve kronometre")
+    button = Gtk.Button(label="Alarmlar")
     button.connect("clicked", lambda _: subprocess.Popen(["gnome-clocks"]))
     box.add(button)
     import content
     stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
     stack.add_titled(box,"clock","Saat")
     stack.add_titled(content.timer_page(),"timer","Zamanlayıcı")
+    stack.add_titled(stopwatch(),"stopwatch","Kronometre")
     tabs = Gtk.StackSwitcher(stack=stack,halign=Gtk.Align.CENTER)
     view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
     view.add(tabs)

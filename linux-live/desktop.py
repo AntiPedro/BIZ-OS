@@ -375,7 +375,7 @@ class Desktop(Gtk.Window):
                 rows += [("Bilgi Ver",lambda:ops.info(self,docs.HOME),"Ctrl+I"),
                          ("Ev Klasöründe Terminal Aç",lambda:subprocess.Popen(["xfce4-terminal","--working-directory="+str(docs.HOME)]))]
             elif item=="apps":
-                rows += [("Uygulama Mağazası",lambda:subprocess.Popen(["gnome-software"])),
+                rows += [("Uygulama Mağazası",lambda:docs.launch("store")),
                          ("Dock Ayarları",lambda:docs.launch("settings","Masaüstü ve Dock"))]
             elif item=="trash":
                 def trash_info():

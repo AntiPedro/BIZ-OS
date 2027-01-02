@@ -1,7 +1,6 @@
 """Golden Gate application windows. Only the guest home is used for documents."""
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-import json
 import os
 import subprocess
 import time
@@ -31,6 +30,13 @@ CATALOG = {
     "reading": ("user-bookmarks","Okuma Listesi"),
     "welcome": ("start-here","Hoş Geldiniz"),
     "gallery": ("applications-graphics","Bileşen Galerisi"),
+}
+
+
+COMMANDS = {
+    "contacts":(("new","Yeni Kişi"),("save","Kaydet")),
+    "reading":(("save","Kaydet"),),"maps":(("save","Kaydet"),),
+    **{m:(("load","Aç…"),) for m in ("archive","backup","preview","music")},
 }
 
 
@@ -508,7 +514,7 @@ def music(ui):
             render(field.get_text())
         ui.read(collect,show)
 
-    ui.tool("Klasör ekle…",ui.file("Müzik klasörü",scan,True))
+    ui.tool("Klasör seç…",ui.file("Müzik klasörü",scan,True))
     ui.tool("Dosya aç…",ui.file("Müzik aç",scan),"load")
     ui.side("Oynatıcı",lambda:docs.launch("media"))
     field = ui.search("Parça ara",render)

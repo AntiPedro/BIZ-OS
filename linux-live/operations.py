@@ -116,20 +116,30 @@ def paste(owner,folder,refresh):
     Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_text(received,None)
 
 
-def compress(items):
+def compress(items,destination=None):
     if not items or not all(map(accessible,items)):
         raise ValueError("Geçersiz seçim")
     base = items[0].parent
-    dest = unique(base/((items[0].name if len(items)==1 else "Arşiv")+".zip"))
-    with tempfile.TemporaryDirectory(dir=base) as stage:
+    if destination is None:
+        destination = base/((items[0].name if len(items)==1 else "Arşiv")+".zip")
+    if not docs.editable(destination.parent) or any(destination.parent.resolve().is_relative_to(p.resolve()) for p in items):
+        raise ValueError("Yedek hedefi kaynak klasörün dışında olmalı.")
+    dest = unique(destination)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as stage:
         tmp = Path(stage)/"archive.zip"
         with zipfile.ZipFile(tmp,"x",zipfile.ZIP_DEFLATED) as z:
+            count = total = 0
             for p in items:
                 if p.parent!=base:
                     raise ValueError("Öğeler aynı klasörde olmalı")
                 def add(q):
+                    nonlocal count,total
                     if not accessible(q):
                         raise ValueError("Bağlantılar arşivlenemez")
+                    count += 1
+                    total += q.stat().st_size if q.is_file() else 0
+                    if count>4096 or total>LIMIT or len(q.relative_to(base).parts)>48:
+                        raise ValueError("Canlı oturum sınırı 256 MiB, 4096 öğe ve 48 klasör düzeyi")
                     z.write(q,str(q.relative_to(base)))
                 add(p)
                 if p.is_dir():

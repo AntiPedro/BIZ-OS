@@ -210,7 +210,8 @@ for page in ("Masaüstü ve Dock","Ağ","Görünüm","Widget’lar","Ekranlar","
     settings.request(page)
     assert settings.heading.get_text()==page
 # Exercise the installed entry point, not just the embedded widget.
-for mode in ("calc", "editor", "clock", "calendar", "monitor", "media", "terminal"):
+from suite import CATALOG
+for mode in ("calc", "editor", "clock", "calendar", "monitor", "media", "terminal", *CATALOG):
     process = subprocess.Popen([sys.executable, str(ROOT/"apps.py"), mode])
     try:
         for _ in range(60):
