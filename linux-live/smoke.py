@@ -16,6 +16,9 @@ vm = subprocess.Popen([
     "qemu-system-x86_64", "-machine", "q35,usb=off", "-accel", "tcg",
     "-cpu", "max", "-smp", "2", "-m", "2048", "-nodefaults",
     "-device", "virtio-tablet-pci",
+    "-audiodev","none,id=bizsound",
+    "-device","ich9-intel-hda,id=audio0",
+    "-device","hda-micro,bus=audio0.0,audiodev=bizsound",
     "-device","virtio-serial-pci","-chardev","file,id=events,path=events.log",
     "-device","virtserialport,chardev=events,name=org.biz.dock-test",
     "-chardev","file,id=stats,path=net-stats.log" if net else "file,id=stats,path=stats.log",
@@ -528,6 +531,8 @@ try:
     assert int(samples[-1]["zram_mib"])>0,samples[-1]
     assert samples[-1]["oom_kills"]=="0",samples[-1]
     print("Guest resources:",samples[-1],flush=True)
+    assert any(s.get("hda_duplex")=="1" for s in samples),samples[-1]
+    print("Guest HDA playback and non-monitor capture endpoints detected",flush=True)
 finally:
     if vm.poll() is None:
         vm.terminate()

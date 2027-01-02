@@ -73,6 +73,8 @@ FIELDS = {
         "Dock gizliyken çubuk göster","Cin efektiyle küçült","Simgesine tıklayınca uygulamayı gizle",
         "Dock simgelerini kilitle","Uygulamaları açarken canlandır"],
     "Ekranlar": ["Çözünürlük ve yerleşim"],
+    "Ses": ["Hoparlör","Çıkış ses düzeyi","Sessiz","Stereo testi","Mikrofon","Giriş ses düzeyi",
+            "Mikrofonu sessize al","Mikrofon testi","Ses karıştırıcısı ve aygıt profilleri"],
     "Denetim Merkezi": ["Spotlight","Bildirim Merkezi","CPU","Bellek","Saniyeleri göster"],
     "Dinamik Ada": ["Ada boyutu","Üzerine gelince aç"],
     "Spotlight": ["Birimleri dönüştür","Dosyalar ve klasörler"],

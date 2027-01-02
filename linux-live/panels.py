@@ -498,7 +498,8 @@ class Flyout(Gtk.Window):
         tools = Gtk.Box(spacing=10)
         tools.add(self.action("","preferences-system-symbolic",settings("Genel")))
         tools.add(self.action("","camera-photo-symbolic",lambda:run("scrot","-d","1",docs.HOME/"Bız-%Y%m%d-%H%M%S.png")))
-        for b,title in zip(tools.get_children(),("Ayarlar","Ekran görüntüsü")):
+        tools.add(self.action("","audio-input-microphone-symbolic",settings("Ses")))
+        for b,title in zip(tools.get_children(),("Ayarlar","Ekran görüntüsü","Mikrofon ve hoparlör")):
             b.set_tooltip_text(title)
             b.set_size_request(48,48)
         self.inner.add(tools)

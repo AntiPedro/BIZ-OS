@@ -1,5 +1,19 @@
 # Bız OS Linux Live • Golden Gate
 
+## Canlı oturumda ses
+
+Windows başlatıcısı varsayılan olarak yalnız hoparlörü açar. `-Audio Duplex`
+Windows'un varsayılan çıkışını ve mikrofonunu DirectSound üzerinden sanal
+Intel HDA kartına bağlar. `-Audio Off` ses kartını kaldırır. Konuk uygulamaları
+Duplex modunda mikrofon isteyebilir. Windows izinleri elle yönetilir.
+
+Sistem Ayarları → Ses'te çıkış ve giriş için ayrı aygıt seçimi, düzey,
+sessize alma ve yenileme bulunur. Hoparlör testi sırayla sol ve sağ kanalı
+çalar. Giriş testi yalnız tıklanınca bir saniyelik tepe düzeyini ölçer,
+ses dosyası oluşturmaz. Gelişmiş profiller ve uygulama yönlendirmeleri
+için ses karıştırıcısını açın. Actions konuk aygıtlarını sessiz bir QEMU
+arka ucuyla denetler. Fiziksel ses yolu Windows üzerinde ayrıca sınanır.
+
 Üst çubuğun ortasındaki Dinamik Ada, yerel mpv oturumunun oynatma ve
 on saniye atlama denetimlerini açar. Super+X Denetim Merkezi'ni açar.
 Ayarlar → Denetim Merkezi üzerinden gösterge ve saat tercihleri değişir.

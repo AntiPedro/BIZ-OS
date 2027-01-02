@@ -31,11 +31,18 @@ jobs:
           $gl = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Performance -Graphics3D -ShowOptions
           if (!$gl.Contains('-device virtio-vga-gl,edid=on,xres=1920,yres=1080') -or !$gl.Contains('sdl,gl=on') -or !$gl.Contains('-nic none')) { throw $gl }
           $perf = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Performance -ShowOptions
+          foreach ($mode in 'Off','Speakers','Duplex') {
+            $audio = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Audio $mode -ShowOptions
+            if ($mode -eq 'Off' -and $audio.Contains('hda-')) { throw $audio }
+            if ($mode -ne 'Off' -and !$audio.Contains('ich9-intel-hda,id=audio0')) { throw $audio }
+            if ($mode -eq 'Speakers' -and !$audio.Contains('hda-output,')) { throw $audio }
+            if ($audio.Contains('hda-micro,') -ne ($mode -eq 'Duplex')) { throw $audio }
+          }
           if (!$perf.Contains('-smp 4,sockets=1,cores=4,threads=1 -m 4096M') -or !$perf.Contains('-nic none')) { throw $perf }
           foreach ($internet in $false,$true) {
             $cmd = & ./linux-live/start-live.ps1 -Revision abc1234 -Sha256 ('a'*64) -Internet:$internet -ShowOptions
             $net = if ($internet) { '-netdev user,id=nat0 -device virtio-net-pci,netdev=nat0,romfile=' } else { '-nic none' }
-            if ($cmd.Contains("gl=on") -or !$cmd.Contains("$net ") -or $cmd -match 'hostfwd|guestfwd|usb-host|virtfs' -or
+            if (!$cmd.Contains('hda-output,') -or $cmd.Contains("gl=on") -or !$cmd.Contains("$net ") -or $cmd -match 'hostfwd|guestfwd|usb-host|virtfs' -or
                 !$cmd.Contains('usb=off') -or !$cmd.Contains('media=cdrom,format=raw,readonly=on')) { throw $cmd }
           }
       - name: Check real Launcher and Dock input before building the ISO
@@ -74,7 +81,7 @@ jobs:
           mkdir -p ui
           cp glass.so ui/libglass.so
           cp -r layout.json GoldenGate Clisse ui/
-          cp linux-live/{activation,appearance,apps,content,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,preferences,services,panels,shell,suite,transitions,utilities,viewers,widgets,windows}.py linux-live/style.css linux-live/browser-check.html ui/
+          cp linux-live/{activation,appearance,apps,content,backdrop,browser,desktop,dock,documents,glass,menus,network,operations,organizer,pins,preferences,services,panels,shell,sound,suite,transitions,utilities,viewers,widgets,windows}.py linux-live/style.css linux-live/browser-check.html ui/
           tar -czf desktop-3.0.tar.gz -C ui .
       - name: Verify DNS and HTTPS in a separate QEMU user-network guest
         run: |

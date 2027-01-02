@@ -16,7 +16,7 @@ cp ../linux-live/splash.svg config/bootloaders/
 cat > config/package-lists/biz.list.chroot <<'EOF'
 live-boot live-config live-config-systemd systemd-sysv systemd-zram-generator locales keyboard-configuration
 network-manager x11-xserver-utils iproute2 ca-certificates tzdata
-dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol gnome-software packagekit mesa-utils
+dunst libnotify-bin i3lock pulseaudio pulseaudio-utils pavucontrol alsa-utils gnome-software packagekit mesa-utils
 xorg lightdm lightdm-gtk-greeter openbox tint2 feh dbus-x11 python3-xdg
 fonts-noto-core papirus-icon-theme arc-theme lxappearance
 python3-gi python3-gi-cairo gir1.2-gtk-3.0 picom python3-pil
@@ -34,7 +34,7 @@ cp ../glass.so "$root/usr/share/biz/libglass.so"
 mkdir -p "$root/usr/share/doc/biz-clisse"
 cp ../Clisse/{LICENSE,README.md} "$root/usr/share/doc/biz-clisse/"
 cp ../linux-live/{glass,windows,backdrop,organizer,viewers,activation,appearance,transitions,preferences}.py "$root/usr/share/biz/"
-cp ../linux-live/{shell,apps,content,theme,utilities,suite}.py ../linux-live/style.css "$root/usr/share/biz/"
+cp ../linux-live/{shell,apps,content,theme,utilities,suite,sound}.py ../linux-live/style.css "$root/usr/share/biz/"
 cp ../linux-live/{desktop,menus,documents,pins,network}.py "$root/usr/share/biz/"
 cp ../linux-live/{operations,browser,widgets,services,panels}.py "$root/usr/share/biz/"
 mkdir -p "$root/etc/NetworkManager/conf.d" "$root/usr/local/bin"
@@ -107,6 +107,11 @@ sed '/<keyboard>/a\
 grep -q 'C-A-t' /etc/skel/.config/openbox/rc.xml
 python3 /usr/share/biz/theme.py
 command -v nmcli
+command -v pactl
+command -v parec
+command -v paplay
+command -v aplay
+command -v arecord
 systemctl enable NetworkManager.service
 command -v xfce4-terminal
 test -x /usr/local/bin/biz-terminal

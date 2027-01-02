@@ -12,6 +12,7 @@ from organizer import advance,alerts,processes
 import documents as docs
 import operations as ops
 import content
+import sound
 
 
 def children(widget):
@@ -38,6 +39,35 @@ def fail(kind,exc,tb):
     sys.__excepthook__(kind,exc,tb)
     errors.append(exc)
 sys.excepthook = fail
+row = dict(name="mic",mute=False,volume={"mono":{"value":32768}})
+inputs = sound.endpoints("source",[row,dict(row,name="auto_null"),
+    dict(row,name="out.monitor"),dict(row,name="loopback",monitor_of_sink=0)])
+assert list(inputs)==["mic"] and inputs["mic"].level==50
+outputs = sound.endpoints("sink",[dict(row,name="out",mute=True)])
+assert outputs["out"].muted
+def simulated(kind):
+    return (inputs,"mic") if kind=="source" else (outputs,"out")
+with patch.object(sound,"read",side_effect=simulated), patch.object(sound,"output") as write, \
+     patch.object(sound,"microphone_test",return_value=.25) as measure, patch.object(sound,"speaker_test") as play:
+    prefs = App("settings")
+    prefs.request("Ses")
+    def controls(cls):
+        return [w for w in children(prefs.main) if isinstance(w,cls)]
+    wait(lambda:all(w.get_sensitive() for w in controls(Gtk.Scale)) and len(controls(Gtk.Scale))==2)
+    assert not write.called and not measure.called and not play.called
+    tests = {b.get_label():b for b in controls(Gtk.Button)}
+    assert not tests["Hoparlörleri sına"].get_sensitive()
+    controls(Gtk.Switch)[0].set_active(False)
+    wait(lambda:write.called and controls(Gtk.Switch)[0].get_sensitive())
+    write.assert_called_once_with("pactl","set-sink-mute","out","0")
+    controls(Gtk.Scale)[1].set_value(37)
+    wait(lambda:write.call_count==2 and controls(Gtk.Scale)[1].get_sensitive())
+    write.assert_called_with("pactl","set-source-volume","mic","37%")
+    tests["Giriş düzeyini ölç"].clicked()
+    wait(lambda:any("Tepe düzeyi %25" in w.get_text() for w in controls(Gtk.Label)))
+    measure.assert_called_once_with("mic")
+    prefs.hide()
+print("Audio device filtering, levels, mute and opt-in input checks passed",flush=True)
 assert CATALOG.keys()==BUILDERS.keys()
 person = ["Ada Şen","Şirket; Ar-Ge","+90 000 000 0000","ada@example.com","A, B","2000-01-01",r"a\b"]
 assert list(cards(encode_card(person)))==[person]

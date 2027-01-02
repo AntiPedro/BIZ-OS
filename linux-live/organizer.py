@@ -1,6 +1,7 @@
 """Golden Gate calendar and process views for a live Linux session."""
 import calendar
 import os
+import subprocess
 from collections import deque
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -300,6 +301,17 @@ class Resources:
             zram = next((int(s.split()[2])//1024 for s in Path("/proc/swaps").read_text().splitlines()
                          if s.split()[:1]==["/dev/zram0"]),0)
             line = f"zram_mib={zram} t={GLib.get_monotonic_time()//1000000} cpu_pct={cpu} ram_mib={total} available_mib={free} oom_kills={oom}\n"
+            if Path("/dev/biz-dock-test").exists():
+                # Only the headless CI guest has this port. Never open a stream.
+                if not getattr(self,"audio_ready",False):
+                    from sound import read
+                    try:
+                        sinks,sink = read("sink")
+                        sources,source = read("source")
+                        self.audio_ready = sink in sinks and source in sources
+                    except (OSError,ValueError,subprocess.SubprocessError):
+                        self.audio_ready = False
+                line = line.rstrip()+f" hda_duplex={int(self.audio_ready)}\n"
             os.write(fd,line.encode("ascii"))
         except OSError:
             pass

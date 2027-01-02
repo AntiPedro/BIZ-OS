@@ -131,46 +131,8 @@ def display(panel,section,line,label):
 
 
 def audio(section,line,label):
-    group = section("Çıkış ve Giriş")
-    device = label("Aygıtlar aranıyor…")
-    line(group,"Ses çıkışı",device,icon="audio-volume-high")
-    slide = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,100,1)
-    slide.set_size_request(270,-1)
-    slide.set_draw_value(False)
-    mute = Gtk.Switch()
-    for control in (slide,mute):
-        control.set_sensitive(False)
-    line(group,"Çıkış ses düzeyi",slide)
-    line(group,"Sessiz",mute)
-    def read():
-        sink = output("pactl","get-default-sink")
-        if sink!="auto_null":
-            volume = re.search(r"(\d+)%",output("pactl","get-sink-volume","@DEFAULT_SINK@"))
-            return sink,int(volume[1]),output("pactl","get-sink-mute","@DEFAULT_SINK@").endswith("yes")
-    def apply(data):
-        if not data:
-            device.set_text("Ses aygıtı bulunamadı")
-            return
-        device.set_text(data[0])
-        slide.set_value(data[1])
-        mute.set_active(data[2])
-        pending = None
-        def commit():
-            nonlocal pending
-            pending = None
-            run("pactl","set-sink-volume","@DEFAULT_SINK@",f"{round(slide.get_value())}%")
-            return False
-        def change(*_):
-            nonlocal pending
-            if pending:
-                GLib.source_remove(pending)
-            pending = GLib.timeout_add(105,commit)
-        slide.connect("value-changed",change)
-        mute.connect("notify::active",lambda w,*_:run("pactl","set-sink-mute","@DEFAULT_SINK@",int(w.get_active())))
-        for control in (slide,mute):
-            control.set_sensitive(True)
-    async_read(device,read,apply)
-    line(section(),"Ses düzeyi ve çıkışlar",action=lambda:run("pavucontrol"))
+    from sound import settings
+    settings(section,line,label,run)
 
 
 def page(name,panel,section,line,label,navigate):
